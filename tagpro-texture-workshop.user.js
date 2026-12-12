@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.0
+// @version      1.01
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
