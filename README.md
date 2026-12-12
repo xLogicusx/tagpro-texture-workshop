@@ -1,6 +1,6 @@
 # TagPro Texture Workshop
 
-An in-browser custom texture pack builder for **TagPro**. No Photoshop or image editors required. Mix and match texture tiles from any pack on the TagPro Texture Packs page, drop in your own custom `.png` files or image URLs, save presets, share compact mix codes, and apply or export your pack in seconds.
+An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabeast.com/)**. No Photoshop or image editors required. Mix and match texture tiles from any pack on the TagPro Texture Packs page, drop in your own custom `.png` files or image URLs, save presets, share compact mix codes, and apply or export your pack in seconds.
 
 ## Installation (1-Click)
 
