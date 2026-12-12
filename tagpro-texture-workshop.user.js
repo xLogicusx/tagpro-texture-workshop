@@ -6,9 +6,9 @@
 // @version      1.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
-// @updateURL    https://raw.githubusercontent.com/xLogicusx/tagpro-texture-workshop/main/tagpro-texture-workshop.user.js
-// @downloadURL  https://raw.githubusercontent.com/xLogicusx/tagpro-texture-workshop/main/tagpro-texture-workshop.user.js
 // @grant        none
+// @downloadURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.user.js
+// @updateURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.meta.js
 // ==/UserScript==
 
 (function() {
@@ -2729,6 +2729,49 @@
                 const isAllDefault = group.items.every(item => State.extraAssignments[item.file] === null);
                 const groupBox = el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id });
 
+                const getHoveredItem = e => {
+                    const hoveredCard = e.target.closest('.tp-anim-item-box');
+                    if (hoveredCard) {
+                        return group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0];
+                    }
+                    return group.items[0];
+                };
+
+                groupBox.addEventListener('mousemove', e => {
+                    const targetItem = getHoveredItem(e);
+                    const changed = !State.hoveredAnimInfo
+                    || State.hoveredAnimInfo.group.id !== group.id
+                    || State.hoveredAnimInfo.item.file !== targetItem.file
+                    || e.shiftKey !== State.isShiftHeld;
+
+                    State.isShiftHeld = e.shiftKey;
+                    State.hoveredAnimInfo = { group, item: targetItem };
+
+                    if (changed) {
+                        refreshAnimHighlights();
+                        updateAnimTooltipContent();
+                    }
+                    positionTooltip(e);
+                });
+
+                groupBox.addEventListener('mouseleave', () => {
+                    State.hoveredAnimInfo = null;
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    refreshAnimHighlights();
+                });
+
+                groupBox.addEventListener('click', e => {
+                    e.stopPropagation();
+                    State.isShiftHeld = e.shiftKey;
+                    const targetItem = getHoveredItem(e);
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    const targets = State.isShiftHeld ? [targetItem] : group.items;
+                    const label = State.isShiftHeld ? targetItem.label : group.name;
+                    Dialogs.openExtraPickerSubwindow(label, targets, false, () => syncAllUI(true));
+                });
+
                 if (isAllDefault) {
                     Object.assign(groupBox.style, {
                         backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
@@ -2736,37 +2779,6 @@
                         justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
                     });
 
-                    const defaultItem = group.items[0];
-                    groupBox.addEventListener('mouseenter', e => {
-                        State.isShiftHeld = e.shiftKey;
-                        State.hoveredAnimInfo = { group, item: defaultItem };
-                        refreshAnimHighlights();
-                        updateAnimTooltipContent();
-                        positionTooltip(e);
-                    });
-                    groupBox.addEventListener('mousemove', e => {
-                        if (e.shiftKey !== State.isShiftHeld) {
-                            State.isShiftHeld = e.shiftKey;
-                            refreshAnimHighlights();
-                            updateAnimTooltipContent();
-                        }
-                        positionTooltip(e);
-                    });
-                    groupBox.addEventListener('mouseleave', () => {
-                        State.hoveredAnimInfo = null;
-                        tooltip.style.display = 'none';
-                        tooltip.style.left = '-9999px';
-                        refreshAnimHighlights();
-                    });
-                    groupBox.addEventListener('click', e => {
-                        e.stopPropagation();
-                        State.isShiftHeld = e.shiftKey;
-                        tooltip.style.display = 'none';
-                        tooltip.style.left = '-9999px';
-                        const targets = State.isShiftHeld ? [defaultItem] : group.items;
-                        const label = State.isShiftHeld ? defaultItem.label : group.name;
-                        Dialogs.openExtraPickerSubwindow(label, targets, false, () => syncAllUI(true));
-                    });
                     attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
                         group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; });
                         syncAllUI(true);
@@ -2819,43 +2831,12 @@
                         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '2px'
                     }, [pair, caption]);
 
-                    itemBox.addEventListener('mouseenter', e => {
-                        State.isShiftHeld = e.shiftKey;
-                        State.hoveredAnimInfo = { group, item };
-                        refreshAnimHighlights();
-                        updateAnimTooltipContent();
-                        positionTooltip(e);
-                    });
-                    itemBox.addEventListener('mousemove', e => {
-                        if (e.shiftKey !== State.isShiftHeld) {
-                            State.isShiftHeld = e.shiftKey;
-                            refreshAnimHighlights();
-                            updateAnimTooltipContent();
-                        }
-                        positionTooltip(e);
-                    });
-                    itemBox.addEventListener('click', e => {
-                        e.stopPropagation();
-                        State.isShiftHeld = e.shiftKey;
-                        tooltip.style.display = 'none';
-                        tooltip.style.left = '-9999px';
-                        const targets = State.isShiftHeld ? [item] : group.items;
-                        const label = State.isShiftHeld ? item.label : group.name;
-                        Dialogs.openExtraPickerSubwindow(label, targets, false, () => syncAllUI(true));
-                    });
                     attachFileDropZone(itemBox, [item.file], async res => {
                         State.extraAssignments[item.file] = res.dataUrl;
                         syncAllUI(true);
                     });
 
                     itemsRow.appendChild(itemBox);
-                });
-
-                groupBox.addEventListener('mouseleave', () => {
-                    State.hoveredAnimInfo = null;
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    refreshAnimHighlights();
                 });
 
                 groupBox.append(
@@ -2992,7 +2973,7 @@
             await new Promise(r => setTimeout(r, 80));
 
             const submitBtn = Array.from(appRoot.querySelectorAll('button, input[type="submit"], a'))
-                .find(el => !el.closest('#tp-mixer-backdrop') && el.textContent.trim().toUpperCase() === 'IMPORT TEXTURES');
+            .find(el => !el.closest('#tp-mixer-backdrop') && el.textContent.trim().toUpperCase() === 'IMPORT TEXTURES');
             if (submitBtn && !submitBtn.disabled) {
                 submitBtn.click();
             }
