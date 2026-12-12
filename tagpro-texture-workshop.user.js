@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.0.3
+// @version      1.0.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -685,6 +685,15 @@
             } catch (_) {
                 return null;
             }
+        }        async function computeCanvasHash(canvas) {
+            try {
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const digest = await crypto.subtle.digest('SHA-256', imgData.data);
+                return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (_) {
+                return null;
+            }
         }
 
         function getUrlCache() {
@@ -712,6 +721,22 @@
                 if (keys.length > 40) delete cache[keys[0]];
                 localStorage.setItem(Config.URL_CACHE_KEY, JSON.stringify(cache));
             } catch (_) {}
+        }
+
+        async function upgradeMatchingPresetWithUrl(url) {
+            if (!url || State.isLocalDataUrl(url)) return;
+            const currentCode = await ShareCodec.encode();
+            const presets = getPresets();
+            let changed = false;
+
+            for (const p of presets) {
+                if (p.customTilesUrl) continue;
+                if (p.code === currentCode) {
+                    p.customTilesUrl = url;
+                    changed = true;
+                }
+            }
+            if (changed) setPresets(presets);
         }
 
         let cacheSeeded = false;
@@ -745,8 +770,9 @@
             }
         }
 
-        return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, seedUrlCacheFromPresets };
+        return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
     })();
+
 
     // =========================================================================
     // 7. CANVAS RENDERING & BLOB EXPORT ENGINE
@@ -1503,7 +1529,7 @@
                 }).join(', ');
 
                 const info = el('div', {}, { fontSize: '12px', color: '#bbb', lineHeight: '1.4' }, [
-                    'Paste a direct image link (such as ', el('code', { text: 'https://imgur.com' }),
+                    'Paste a direct image link (such as ', el('code', { text: 'https://i.imgur.com/example.png' }),
                     ') or choose a local ', el('b', { text: '.png' }), ' file. Expected: ', el('b', { text: expText }, { color: '#eee' })
                 ]);
 
@@ -1521,7 +1547,7 @@
                 const urlInput = el('input', {
                     type: 'text',
                     className: 'tp-input',
-                    placeholder: 'https://imgur.com'
+                    placeholder: 'https://i.imgur.com/example.png'
                 }, { flex: '1', padding: '7px 9px' });
 
                 const loadUrlBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Load URL' });
@@ -1872,7 +1898,6 @@
             });
             closeX.addEventListener('click', () => close('close'));
 
-            // 1. Current Mix Share Code
             const currentCode = await ShareCodec.encode();
             const shareBox = el('input', { type: 'text', readOnly: true, value: currentCode, className: 'tp-input' }, {
                 flex: '1', color: '#8ecae6', borderColor: '#444', fontSize: '11px', fontFamily: 'monospace'
@@ -1896,7 +1921,6 @@
                 el('div', {}, { display: 'flex', gap: '6px' }, [shareBox, copyBtn])
             ]);
 
-            // 2. Load Share Code
             const pasteBox = el('input', { type: 'text', placeholder: 'Paste TPB2:... or TPB1:... code here', className: 'tp-input' }, {
                 flex: '1', fontSize: '11px', fontFamily: 'monospace'
             });
@@ -1926,7 +1950,6 @@
                 statusMsg
             ]);
 
-            // 3. Saved Personal Presets
             const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1' });
             const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' });
             const presetListBox = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '170px', overflowY: 'auto' });
@@ -1939,11 +1962,59 @@
                     return;
                 }
                 list.forEach((item, idx) => {
+                    const nameSpan = el('span', { text: item.name }, {
+                        fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1'
+                    });
+
+                    const renameBtn = el('button', { className: 'tp-btn', text: '📝', title: 'Rename preset' }, {
+                        padding: '3px 6px', fontSize: '11px', lineHeight: '1'
+                    });
+                    renameBtn.addEventListener('click', () => {
+                        const renameInput = el('input', {
+                            type: 'text',
+                            className: 'tp-input',
+                            value: item.name
+                        }, {
+                            flex: '1', minWidth: '0', padding: '2px 6px', fontSize: '12px'
+                        });
+
+                        let done = false;
+                        const commitRename = save => {
+                            if (done) return;
+                            done = true;
+                            const nextName = renameInput.value.trim();
+                            if (save && nextName && nextName !== item.name) {
+                                const updated = Storage.getPresets();
+                                if (updated[idx]) {
+                                    updated[idx].name = nextName;
+                                    Storage.setPresets(updated);
+                                }
+                            }
+                            renderPresetList();
+                        };
+
+                        renameInput.addEventListener('keydown', e => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitRename(true);
+                            } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                commitRename(false);
+                            }
+                        });
+                        renameInput.addEventListener('blur', () => commitRename(true));
+
+                        nameSpan.replaceWith(renameInput);
+                        renameBtn.style.display = 'none';
+                        renameInput.focus();
+                        renameInput.select();
+                    });
+
                     const useBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' }, { padding: '3px 8px', fontSize: '11px' });
                     useBtn.addEventListener('click', async () => {
                         const res = await applyMixShareCode(item.code, onApplied);
                         if (res.ok && !res.warnings.length) close('loaded');
-                        else if (!res.ok) { statusMsg.style.color = '#f28b82'; statusMsg.textContent = res.error; }
+                        else if (!res.ok) { statusMsg.style.color = '#ff8080'; statusMsg.textContent = res.error; }
                         else { statusMsg.style.color = '#ffd700'; statusMsg.textContent = res.warnings.join(' '); }
                     });
 
@@ -1954,7 +2025,7 @@
                         setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
                     });
 
-                    const delBtn = el('button', { text: '✕', title: 'Delete preset' }, {
+                    const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
                         background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
                     });
                     delBtn.addEventListener('click', () => {
@@ -1968,8 +2039,8 @@
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
                         backgroundColor: '#191919', border: '1px solid #333', borderRadius: '4px', padding: '5px 8px'
                     }, [
-                        el('span', { text: item.name }, { fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1' }),
-                        el('div', {}, { display: 'flex', gap: '4px', flexShrink: '0' }, [useBtn, cpBtn, delBtn])
+                        nameSpan,
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [renameBtn, useBtn, cpBtn, delBtn])
                     ]));
                 });
             };
@@ -2172,7 +2243,6 @@
             grid.appendChild(customCard);
             cardEntries.push({ el: customCard, nameLower: 'custom url local file png import', available: true });
 
-            // 2. Pack cards (lazy-loaded via IntersectionObserver)
             observer = new IntersectionObserver(entries => {
                 entries.forEach(ioEntry => {
                     if (!ioEntry.isIntersecting) return;
@@ -2299,7 +2369,6 @@
             el('div', { text: 'by Logicus' }, { fontSize: '11px', color: '#3c6e6b', textAlign: 'right' })
         ]);
 
-        // Base Pack Dropdown
         const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
         const baseBtn = el('button', { type: 'button' }, {
             backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px',
@@ -2520,7 +2589,6 @@
         ]);
         syncBaseDropdownOptions();
 
-        // Action Buttons
         const resetBtn = el('button', {
             className: 'tp-btn tp-btn-danger',
             text: 'Reset...',
@@ -2549,6 +2617,9 @@
                 const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 if (seq !== hashCheckSeq) return;
                 matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+                if (matchedTilesUrl) {
+                    await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
+                }
             }
 
             if (localExtras.length > 0) {
@@ -2566,12 +2637,11 @@
             }
 
             uploadStatusPill.className = 'tp-status-pill tp-status-ready';
-            uploadStatusPill.textContent = matchedTilesUrl ? '✓ Hosted URL matched' : '✓ No upload needed';
+            uploadStatusPill.textContent = '✓ No upload needed';
             uploadStatusPill.title = matchedTilesUrl
-                ? `Matched your previously uploaded image (${matchedTilesUrl})—Apply to Profile works in 1 click.`
+                ? `Hosted URL linked (${matchedTilesUrl})—Apply to Profile works in 1 click.`
                 : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
         }
-
 
         const applyImportBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Profile' });
         const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
@@ -2596,7 +2666,6 @@
             else Dialogs.openDownloadDialog(entries);
         });
 
-        // Main Grid Canvas & Tooltip
         const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
             display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
         });
