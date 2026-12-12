@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.0.1
+// @version      1.0.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -674,6 +674,44 @@
 
         function setPresets(list) {
             try { localStorage.setItem(Config.PRESETS_KEY, JSON.stringify(list)); } catch (_) {}
+        }
+
+        async function computeCanvasHash(canvas) {
+            try {
+                const ctx = canvas.getContext('2d');
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const digest = await crypto.subtle.digest('SHA-256', imgData.data);
+                return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function getUrlCache() {
+            try {
+                const raw = localStorage.getItem(Config.URL_CACHE_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                return (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (_) {
+                return {};
+            }
+        }
+
+        function getCachedUrlForHash(hash) {
+            if (!hash) return null;
+            return getUrlCache()[hash] || null;
+        }
+
+        function saveCachedUrlForHash(hash, url) {
+            if (!hash || !url || State.isLocalDataUrl(url)) return;
+            try {
+                const cache = getUrlCache();
+                delete cache[hash];
+                cache[hash] = url;
+                const keys = Object.keys(cache);
+                if (keys.length > 40) delete cache[keys[0]];
+                localStorage.setItem(Config.URL_CACHE_KEY, JSON.stringify(cache));
+            } catch (_) {}
         }
 
         return { saveState, assignBaseExtras, loadSavedStateOrDefault, getPresets, setPresets, deserializeAssignment };
@@ -2341,6 +2379,10 @@
 
             State.customBaselineExtras = { ...State.extraAssignments };
             syncAllUI(true);
+            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                Storage.saveCachedUrlForHash(hash, tilesUrl);
+            }
         }
 
         async function selectBasePack(nextIdx) {
@@ -2379,6 +2421,10 @@
             }
             State.customBaselineExtras = { ...State.extraAssignments };
             syncAllUI(true);
+            if (url && !State.isLocalDataUrl(url)) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                Storage.saveCachedUrlForHash(hash, url);
+            }
         }
 
         function syncBaseDropdownOptions() {
@@ -2457,15 +2503,44 @@
             title: 'Click to choose files to export • Shift + Click to immediately download full pack as .zip'
         }, { marginLeft: 'auto' });
         const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
+        let matchedTilesUrl = null;
+        let hashCheckSeq = 0;
 
-        function syncUploadStatusPill() {
-            const needsUpload = State.isTilesModified();
-            uploadStatusPill.className = `tp-status-pill ${needsUpload ? 'tp-status-upload' : 'tp-status-ready'}`;
-            uploadStatusPill.textContent = needsUpload ? '⚠ tiles.png needs upload' : '✓ No upload needed';
-            uploadStatusPill.title = needsUpload
-                ? 'tiles.png has custom tile swaps and must be uploaded (e.g., to Imgur) when applying to your profile.'
-            : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
+        async function syncUploadStatusPill() {
+            const seq = ++hashCheckSeq;
+            const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
+            const tilesNeedCheck = State.isTilesModified() || tilesIsLocal;
+            const localExtras = State.getModifiedLocalExtras();
+
+            matchedTilesUrl = null;
+            if (tilesNeedCheck) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                if (seq !== hashCheckSeq) return;
+                matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+            }
+
+            if (localExtras.length > 0) {
+                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
+                uploadStatusPill.textContent = `⚠ ${localExtras.length} local extra(s) need upload`;
+                uploadStatusPill.title = 'One or more extra files (portals, boosts, splats, gravity well) use local files and need a hosted URL.';
+                return;
+            }
+
+            if (tilesNeedCheck && !matchedTilesUrl) {
+                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
+                uploadStatusPill.textContent = '⚠ tiles.png needs upload';
+                uploadStatusPill.title = 'tiles.png has custom edits and must be uploaded (e.g., to Imgur) when applying to Profile.';
+                return;
+            }
+
+            uploadStatusPill.className = 'tp-status-pill tp-status-ready';
+            uploadStatusPill.textContent = matchedTilesUrl ? '✓ Hosted URL matched' : '✓ No upload needed';
+            uploadStatusPill.title = matchedTilesUrl
+                ? `Matched your previously uploaded image (${matchedTilesUrl})—Apply to Profile works in 1 click.`
+                : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
         }
+
+
         const applyImportBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Profile' });
         const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
 
@@ -2921,14 +2996,29 @@
         async function applyToImportCustomTab() {
             const basePack = State.basePack;
             const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
+            const tilesNeedUpload = State.isTilesModified() || tilesIsLocal;
             let tilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
             ? basePack.url
             : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
 
-            if (State.isTilesModified() || tilesIsLocal) {
-                const customUrl = await Dialogs.openCustomTilesUrlDialog();
-                if (customUrl === null) return;
-                if (customUrl.trim()) tilesUrl = customUrl.trim();
+            if (tilesNeedUpload) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const cachedUrl = Storage.getCachedUrlForHash(hash);
+
+                if (cachedUrl) {
+                    tilesUrl = cachedUrl;
+                } else {
+                    const customUrl = await Dialogs.openCustomTilesUrlDialog();
+                    if (customUrl === null) return;
+                    if (customUrl.trim()) {
+                        tilesUrl = customUrl.trim();
+                        Storage.saveCachedUrlForHash(hash, tilesUrl);
+                        const loadedImg = await ImageLoader.loadExternalCORS(tilesUrl);
+                        if (loadedImg) {
+                            await applyCustomTilesAsset({ url: tilesUrl, img: loadedImg, label: 'Hosted' });
+                        }
+                    }
+                }
             }
 
             const fieldValues = { 'Tiles': tilesUrl };
