@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.0.2
+// @version      1.0.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -678,7 +678,7 @@
 
         async function computeCanvasHash(canvas) {
             try {
-                const ctx = canvas.getContext('2d');
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const digest = await crypto.subtle.digest('SHA-256', imgData.data);
                 return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -714,7 +714,38 @@
             } catch (_) {}
         }
 
-        return { saveState, assignBaseExtras, loadSavedStateOrDefault, getPresets, setPresets, deserializeAssignment };
+        let cacheSeeded = false;
+        async function seedUrlCacheFromPresets() {
+            if (cacheSeeded) return;
+            cacheSeeded = true;
+            const presets = getPresets();
+            const existingUrls = new Set(Object.values(getUrlCache()));
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = Config.COLS * Config.TILE_SIZE;
+            tempCanvas.height = Config.ROWS * Config.TILE_SIZE;
+            const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+
+            for (const p of presets) {
+                let url = p.customTilesUrl || null;
+                if (!url && p.code) {
+                    const decoded = await ShareCodec.decode(p.code);
+                    if (decoded?.data?.u) url = decoded.data.u;
+                }
+                if (!url || State.isLocalDataUrl(url) || existingUrls.has(url)) continue;
+
+                const img = await ImageLoader.loadExternalCORS(url);
+                if (!img) continue;
+                tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
+                tempCtx.drawImage(img, 0, 0, tempCanvas.width, tempCanvas.height);
+                const hash = await computeCanvasHash(tempCanvas);
+                if (hash) {
+                    saveCachedUrlForHash(hash, url);
+                    existingUrls.add(url);
+                }
+            }
+        }
+
+        return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, seedUrlCacheFromPresets };
     })();
 
     // =========================================================================
@@ -724,7 +755,7 @@
         const compositeCanvas = document.createElement('canvas');
         compositeCanvas.width = Config.COLS * Config.TILE_SIZE;
         compositeCanvas.height = Config.ROWS * Config.TILE_SIZE;
-        const compositeCtx = compositeCanvas.getContext('2d');
+        const compositeCtx = compositeCanvas.getContext('2d', { willReadFrequently: true });
         compositeCtx.imageSmoothingEnabled = false;
 
         function rebuildComposite() {
@@ -2290,16 +2321,16 @@
             if (open) baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
         };
 
-        const syncAllUI = (recordHistory = true) => {
-            syncBaseDropdownOptions();
-            syncResetButtonState();
-            syncUploadStatusPill()
+        async function syncAllUI(pushHistory = false) {
+            if (pushHistory) HistoryManager.push();
             Storage.saveState();
-            if (recordHistory) HistoryManager.push(syncUndoRedoButtons);
-            CanvasEngine.rebuildComposite();
-            redrawMainCanvas();
+            undoBtn.disabled = !HistoryManager.canUndo;
+            redoBtn.disabled = !HistoryManager.canRedo;
+            syncBaseDropdownOptions();
             refreshBottomBars();
-        };
+            await CanvasEngine.rebuildComposite();
+            await syncUploadStatusPill();
+        }
 
         async function importFromCustomTab() {
             setBaseMenuOpen(false);
@@ -2379,6 +2410,7 @@
 
             State.customBaselineExtras = { ...State.extraAssignments };
             syncAllUI(true);
+
             if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
                 const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 Storage.saveCachedUrlForHash(hash, tilesUrl);
@@ -3191,6 +3223,7 @@
         document.body.appendChild(backdrop);
 
         syncAllUI(true);
+        Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
     function injectLauncherButton() {
