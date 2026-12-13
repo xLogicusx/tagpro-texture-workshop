@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.0
+// @version      1.1.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -1135,12 +1135,12 @@
         ];
 
         const ANIM_PLACEMENTS = [
-            { x: 7, y: 5, file: 'speedpad.png', frameOffset: 0 },
-            { x: 5, y: 2, file: 'speedpadred.png', frameOffset: 1 },
-            { x: 5, y: 13, file: 'speedpadblue.png', frameOffset: 2 },
-            { x: 9, y: 9, file: 'portal.png', frameOffset: 1 },
-            { x: 8, y: 2, file: 'portalred.png', frameOffset: 0 },
-            { x: 3, y: 13, file: 'portalblue.png', frameOffset: 2 }
+            { x: 7, y: 5, file: 'speedpad.png' },
+            { x: 5, y: 2, file: 'speedpadred.png' },
+            { x: 5, y: 13, file: 'speedpadblue.png' },
+            { x: 9, y: 9, file: 'portal.png' },
+            { x: 8, y: 2, file: 'portalred.png' },
+            { x: 3, y: 13, file: 'portalblue.png' }
         ];
 
         const canvas = document.createElement('canvas');
@@ -1280,8 +1280,7 @@
             for (const ap of ANIM_PLACEMENTS) {
                 const img = getExtraImg(ap.file);
                 if (!img) continue;
-                const f = (frameIdx + ap.frameOffset) % 4;
-                ctx.drawImage(img, f * T, 0, T, T, ap.x * T, ap.y * T, T, T);
+                ctx.drawImage(img, frameIdx * T, 0, T, T, ap.x * T, ap.y * T, T, T);
             }
         }
 
