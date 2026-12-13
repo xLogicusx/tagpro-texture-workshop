@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.0.4
+// @version      1.1.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -26,6 +26,11 @@
         STORAGE_KEY: 'tp_rpg_mixer_state_v1',
         RESET_PREFS_KEY: 'tp_rpg_mixer_reset_prefs_v1',
         PRESETS_KEY: 'tp_rpg_mixer_presets_v1',
+        URL_CACHE_KEY: 'tp_rpg_mixer_url_cache_v1',
+        EXTRA_MANIFEST_KEY: 'tp_rpg_mixer_extra_manifest_v1',
+        EXTRA_MANIFEST_TTL_MS: 7 * 24 * 60 * 60 * 1000,
+        PREVIEW_OPEN_KEY: 'tp_rpg_mixer_preview_open_v1',
+        PREVIEW_BG_KEY: 'tp_rpg_mixer_preview_bg_v1',
         CUSTOM_SLUG: '__custom_import__',
         CUSTOM_EXTRA_PREFIX: '__custom_url__:',
 
@@ -163,12 +168,6 @@
 
         getModifiedLocalExtras() {
             return Config.ALL_EXTRA_ITEMS.filter(it => this.isLocalDataUrl(this.extraAssignments[it.file]));
-        },
-
-        needsFileUpload() {
-            if (this.isTilesModified()) return true;
-            if (this.basePack?.slug === Config.CUSTOM_SLUG && this.isLocalDataUrl(this.basePack.url)) return true;
-            return this.getModifiedLocalExtras().length > 0;
         },
 
         isAnythingModified() {
@@ -329,6 +328,30 @@
             return pack.imgPromise;
         }
 
+        let extraManifestCache = null;
+
+        function getExtraManifest() {
+            if (extraManifestCache) return extraManifestCache;
+            try {
+                const raw = localStorage.getItem(Config.EXTRA_MANIFEST_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                extraManifestCache = (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (_) {
+                extraManifestCache = {};
+            }
+            return extraManifestCache;
+        }
+
+        function setExtraManifestEntry(slug, file, exists) {
+            if (!slug || slug === Config.CUSTOM_SLUG) return;
+            const manifest = getExtraManifest();
+            if (!manifest[slug] || typeof manifest[slug] !== 'object') manifest[slug] = {};
+            manifest[slug][file] = { exists: Boolean(exists), ts: Date.now() };
+            try {
+                localStorage.setItem(Config.EXTRA_MANIFEST_KEY, JSON.stringify(manifest));
+            } catch (_) {}
+        }
+
         function loadExtraImage(pack, file) {
             if (!pack) return Promise.resolve(null);
             if (file in pack.extras) return Promise.resolve(pack.extras[file]);
@@ -336,13 +359,28 @@
                 pack.extras[file] = null;
                 return Promise.resolve(null);
             }
+
+            const cached = getExtraManifest()[pack.slug]?.[file];
+            if (cached && (Date.now() - cached.ts) < Config.EXTRA_MANIFEST_TTL_MS && !cached.exists) {
+                pack.extras[file] = null;
+                return Promise.resolve(null);
+            }
+
             if (!pack.extraPromises) pack.extraPromises = {};
             if (!pack.extraPromises[file]) {
                 pack.extraPromises[file] = new Promise(resolve => {
                     const img = new Image();
                     img.crossOrigin = 'anonymous';
-                    img.onload = () => { pack.extras[file] = img; resolve(img); };
-                    img.onerror = () => { pack.extras[file] = null; resolve(null); };
+                    img.onload = () => {
+                        pack.extras[file] = img;
+                        setExtraManifestEntry(pack.slug, file, true);
+                        resolve(img);
+                    };
+                    img.onerror = () => {
+                        pack.extras[file] = null;
+                        setExtraManifestEntry(pack.slug, file, false);
+                        resolve(null);
+                    };
                     img.src = `/textures/${pack.slug}/${file}`;
                 });
             }
@@ -685,15 +723,6 @@
             } catch (_) {
                 return null;
             }
-        }        async function computeCanvasHash(canvas) {
-            try {
-                const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const digest = await crypto.subtle.digest('SHA-256', imgData.data);
-                return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
-            } catch (_) {
-                return null;
-            }
         }
 
         function getUrlCache() {
@@ -733,6 +762,7 @@
                 if (p.customTilesUrl) continue;
                 if (p.code === currentCode) {
                     p.customTilesUrl = url;
+                    delete p.noCustomUrl;
                     changed = true;
                 }
             }
@@ -745,21 +775,34 @@
             cacheSeeded = true;
             const presets = getPresets();
             const existingUrls = new Set(Object.values(getUrlCache()));
-            const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = Config.COLS * Config.TILE_SIZE;
-            tempCanvas.height = Config.ROWS * Config.TILE_SIZE;
-            const tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+            let tempCanvas = null;
+            let tempCtx = null;
+            let presetsUpdated = false;
 
             for (const p of presets) {
+                if (p.noCustomUrl) continue;
                 let url = p.customTilesUrl || null;
                 if (!url && p.code) {
                     const decoded = await ShareCodec.decode(p.code);
-                    if (decoded?.data?.u) url = decoded.data.u;
+                    if (decoded?.data?.u) {
+                        url = decoded.data.u;
+                        p.customTilesUrl = url;
+                        presetsUpdated = true;
+                    } else if (decoded?.ok) {
+                        p.noCustomUrl = true;
+                        presetsUpdated = true;
+                    }
                 }
                 if (!url || State.isLocalDataUrl(url) || existingUrls.has(url)) continue;
 
                 const img = await ImageLoader.loadExternalCORS(url);
                 if (!img) continue;
+                if (!tempCanvas) {
+                    tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = Config.COLS * Config.TILE_SIZE;
+                    tempCanvas.height = Config.ROWS * Config.TILE_SIZE;
+                    tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+                }
                 tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
                 tempCtx.drawImage(img, 0, 0, tempCanvas.width, tempCanvas.height);
                 const hash = await computeCanvasHash(tempCanvas);
@@ -768,6 +811,8 @@
                     existingUrls.add(url);
                 }
             }
+
+            if (presetsUpdated) setPresets(presets);
         }
 
         return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
@@ -883,6 +928,398 @@
             renderCellsPreview,
             canvasToBlob,
             imageToBlob
+        };
+    })();
+
+    // =========================================================================
+    // 7B. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW (EXACT TAGPRO ENGINE)
+    // =========================================================================
+    const MapPreview = (() => {
+        const GRID_W = 11;
+        const GRID_H = 16;
+        const T = Config.TILE_SIZE;
+        const Q = T / 2;
+
+        // TagPro map tile codes:
+        // 1 = Solid wall, 1.1 = BL 45°, 1.2 = TL 45°, 1.3 = TR 45°, 1.4 = BR 45°
+        // 'r' = red team tile, 'b' = blue team tile, 'f' = standard floor
+        const ARENA_MAP = [
+            Array.of(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+            [1, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1],
+            [1, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1,  1,  1.2, 'f', 'f', 'f', 'f', 'f', 1.3, 1,  1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 's', 's', 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 1.4, 1.1, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 1.3, 1.2, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 's', 's', 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1,  1,  1.1, 'f', 'f', 'f', 'f', 'f', 1.4, 1,  1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1],
+            [1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1],
+            [1,  1,   1,   1,   1,   1,   1,   1,   1,   1,  1]
+        ];
+
+        // Exact 208 wall quadrant [x, y] coordinates from tagpro.tiles (px = x*40, py = y*40)
+        const WALL_QUADS = {
+            "1.310":[10.5,7.5],"1.410":[11,7.5],"1.110":[11,8],"1.210":[10.5,8],"1.310d":[0.5,3.5],"1.410d":[1,3.5],"1.210d":[0.5,4],
+            "1.321":[4.5,9.5],"1.421":[5,9.5],"1.121":[5,10],"1.221":[4.5,10],"1.321d":[1.5,2.5],"1.421d":[2,2.5],"1.221d":[1.5,3],
+            "1.332":[6.5,9.5],"1.432":[7,9.5],"1.132":[7,10],"1.232":[6.5,10],"1.332d":[9.5,2.5],"1.432d":[10,2.5],"1.132d":[10,3],
+            "1.343":[0.5,7.5],"1.443":[1,7.5],"1.143":[1,8],"1.243":[0.5,8],"1.343d":[10.5,3.5],"1.443d":[11,3.5],"1.143d":[11,4],
+            "1.354":[1.5,6.5],"1.454":[2,6.5],"1.154":[2,7],"1.254":[1.5,7],"1.454d":[9,1.5],"1.154d":[9,2],"1.254d":[8.5,2],
+            "1.365":[6.5,8.5],"1.465":[7,8.5],"1.165":[7,9],"1.265":[6.5,9],"1.465d":[11,1.5],"1.165d":[11,2],"1.265d":[10.5,2],
+            "1.376":[4.5,8.5],"1.476":[5,8.5],"1.176":[5,9],"1.276":[4.5,9],"1.376d":[0.5,1.5],"1.176d":[1,2],"1.276d":[0.5,2],
+            "1.307":[9.5,6.5],"1.407":[10,6.5],"1.107":[10,7],"1.207":[9.5,7],"1.307d":[2.5,1.5],"1.107d":[3,2],"1.207d":[2.5,2],
+            "1.320":[1.5,7.5],"1.420":[2,7.5],"1.220":[1.5,8],"1.320d":[10.5,0.5],"1.420d":[11,0.5],"1.220d":[10.5,1],
+            "1.331":[5.5,6.5],"1.431":[6,6.5],"1.131":[6,7],"1.231":[5.5,7],"1.331d":[5.5,0.5],"1.431d":[6,0.5],
+            "1.342":[9.5,7.5],"1.442":[10,7.5],"1.142":[10,8],"1.342d":[0.5,0.5],"1.442d":[1,0.5],"1.142d":[1,1],
+            "1.353":[4.5,5.5],"1.453":[5,5.5],"1.153":[5,6],"1.253":[4.5,6],"1.453d":[7,1.5],"1.153d":[7,2],
+            "1.464":[4,9.5],"1.164":[4,10],"1.264":[3.5,10],"1.464d":[2,3.5],"1.164d":[2,4],"1.264d":[1.5,4],
+            "1.375":[5.5,2.5],"1.475":[6,2.5],"1.175":[6,4],"1.275":[5.5,4],"1.175d":[6,3],"1.275d":[5.5,3],
+            "1.306":[7.5,9.5],"1.106":[8,10],"1.206":[7.5,10],"1.306d":[9.5,3.5],"1.106d":[10,4],"1.206d":[9.5,4],
+            "1.317":[6.5,5.5],"1.417":[7,5.5],"1.117":[7,6],"1.217":[6.5,6],"1.317d":[4.5,1.5],"1.217d":[4.5,2],
+            "1.327":[7.5,8.5],"1.427":[8,8.5],"1.101":[4,5],"1.227":[7.5,9],"1.327d":[8.5,3.5],"1.227d":[8.5,4],
+            "1.330":[8.5,7.5],"1.430":[9,7.5],"1.112":[2,0],"1.230":[8.5,8],"1.330d":[3.5,0.5],"1.430d":[4,0.5],
+            "1.341":[2.5,7.5],"1.441":[3,7.5],"1.141":[3,8],"1.223":[9.5,0],"1.341d":[7.5,0.5],"1.441d":[8,0.5],
+            "1.352":[3.5,8.5],"1.452":[4,8.5],"1.152":[4,9],"1.234":[7.5,5],"1.452d":[3,3.5],"1.152d":[3,4],
+            "1.345":[7.5,6.5],"1.463":[10,8.5],"1.163":[10,9],"1.263":[9.5,9],"1.463d":[2,0.5],"1.163d":[2,1],
+            "1.356":[6.5,7.5],"1.474":[9,9.5],"1.174":[9,10],"1.274":[8.5,10],"1.174d":[10,5],"1.274d":[9.5,5],
+            "1.305":[2.5,9.5],"1.467":[5,7.5],"1.105":[3,10],"1.205":[2.5,10],"1.105d":[2,5],"1.205d":[1.5,5],
+            "1.316":[1.5,8.5],"1.470":[4,6.5],"1.116":[2,9],"1.216":[1.5,9],"1.316d":[9.5,0.5],"1.216d":[9.5,1],
+            "1.337":[10.5,9.5],"1.437":[11,9.5],"1.102":[0,7],"1.237":[10.5,10],"1.337d":[10.5,4.5],"1.102d":[0,0],
+            "1.340":[8.5,10.5],"1.440":[9,10.5],"1.113":[6,8],"1.213":[5.5,8],"1.340d":[3.5,2.5],"1.440d":[8,2.5],
+            "1.351":[0.5,9.5],"1.451":[1,9.5],"1.151":[1,10],"1.224":[11.5,7],"1.224d":[11.5,0],"1.451d":[1,4.5],
+            "1.335":[11.5,8.5],"1.462":[0,5.5],"1.162":[0,5],"1.235":[11.5,9],"1.462d":[0,4.5],"1.162d":[0,6],
+            "1.346":[11.5,7.5],"1.473":[8,6.5],"1.173":[8,7],"1.273":[7.5,7],"1.346d":[2.5,4.5],"1.173d":[9,3],
+            "1.357":[5.5,10.5],"1.457":[6,10.5],"1.104":[6,5],"1.204":[5.5,5],"1.104d":[7,5],"1.204d":[4.5,5],
+            "1.315":[3.5,6.5],"1.460":[0,7.5],"1.115":[4,7],"1.215":[3.5,7],"1.460d":[9,4.5],"1.215d":[2.5,3],
+            "1.326":[11.5,5.5],"1.471":[0,8.5],"1.171":[0,9],"1.226":[11.5,5],"1.326d":[11.5,4.5],"1.226d":[11.5,6],
+            "1.347":[9.5,10.5],"1.447":[10,10.5],"1.103":[9,6],"1.203":[8.5,6],"1.347d":[3.5,1.5],"1.103d":[4,1],
+            "1.350":[1.5,10.5],"1.450":[2,10.5],"1.114":[3,6],"1.214":[2.5,6],"1.214d":[7.5,1],"1.450d":[8,1.5],
+            "1.325":[4.5,7.5],"1.461":[4,3.5],"1.161":[4,4],"1.225":[4.5,8],"1.225d":[8.5,5],"1.461d":[8,4.5],
+            "1.336":[7.5,3.5],"1.472":[7,7.5],"1.172":[7,8],"1.236":[7.5,4],"1.336d":[3.5,4.5],"1.172d":[3,5],
+            "1.300":[5.5,5.5],"1.400":[6,5.5],"1.100":[6,6],"1.200":[5.5,6],"1.300d":[5.5,8.5],"1.400d":[6,8.5],"1.100d":[6,10],"1.200d":[5.5,10]
+        };
+
+        // Exact TagPro wallMap generator (S(t) from game client)
+        const COMPUTED_WALL_MAP = (() => {
+            const cols = GRID_W, rows = GRID_H;
+            const grid = [];
+            for (let x = 0; x < cols; x++) {
+                grid[x] = [];
+                for (let y = 0; y < rows; y++) {
+                    const v = ARENA_MAP[y][x];
+                    grid[x][y] = typeof v === 'number' ? v : 0;
+                }
+            }
+            const e = [], i = [];
+            function r(val) {
+                const arr = Array.of(3, 0, 4, 2);
+                if (val === 1) return Array.of(1, 1, 1, 1);
+                if (Math.floor(val) === 1) {
+                    for (let k = Number(String(val).slice(-1)) - 1; k > 0; k--) arr.unshift(arr.pop());
+                    return arr;
+                }
+                return Array.of(0, 0, 0, 0);
+            }
+            for (let x = 0; x < cols; x++) {
+                e[x] = []; i[x] = [];
+                for (let y = 0; y < rows; y++) { e[x][y] = r(grid[x][y]); i[x][y] = []; }
+            }
+            function n(x, y, arr) {
+                if (i[x]) {
+                    if (i[x][y]) i[x][y][0] = arr[0];
+                    if (i[x][y - 1]) i[x][y - 1][3] = arr[3];
+                }
+                if (i[x - 1]) {
+                    if (i[x - 1][y]) i[x - 1][y][1] = arr[1];
+                    if (i[x - 1][y - 1]) i[x - 1][y - 1][2] = arr[2];
+                }
+            }
+            function s(x, y) {
+                const q = Array.of(0, 0, 0, 0);
+                if (e[x]) {
+                    if (e[x][y]) q[0] = e[x][y][0];
+                    if (e[x][y - 1]) q[3] = e[x][y - 1][3];
+                }
+                if (e[x - 1]) {
+                    if (e[x - 1][y]) q[1] = e[x - 1][y][1];
+                    if (e[x - 1][y - 1]) q[2] = e[x - 1][y - 1][2];
+                }
+                let dir = 0;
+                const o = [];
+                let a = !((q[3] !== 1 && q[3] !== 2 && q[3] !== 3) || (q[0] !== 1 && q[0] !== 2 && q[0] !== 4));
+                const l = a;
+                function m(flag, step) {
+                    if (!flag) { o.push(dir); a = !a; }
+                    dir += step;
+                }
+                if (q[0] + q[1] + q[2] + q[3] === 0) return n(x, y, q);
+                if ((q[0] === 1 || q[0] === 2) && (q[1] === 1 || q[1] === 2) && (q[2] === 1 || q[2] === 2) && (q[3] === 1 || q[3] === 2)) {
+                    for (let k = 0; k < 4; k++) q[k] = '1.' + (k + 1) + '00' + (q[k] === 2 ? 'd' : '');
+                    return n(x, y, q);
+                }
+                for (let k = 0; k < 4; k++) {
+                    const c = q[k];
+                    if (c === 0) m(!a, 2);
+                    else if (c === 1 || c === 2) m(a, 2);
+                    else if (c === 3) { m(!a, 1); m(a, 1); }
+                    else if (c === 4) { m(a, 1); m(!a, 1); }
+                }
+                if (l) o.push(o.shift());
+                else if (a) o.push(0);
+                for (let k = 0; k < o.length; k += 2) {
+                    for (let quad = 0; quad < 4; quad++) {
+                        const u = (o[k] + 6 * quad) % 8;
+                        const d = (o[k + 1] + 6 * quad) % 8;
+                        if ((u < d && (u < 2 || d === 2 || d === 1)) || (u > d && (d > 0 || u < 2))) {
+                            q[quad] = '1.' + (quad + 1) + o[k] + o[k + 1] + (q[quad] === 2 ? 'd' : '');
+                        }
+                    }
+                }
+                n(x, y, q);
+            }
+            for (let x = 0; x <= cols; x++) {
+                for (let y = 0; y <= rows; y++) s(x, y);
+            }
+            return i;
+        })();
+
+        const TILE_OVERLAYS = [
+            // Row 1 (Top Red Base): Red endzone + Red flag (reg & taken) + Red potatoes + Spike
+            { x: 1, y: 1, tx: 14, ty: 5 }, { x: 2, y: 1, tx: 14, ty: 5 },
+            { x: 3, y: 1, tx: 14, ty: 1 }, { x: 4, y: 1, tx: 14, ty: 2, clutter: true },
+            { x: 6, y: 1, tx: 14, ty: 7, clutter: true }, { x: 7, y: 1, tx: 15, ty: 7, clutter: true },
+            { x: 9, y: 1, tx: 12, ty: 0 },
+            // Row 2 (Top Red Base): Red ball + Bombs + Button
+            { x: 2, y: 2, tx: 14, ty: 0 },
+            { x: 6, y: 2, tx: 12, ty: 1, clutter: true }, { x: 7, y: 2, tx: 12, ty: 2 },
+            { x: 9, y: 2, tx: 13, ty: 6 },
+            // Row 3 (Upper Lane): Red Gate on left, Clutter Spike on right
+            { x: 1, y: 3, tx: 14, ty: 3 },
+            { x: 9, y: 3, tx: 12, ty: 0, clutter: true },
+            // Row 5 (Mid-Upper Corridor): Inactive & Green Gates above power-ups + Yellow flag
+            { x: 1, y: 5, tx: 12, ty: 3 }, { x: 2, y: 5, tx: 13, ty: 3 },
+            { x: 8, y: 5, tx: 13, ty: 1 }, { x: 9, y: 5, tx: 13, ty: 2, clutter: true },
+            // Row 6 (Above Center Diamond): Power-ups hugged to left wall, Clutter Spike & Clean Bomb right
+            { x: 1, y: 6, tx: 12, ty: 4 }, { x: 2, y: 6, tx: 12, ty: 5 },
+            { x: 8, y: 6, tx: 12, ty: 0, clutter: true }, { x: 9, y: 6, tx: 12, ty: 1 },
+            // Row 7 (Center Diamond Left/Right): Power-up left, Spike right (col 6 open for Gravity Well!)
+            { x: 1, y: 7, tx: 12, ty: 6 },
+            { x: 8, y: 7, tx: 12, ty: 0 },
+            // Row 8 (Center Diamond Left/Right): Power-ups hugged to left wall, Clutter Spike right
+            { x: 1, y: 8, tx: 12, ty: 7 }, { x: 2, y: 8, tx: 12, ty: 8 },
+            { x: 9, y: 8, tx: 12, ty: 0, clutter: true },
+            // Row 9 (Below Center Diamond): Neutral potatoes hugged to left wall
+            { x: 1, y: 9, tx: 14, ty: 6, clutter: true }, { x: 2, y: 9, tx: 15, ty: 6, clutter: true },
+            // Row 10 (Mid-Lower Corridor): Bombs right, Clutter Spike left
+            { x: 1, y: 10, tx: 12, ty: 0, clutter: true },
+            { x: 8, y: 10, tx: 12, ty: 1, clutter: true }, { x: 9, y: 10, tx: 12, ty: 2 },
+            // Row 11 (Lower Peninsulas): Unused slots tucked above Blue Gate
+            { x: 7, y: 11, tx: 13, ty: 7, clutter: true }, { x: 8, y: 11, tx: 13, ty: 8, clutter: true },
+            // Row 12 (Lower Lane): Clutter Mars Ball hugged to left wall, Blue Gate in front of Blue team tiles right
+            { x: 1, y: 12, tx: 12, ty: 9, clutter: true }, { x: 2, y: 12, tx: 13, ty: 9, clutter: true },
+            { x: 1, y: 13, tx: 12, ty: 10, clutter: true }, { x: 2, y: 13, tx: 13, ty: 10, clutter: true },
+            { x: 9, y: 12, tx: 15, ty: 3 },
+            // Row 13 (Bottom Blue Base): Blue ball + Unused slots right
+            { x: 7, y: 13, tx: 15, ty: 0 },
+            { x: 8, y: 13, tx: 14, ty: 9, clutter: true }, { x: 9, y: 13, tx: 15, ty: 9, clutter: true },
+            // Row 14 (Bottom Blue Base): Spike + Blue potatoes + Unused slots + Blue flags + Blue endzone
+            { x: 1, y: 14, tx: 12, ty: 0 },
+            { x: 2, y: 14, tx: 14, ty: 8, clutter: true }, { x: 3, y: 14, tx: 15, ty: 8, clutter: true },
+            { x: 4, y: 14, tx: 14, ty: 10, clutter: true }, { x: 5, y: 14, tx: 15, ty: 10, clutter: true },
+            { x: 6, y: 14, tx: 15, ty: 1 }, { x: 7, y: 14, tx: 15, ty: 2, clutter: true },
+            { x: 8, y: 14, tx: 15, ty: 5 }, { x: 9, y: 14, tx: 15, ty: 5 }
+        ];
+
+        const ANIM_PLACEMENTS = [
+            { x: 7, y: 5, file: 'speedpad.png', frameOffset: 0 },
+            { x: 5, y: 2, file: 'speedpadred.png', frameOffset: 1 },
+            { x: 5, y: 13, file: 'speedpadblue.png', frameOffset: 2 },
+            { x: 9, y: 9, file: 'portal.png', frameOffset: 1 },
+            { x: 8, y: 2, file: 'portalred.png', frameOffset: 0 },
+            { x: 3, y: 13, file: 'portalblue.png', frameOffset: 2 }
+        ];
+
+        const canvas = document.createElement('canvas');
+        canvas.width = GRID_W * T;
+        canvas.height = GRID_H * T;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+
+        const staticCanvas = document.createElement('canvas');
+        staticCanvas.width = GRID_W * T;
+        staticCanvas.height = GRID_H * T;
+        const staticCtx = staticCanvas.getContext('2d');
+        staticCtx.imageSmoothingEnabled = false;
+
+        let animFrame = 0;
+        let timerId = null;
+        let isAnimating = true;
+        let isCluttered = false;
+        let staticDirty = true;
+
+        let bgMode = (() => {
+            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'floor'; } catch (_) { return 'floor'; }
+        })();
+
+        const extraImgCache = {};
+        const fallbackImgCache = {};
+
+        function drawTagProWall(targetCtx, gx, gy) {
+            const quads = COMPUTED_WALL_MAP[gx]?.[gy];
+            if (!quads) return;
+            const offsets = Array.of(Array.of(0, 0), Array.of(Q, 0), Array.of(Q, Q), Array.of(0, Q));
+            for (let k = 0; k < 4; k++) {
+                const coords = WALL_QUADS[quads[k]];
+                if (!coords) continue;
+                targetCtx.drawImage(
+                    CanvasEngine.compositeCanvas,
+                    coords[0] * T, coords[1] * T, Q, Q,
+                    gx * T + offsets[k][0], gy * T + offsets[k][1], Q, Q
+                );
+            }
+        }
+
+        function getBackdropCss() {
+            if (bgMode === 'light') return '#d4d4d4';
+            if (bgMode === 'floor') return '#2b2b2b';
+            return '#121212';
+        }
+
+        function drawBackdrop(targetCtx, w, h) {
+            if (bgMode === 'floor') {
+                for (let py = 0; py < h; py += T) {
+                    for (let px = 0; px < w; px += T) {
+                        targetCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 4 * T, T, T, px, py, T, T);
+                    }
+                }
+            } else {
+                targetCtx.fillStyle = getBackdropCss();
+                targetCtx.fillRect(0, 0, w, h);
+            }
+        }
+
+        function rebuildStaticLayer() {
+            staticCtx.clearRect(0, 0, staticCanvas.width, staticCanvas.height);
+            drawBackdrop(staticCtx, staticCanvas.width, staticCanvas.height);
+
+            for (let gy = 0; gy < GRID_H; gy++) {
+                for (let gx = 0; gx < GRID_W; gx++) {
+                    const ch = ARENA_MAP[gy][gx];
+                    if (typeof ch === 'number') {
+                        if (ch !== 1) {
+                            const underSy = (gy >= 6 && gy <= 9) ? 5 : 4;
+                            staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, underSy * T, T, T, gx * T, gy * T, T, T);
+                        }
+                        drawTagProWall(staticCtx, gx, gy);
+                    } else {
+                        let sx = 13, sy = 4;
+                        if (ch === 'r') { sx = 14; sy = 4; }
+                        else if (ch === 'b') { sx = 15; sy = 4; }
+                        else if (ch === 's') { sx = 13; sy = 5; }
+                        staticCtx.drawImage(CanvasEngine.compositeCanvas, sx * T, sy * T, T, T, gx * T, gy * T, T, T);
+                    }
+                }
+            }
+
+            const splatsImg = getExtraImg('splats.png');
+            if (splatsImg) {
+                staticCtx.drawImage(splatsImg, 0, 0, 120, 120, 1 * T, 1 * T, 60, 60);
+                staticCtx.drawImage(splatsImg, 0, 120, 120, 120, 8 * T + 10, 13 * T + 10, 60, 60);
+            }
+
+            for (const item of TILE_OVERLAYS) {
+                if (item.clutter && !isCluttered) continue;
+                staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+            }
+
+            if (isCluttered) {
+                staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 6 * T, 7 * T, T, T);
+            }
+            staticDirty = false;
+        }
+
+        async function refreshExtras() {
+            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                const res = await ImageLoader.resolveExtraAssignment(it.file);
+                extraImgCache[it.file] = res.img || null;
+                if (!res.img && !fallbackImgCache[it.file]) {
+                    fallbackImgCache[it.file] = await ImageLoader.loadExternalCORS('/images/' + it.file);
+                }
+            }));
+            staticDirty = true;
+        }
+
+        function getExtraImg(file) {
+            return extraImgCache[file] || fallbackImgCache[file] || null;
+        }
+
+        function render(forceStatic = false) {
+            if (forceStatic || staticDirty) rebuildStaticLayer();
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(staticCanvas, 0, 0);
+
+            if (isCluttered) {
+                const gvImg = getExtraImg('gravitywell.png');
+                if (gvImg) {
+                    const vortexSize = T * 4;
+                    ctx.save();
+                    ctx.translate(6 * T + T / 2, 7 * T + T / 2);
+                    if (isAnimating) ctx.rotate((animFrame * Math.PI) / 32);
+                    ctx.globalAlpha = 0.25;
+                    ctx.drawImage(gvImg, -vortexSize / 2, -vortexSize / 2, vortexSize, vortexSize);
+                    ctx.restore();
+                }
+            }
+
+            const frameIdx = isAnimating ? (animFrame % 4) : 0;
+            for (const ap of ANIM_PLACEMENTS) {
+                const img = getExtraImg(ap.file);
+                if (!img) continue;
+                const f = (frameIdx + ap.frameOffset) % 4;
+                ctx.drawImage(img, f * T, 0, T, T, ap.x * T, ap.y * T, T, T);
+            }
+        }
+
+        function startLoop() {
+            if (timerId !== null) return;
+            timerId = setInterval(() => {
+                if (isAnimating && !document.hidden) {
+                    animFrame = (animFrame + 1) % 64;
+                    render(false);
+                }
+            }, 90);
+        }
+
+        function stopLoop() {
+            if (timerId !== null) {
+                clearInterval(timerId);
+                timerId = null;
+            }
+        }
+
+        return {
+            canvas,
+            get bgMode() { return bgMode; },
+            setBgMode(mode) {
+                bgMode = mode;
+                staticDirty = true;
+                try { localStorage.setItem(Config.PREVIEW_BG_KEY, mode); } catch (_) {}
+            },
+            get isAnimating() { return isAnimating; },
+            setAnimating(val) { isAnimating = Boolean(val); render(false); },
+            get isCluttered() { return isCluttered; },
+            setCluttered(val) { isCluttered = Boolean(val); staticDirty = true; render(true); },
+            drawBackdrop,
+            refreshExtras,
+            render: () => render(true),
+            startLoop,
+            stopLoop,
+            invalidate() { staticDirty = true; }
         };
     })();
 
@@ -1094,11 +1531,13 @@
                     box-shadow: 0 4px 12px rgba(92, 184, 92, 0.25);
                 }
                 .tp-status-pill {
-                    font-size: 11px;
-                    padding: 3px 8px;
+                    font-size: 10px;
+                    line-height: 1.15;
+                    padding: 3px 7px;
                     border-radius: 4px;
                     font-weight: 600;
-                    white-space: nowrap;
+                    white-space: pre-line;
+                    text-align: center;
                     user-select: none;
                 }
                 .tp-status-ready {
@@ -1277,8 +1716,16 @@
 
             const listContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px' });
             const checkboxes = categories.map(cat => {
-                const cb = el('input', { type: 'checkbox', checked: savedPrefs ? Boolean(savedPrefs[cat.id]) : Boolean(cat.modified) }, {
-                    accentColor: '#b83232', cursor: 'pointer'
+                const isDisabled = !cat.modified;
+                const defaultChecked = !isDisabled && (savedPrefs ? Boolean(savedPrefs[cat.id]) : true);
+
+                const cb = el('input', {
+                    type: 'checkbox',
+                    checked: defaultChecked,
+                    disabled: isDisabled
+                }, {
+                    accentColor: '#b83232',
+                    cursor: isDisabled ? 'not-allowed' : 'pointer'
                 });
                 const textCol = el('div', {}, {}, [
                     el('div', { text: cat.label }, { fontSize: '13px', fontWeight: '600' }),
@@ -1286,7 +1733,9 @@
                 ]);
                 const row = el('label', {}, {
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '8px 10px', cursor: 'pointer'
+                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '8px 10px',
+                    opacity: isDisabled ? '0.45' : '1',
+                    cursor: isDisabled ? 'not-allowed' : 'pointer'
                 }, [
                     el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [cb, textCol]),
                     cat.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null
@@ -1300,16 +1749,20 @@
 
             const confirmBtn = el('button', { className: 'tp-btn tp-btn-danger' });
             const syncControls = () => {
-                const count = checkboxes.filter(x => x.cb.checked).length;
-                selToggleLink.textContent = count === checkboxes.length ? 'Select None' : 'Select All';
-                confirmBtn.disabled = count === 0;
-                confirmBtn.textContent = count > 0 ? `Reset Selected (${count})` : 'Reset Selected';
+                const activeBoxes = checkboxes.filter(item => !item.cb.disabled);
+                const checkedCount = activeBoxes.filter(item => item.cb.checked).length;
+                const allActiveChecked = activeBoxes.length > 0 && checkedCount === activeBoxes.length;
+
+                selToggleLink.textContent = allActiveChecked ? 'Select None' : 'Select All';
+                confirmBtn.disabled = checkedCount === 0;
+                confirmBtn.textContent = checkedCount > 0 ? `Reset Selected (${checkedCount})` : 'Reset Selected';
             };
 
             checkboxes.forEach(({ cb }) => cb.addEventListener('change', syncControls));
             selToggleLink.addEventListener('click', () => {
-                const next = !checkboxes.every(x => x.cb.checked);
-                checkboxes.forEach(x => { x.cb.checked = next; });
+                const activeBoxes = checkboxes.filter(item => !item.cb.disabled);
+                const allActiveChecked = activeBoxes.length > 0 && activeBoxes.every(item => item.cb.checked);
+                activeBoxes.forEach(item => { item.cb.checked = !allActiveChecked; });
                 syncControls();
             });
             selModLink.addEventListener('click', () => {
@@ -2013,6 +2466,10 @@
                     const useBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' }, { padding: '3px 8px', fontSize: '11px' });
                     useBtn.addEventListener('click', async () => {
                         const res = await applyMixShareCode(item.code, onApplied);
+                        if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
+                            const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                            Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
+                        }
                         if (res.ok && !res.warnings.length) close('loaded');
                         else if (!res.ok) { statusMsg.style.color = '#ff8080'; statusMsg.textContent = res.error; }
                         else { statusMsg.style.color = '#ffd700'; statusMsg.textContent = res.warnings.join(' '); }
@@ -2051,17 +2508,28 @@
                 const existingIdx = list.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
                 const code = await ShareCodec.encode();
 
+                let customTilesUrl = null;
+                if (State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.url && !State.isLocalDataUrl(State.basePack.url) && !State.isTilesModified()) {
+                    customTilesUrl = State.basePack.url;
+                } else if (State.isTilesModified() || (State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url))) {
+                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                    customTilesUrl = Storage.getCachedUrlForHash(hash);
+                }
+
+                const entry = customTilesUrl ? { name: rawName, code, customTilesUrl } : { name: rawName, code };
+
                 if (existingIdx >= 0) {
                     const existingNames = new Set(list.map(p => p.name.toLowerCase()));
                     const choice = await openDuplicatePresetDialog(list[existingIdx].name, existingNames);
                     if (choice.action === 'cancel') return;
+                    entry.name = choice.name;
                     if (choice.action === 'overwrite') {
-                        list[existingIdx] = { name: choice.name, code };
+                        list[existingIdx] = entry;
                     } else {
-                        list.unshift({ name: choice.name, code });
+                        list.unshift(entry);
                     }
                 } else {
-                    list.unshift({ name: rawName, code });
+                    list.unshift(entry);
                 }
 
                 Storage.setPresets(list);
@@ -2320,6 +2788,7 @@
         }
 
         return {
+            getResetCategoryStatus,
             openResetDialog,
             gatherExportableEntries,
             executeDownload,
@@ -2330,6 +2799,163 @@
             openExtraPickerSubwindow,
             openCustomAssetImportDialog
         };
+    })();
+
+    // =========================================================================
+    // 10B. PROFILE TAB SYNC (IMPORT & APPLY)
+    // =========================================================================
+    const ProfileSync = (() => {
+        async function openAndMapCustomInputs() {
+            const appRoot = document.querySelector('#root, main') || document.body;
+            const importTab = Array.from(appRoot.querySelectorAll('a, button, div, span, li'))
+            .filter(node => !node.closest('#tp-mixer-backdrop, #tp-rpg-mixer-btn') && node.textContent.trim() === 'Import Custom')
+            .pop();
+            if (importTab) {
+                importTab.click();
+                await new Promise(r => setTimeout(r, 150));
+            }
+
+            const knownLabels = new Set(['Tiles', ...Config.ALL_EXTRA_ITEMS.map(it => it.formLabel)]);
+            const labelToInput = {};
+            appRoot.querySelectorAll('input[type="text"], input:not([type])').forEach(inp => {
+                if (inp.closest('#tp-mixer-backdrop')) return;
+                let container = inp.parentElement;
+                for (let i = 0; i < 2 && container && container !== appRoot; i++) {
+                    const lines = (container.innerText || '').split('\n').map(l => l.trim()).filter(Boolean);
+                    const matched = lines.find(l => knownLabels.has(l));
+                    if (matched) {
+                        labelToInput[matched] = inp;
+                        break;
+                    }
+                    container = container.parentElement;
+                }
+            });
+
+            return { appRoot, labelToInput };
+        }
+
+        async function importFromProfile({ upsertCustomTilesPack, onSynced }) {
+            const { labelToInput } = await openAndMapCustomInputs();
+            const labelToUrl = Object.fromEntries(
+                Object.entries(labelToInput).map(([label, inp]) => [label, inp.value.trim()])
+            );
+
+            const parsePackSlug = url => (url || '').match(/\/textures\/([^/]+)\//i)?.[1]?.toLowerCase() || null;
+            const tilesUrl = labelToUrl.Tiles || '';
+            const tilesSlug = parsePackSlug(tilesUrl);
+            const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+            let targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
+
+            const matchedTileIdx = tilesSlug ? State.packs.findIndex(p => p.slug === tilesSlug) : -1;
+            if (matchedTileIdx >= 0) {
+                targetBaseIdx = matchedTileIdx;
+            } else if (tilesUrl) {
+                const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
+                if (!customImg) {
+                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://imgur.com');
+                    return;
+                }
+                targetBaseIdx = upsertCustomTilesPack({ name: 'Custom Tiles', url: tilesUrl, img: customImg });
+            }
+
+            State.basePackIndex = targetBaseIdx;
+            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            await ImageLoader.loadPackImage(State.basePack);
+
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+            }
+
+            const slugToIdx = new Map(State.packs.map((p, idx) => [p.slug, idx]));
+            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async item => {
+                const val = labelToUrl[item.formLabel] || '';
+                if (!val) { State.extraAssignments[item.file] = null; return; }
+                const slug = parsePackSlug(val);
+                if (slug && slugToIdx.has(slug)) {
+                    const pIdx = slugToIdx.get(slug);
+                    const img = await ImageLoader.loadExtraImage(State.packs[pIdx], item.file);
+                    State.extraAssignments[item.file] = img ? pIdx : null;
+                } else {
+                    const extImg = await ImageLoader.loadExternalCORS(val);
+                    State.extraAssignments[item.file] = extImg ? val : null;
+                }
+            }));
+
+            State.customBaselineExtras = { ...State.extraAssignments };
+            await onSynced();
+
+            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                Storage.saveCachedUrlForHash(hash, tilesUrl);
+            }
+        }
+
+        async function applyToProfile({ applyCustomTilesAsset, onDone }) {
+            const basePack = State.basePack;
+            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
+            const tilesNeedUpload = State.isTilesModified() || tilesIsLocal;
+            let tilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
+            ? basePack.url
+            : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
+
+            if (tilesNeedUpload) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const cachedUrl = Storage.getCachedUrlForHash(hash);
+
+                if (cachedUrl) {
+                    tilesUrl = cachedUrl;
+                } else {
+                    const customUrl = await Dialogs.openCustomTilesUrlDialog();
+                    if (customUrl === null) return;
+                    if (customUrl.trim()) {
+                        tilesUrl = customUrl.trim();
+                        Storage.saveCachedUrlForHash(hash, tilesUrl);
+                        const loadedImg = await ImageLoader.loadExternalCORS(tilesUrl);
+                        if (loadedImg) {
+                            await applyCustomTilesAsset({ url: tilesUrl, img: loadedImg, label: 'Hosted' });
+                        }
+                    }
+                }
+            }
+
+            const fieldValues = { 'Tiles': tilesUrl };
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                const val = State.extraAssignments[item.file] ?? null;
+                if (val === null || State.isLocalDataUrl(val)) {
+                    fieldValues[item.formLabel] = '';
+                } else if (State.isCustomUrlAssignment(val)) {
+                    fieldValues[item.formLabel] = val;
+                } else {
+                    const img = await ImageLoader.loadExtraImage(State.packs[val], item.file);
+                    fieldValues[item.formLabel] = img
+                        ? (img.src.startsWith(window.location.origin) ? new URL(img.src).pathname : img.src)
+                    : '';
+                }
+            }
+
+            const { appRoot, labelToInput } = await openAndMapCustomInputs();
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+
+            for (const [label, val] of Object.entries(fieldValues)) {
+                const inp = labelToInput[label];
+                if (!inp) continue;
+                nativeSetter.call(inp, val);
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+
+            await new Promise(r => setTimeout(r, 80));
+
+            const submitBtn = Array.from(appRoot.querySelectorAll('button, input[type="submit"], a'))
+            .find(el => !el.closest('#tp-mixer-backdrop') && el.textContent.trim().toUpperCase() === 'IMPORT TEXTURES');
+            if (submitBtn && !submitBtn.disabled) {
+                submitBtn.click();
+            }
+
+            onDone();
+        }
+
+        return { importFromProfile, applyToProfile };
     })();
 
     // =========================================================================
@@ -2393,98 +3019,45 @@
         async function syncAllUI(pushHistory = false) {
             if (pushHistory) HistoryManager.push();
             Storage.saveState();
-            undoBtn.disabled = !HistoryManager.canUndo;
-            redoBtn.disabled = !HistoryManager.canRedo;
+            syncUndoRedoButtons();
+            syncResetButtonState();
             syncBaseDropdownOptions();
             refreshBottomBars();
             await CanvasEngine.rebuildComposite();
+            redrawMainCanvas();
+            if (previewCb.checked) {
+                await MapPreview.refreshExtras();
+                MapPreview.render();
+            } else {
+                MapPreview.invalidate();
+            }
             await syncUploadStatusPill();
         }
 
-        async function importFromCustomTab() {
-            setBaseMenuOpen(false);
-            const appRoot = document.querySelector('#root, main') || document.body;
-            const importTab = Array.from(appRoot.querySelectorAll('a, button, div, span, li'))
-            .filter(node => !node.closest('#tp-mixer-backdrop, #tp-rpg-mixer-btn') && node.textContent.trim() === 'Import Custom')
-            .pop();
-            if (importTab) {
-                importTab.click();
-                await new Promise(r => setTimeout(r, 150));
-            }
+        function upsertCustomTilesPack({ name, url, img }) {
+            let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+            const customPack = { name, slug: Config.CUSTOM_SLUG, url, img, extras: {} };
 
-            const knownLabels = new Set(['Tiles', ...Config.ALL_EXTRA_ITEMS.map(it => it.formLabel)]);
-            const labelToUrl = {};
-            appRoot.querySelectorAll('input[type="text"], input:not([type])').forEach(inp => {
-                if (inp.closest('#tp-mixer-backdrop')) return;
-                let container = inp.parentElement;
-                for (let i = 0; i < 2 && container && container !== appRoot; i++) {
-                    const lines = (container.innerText || '').split('\n').map(l => l.trim()).filter(Boolean);
-                    const matched = lines.find(l => knownLabels.has(l));
-                    if (matched) { labelToUrl[matched] = inp.value.trim(); break; }
-                    container = container.parentElement;
+            if (customIdx >= 0) {
+                State.packs[customIdx] = customPack;
+            } else {
+                State.packs.unshift(customPack);
+                customIdx = 0;
+                for (const k of Object.keys(State.cellAssignments)) State.cellAssignments[k] += 1;
+                for (const k of Object.keys(State.extraAssignments)) {
+                    if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
                 }
-            });
-
-            const parsePackSlug = url => (url || '').match(/\/textures\/([^/]+)\//i)?.[1]?.toLowerCase() || null;
-            const tilesUrl = labelToUrl.Tiles || '';
-            const tilesSlug = parsePackSlug(tilesUrl);
-            const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
-            let targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
-
-            const matchedTileIdx = tilesSlug ? State.packs.findIndex(p => p.slug === tilesSlug) : -1;
-            if (matchedTileIdx >= 0) {
-                targetBaseIdx = matchedTileIdx;
-            } else if (tilesUrl) {
-                const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
-                if (!customImg) {
-                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://i.imgur.com/example.png');
-                    return;
-                }
-                let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
-                const customPack = { name: 'Custom Tiles', slug: Config.CUSTOM_SLUG, url: tilesUrl, img: customImg, extras: {} };
-                if (customIdx >= 0) State.packs[customIdx] = customPack;
-                else {
-                    State.packs.unshift(customPack);
-                    customIdx = 0;
-                    for (const k of Object.keys(State.cellAssignments)) State.cellAssignments[k] += 1;
-                    for (const k of Object.keys(State.extraAssignments)) {
-                        if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
-                    }
-                }
-                targetBaseIdx = customIdx;
             }
-
-            State.basePackIndex = targetBaseIdx;
-            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
-            await ImageLoader.loadPackImage(State.basePack);
-
-            for (let y = 0; y < Config.ROWS; y++) {
-                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
-            }
-
-            const slugToIdx = new Map(State.packs.map((p, idx) => [p.slug, idx]));
-            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async item => {
-                const val = labelToUrl[item.formLabel] || '';
-                if (!val) { State.extraAssignments[item.file] = null; return; }
-                const slug = parsePackSlug(val);
-                if (slug && slugToIdx.has(slug)) {
-                    const pIdx = slugToIdx.get(slug);
-                    const img = await ImageLoader.loadExtraImage(State.packs[pIdx], item.file);
-                    State.extraAssignments[item.file] = img ? pIdx : null;
-                } else {
-                    const extImg = await ImageLoader.loadExternalCORS(val);
-                    State.extraAssignments[item.file] = extImg ? val : null;
-                }
-            }));
-
-            State.customBaselineExtras = { ...State.extraAssignments };
-            syncAllUI(true);
-
-            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                Storage.saveCachedUrlForHash(hash, tilesUrl);
-            }
+            return customIdx;
         }
+
+        const importFromCustomTab = () => {
+            setBaseMenuOpen(false);
+            return ProfileSync.importFromProfile({
+                upsertCustomTilesPack,
+                onSynced: () => syncAllUI(true)
+            });
+        };
 
         async function selectBasePack(nextIdx) {
             setBaseMenuOpen(false);
@@ -2500,22 +3073,11 @@
         }
 
         async function applyCustomTilesAsset({ url, img, label }) {
-            let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
             const packName = label ? `Custom (${label})` : 'Custom Tiles';
-            const customPack = { name: packName, slug: Config.CUSTOM_SLUG, url, img, extras: {} };
-
-            if (customIdx >= 0) {
-                State.packs[customIdx] = customPack;
-            } else {
-                State.packs.unshift(customPack);
-                customIdx = 0;
-                for (const k of Object.keys(State.cellAssignments)) State.cellAssignments[k] += 1;
-                for (const k of Object.keys(State.extraAssignments)) {
-                    if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
-                }
-            }
+            const customIdx = upsertCustomTilesPack({ name: packName, url, img });
 
             State.basePackIndex = customIdx;
+
             try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = customIdx;
@@ -2601,7 +3163,8 @@
             className: 'tp-btn tp-btn-primary',
             text: 'Download...',
             title: 'Click to choose files to export • Shift + Click to immediately download full pack as .zip'
-        }, { marginLeft: 'auto' });
+        });
+
         const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
         let matchedTilesUrl = null;
         let hashCheckSeq = 0;
@@ -2624,20 +3187,20 @@
 
             if (localExtras.length > 0) {
                 uploadStatusPill.className = 'tp-status-pill tp-status-upload';
-                uploadStatusPill.textContent = `⚠ ${localExtras.length} local extra(s) need upload`;
+                uploadStatusPill.textContent = `⚠ ${localExtras.length} extra(s)\nneed upload`;
                 uploadStatusPill.title = 'One or more extra files (portals, boosts, splats, gravity well) use local files and need a hosted URL.';
                 return;
             }
 
             if (tilesNeedCheck && !matchedTilesUrl) {
                 uploadStatusPill.className = 'tp-status-pill tp-status-upload';
-                uploadStatusPill.textContent = '⚠ tiles.png needs upload';
+                uploadStatusPill.textContent = '⚠ tiles.png\nneeds upload';
                 uploadStatusPill.title = 'tiles.png has custom edits and must be uploaded (e.g., to Imgur) when applying to Profile.';
                 return;
             }
 
             uploadStatusPill.className = 'tp-status-pill tp-status-ready';
-            uploadStatusPill.textContent = '✓ No upload needed';
+            uploadStatusPill.textContent = '✓ No upload\nneeded';
             uploadStatusPill.title = matchedTilesUrl
                 ? `Hosted URL linked (${matchedTilesUrl})—Apply to Profile works in 1 click.`
                 : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
@@ -2647,8 +3210,10 @@
         const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
 
         function syncResetButtonState() {
-            resetBtn.disabled = !State.isAnythingModified();
+            const resetStatus = Dialogs.getResetCategoryStatus();
+            resetBtn.disabled = !Object.values(resetStatus).some(Boolean);
         }
+
         function syncUndoRedoButtons() {
             undoBtn.disabled = !HistoryManager.canUndo;
             redoBtn.disabled = !HistoryManager.canRedo;
@@ -2669,6 +3234,7 @@
         const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
             display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
         });
+        const mainCtx = mainCanvas.getContext('2d');
         const canvasWrap = el('div', {}, {
             position: 'relative', alignSelf: 'center', border: '2px solid #555', backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%'
         }, [mainCanvas]);
@@ -2713,8 +3279,10 @@
         }
 
         function redrawMainCanvas() {
-            const ctx = mainCanvas.getContext('2d');
+            const ctx = mainCtx;
             ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+            MapPreview.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
+
 
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
             ctx.lineWidth = 1;
@@ -3094,85 +3662,10 @@
             });
         }
 
-        async function applyToImportCustomTab() {
-            const basePack = State.basePack;
-            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
-            const tilesNeedUpload = State.isTilesModified() || tilesIsLocal;
-            let tilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
-            ? basePack.url
-            : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
-
-            if (tilesNeedUpload) {
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                const cachedUrl = Storage.getCachedUrlForHash(hash);
-
-                if (cachedUrl) {
-                    tilesUrl = cachedUrl;
-                } else {
-                    const customUrl = await Dialogs.openCustomTilesUrlDialog();
-                    if (customUrl === null) return;
-                    if (customUrl.trim()) {
-                        tilesUrl = customUrl.trim();
-                        Storage.saveCachedUrlForHash(hash, tilesUrl);
-                        const loadedImg = await ImageLoader.loadExternalCORS(tilesUrl);
-                        if (loadedImg) {
-                            await applyCustomTilesAsset({ url: tilesUrl, img: loadedImg, label: 'Hosted' });
-                        }
-                    }
-                }
-            }
-
-            const fieldValues = { 'Tiles': tilesUrl };
-            for (const item of Config.ALL_EXTRA_ITEMS) {
-                const val = State.extraAssignments[item.file] ?? null;
-                if (val === null || State.isLocalDataUrl(val)) {
-                    fieldValues[item.formLabel] = '';
-                } else if (State.isCustomUrlAssignment(val)) {
-                    fieldValues[item.formLabel] = val;
-                } else {
-                    const img = await ImageLoader.loadExtraImage(State.packs[val], item.file);
-                    fieldValues[item.formLabel] = img
-                        ? (img.src.startsWith(window.location.origin) ? new URL(img.src).pathname : img.src)
-                    : '';
-                }
-            }
-
-            const appRoot = document.querySelector('#root, main') || document.body;
-            const importTab = Array.from(appRoot.querySelectorAll('a, button, div, span, li'))
-            .filter(node => !node.closest('#tp-mixer-backdrop, #tp-rpg-mixer-btn') && node.textContent.trim() === 'Import Custom')
-            .pop();
-            if (importTab) importTab.click();
-
-            await new Promise(r => setTimeout(r, 150));
-
-            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-            appRoot.querySelectorAll('input[type="text"], input:not([type])').forEach(inp => {
-                if (inp.closest('#tp-mixer-backdrop')) return;
-                let container = inp.parentElement;
-                for (let i = 0; i < 2 && container && container !== appRoot; i++) {
-                    const lines = (container.innerText || '').split('\n').map(l => l.trim()).filter(Boolean);
-                    const matched = lines.find(l => fieldValues[l] !== undefined);
-                    if (matched) {
-                        nativeSetter.call(inp, fieldValues[matched]);
-                        inp.dispatchEvent(new Event('input', { bubbles: true }));
-                        inp.dispatchEvent(new Event('change', { bubbles: true }));
-                        break;
-                    }
-                    container = container.parentElement;
-                }
-            });
-            await new Promise(r => setTimeout(r, 80));
-
-            const submitBtn = Array.from(appRoot.querySelectorAll('button, input[type="submit"], a'))
-            .find(el => !el.closest('#tp-mixer-backdrop') && el.textContent.trim().toUpperCase() === 'IMPORT TEXTURES');
-            if (submitBtn && !submitBtn.disabled) {
-                submitBtn.click();
-            }
-
-            cleanupModal();
-        }
-
-        applyImportBtn.addEventListener('click', applyToImportCustomTab);
+        applyImportBtn.addEventListener('click', () => ProfileSync.applyToProfile({
+            applyCustomTilesAsset,
+            onDone: cleanupModal
+        }));
 
         const onKeyChange = e => {
             if (e.shiftKey !== State.isShiftHeld) {
@@ -3254,6 +3747,7 @@
         });
 
         function cleanupModal() {
+            MapPreview.stopLoop();
             window.removeEventListener('keydown', onKeyChange);
             window.removeEventListener('keyup', onKeyChange);
             document.removeEventListener('click', onDocClickCloseBase);
@@ -3267,11 +3761,58 @@
         backdrop.addEventListener('dragover', e => e.preventDefault());
         backdrop.addEventListener('drop', e => e.preventDefault());
 
+        const isPreviewOpenInit = (() => {
+            try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
+        })();
+
+        const bgModes = [
+            { id: 'dark', label: 'Dark' },
+            { id: 'floor', label: 'Floor' },
+            { id: 'light', label: 'Light' }
+        ];
+        const bgButtons = bgModes.map(m => {
+            const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 7px', fontSize: '11px' });
+            b.addEventListener('click', () => {
+                MapPreview.setBgMode(m.id);
+                syncBgButtons();
+                redrawMainCanvas();
+                MapPreview.render();
+            });
+            return { id: m.id, btn: b };
+        });
+
+        function syncBgButtons() {
+            bgButtons.forEach(({ id, btn }) => {
+                const active = MapPreview.bgMode === id;
+                btn.style.borderColor = active ? '#ffd700' : '#555';
+                btn.style.color = active ? '#ffd700' : '#ccc';
+                btn.style.backgroundColor = active ? '#2b2616' : '#2a2a2a';
+            });
+        }
+        syncBgButtons();
+
+        const bgGroup = el('div', {}, {
+            display: 'flex', alignItems: 'center', gap: '3px', marginLeft: 'auto'
+        }, [
+            el('span', { text: 'BG:' }, { fontSize: '11px', color: '#888', marginRight: '2px' }),
+            ...bgButtons.map(x => x.btn)
+        ]);
+
+        const previewCb = el('input', { type: 'checkbox', checked: isPreviewOpenInit }, {
+            accentColor: '#3a7bd5', cursor: 'pointer', margin: '0'
+        });
+        const previewToggleLabel = el('label', {}, {
+            display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600',
+            color: '#ccc', cursor: 'pointer', userSelect: 'none',
+            padding: '4px 8px', backgroundColor: '#252525', border: '1px solid #444', borderRadius: '4px'
+        }, [previewCb, el('span', { text: 'Map Preview' })]);
+
         const topBarWidth = `${Config.COLS * Config.TILE_SIZE}px`;
         const centerControls = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', margin: '0 auto' }, [baseWrapper, presetsBtn]);
-        const headerTopRow = el('div', {}, { display: 'flex', alignItems: 'center', width: '100%' }, [title, centerControls, closeBtn]);
+        const headerRightCluster = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [uploadStatusPill, closeBtn]);
+        const headerTopRow = el('div', {}, { display: 'flex', alignItems: 'center', width: '100%' }, [title, centerControls, headerRightCluster]);
         const controls = el('div', {}, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', width: '100%' }, [
-            resetBtn, undoBtn, redoBtn, downloadBtn, uploadStatusPill, applyImportBtn
+            resetBtn, undoBtn, redoBtn, bgGroup, previewToggleLabel, downloadBtn, applyImportBtn
         ]);
         const topBar = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
@@ -3287,11 +3828,83 @@
             el('span', {}, {}, [el('b', { text: 'Shift + Download:' }, { color: '#7ab8ff' }), ' Instant Full .zip'])
         ]);
 
-        modal.append(topBar, canvasWrap, animBar, staticExtrasBar, footerLegend);
+        const leftPane = el('div', {}, {
+            display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: '0'
+        }, [topBar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
+
+        const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
+            padding: '3px 7px', fontSize: '11px'
+        });
+        animToggleBtn.addEventListener('click', () => {
+            MapPreview.setAnimating(!MapPreview.isAnimating);
+            animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
+        });
+
+        const cleanBtn = el('button', { className: 'tp-btn', text: 'Clean' }, { padding: '3px 7px', fontSize: '11px' });
+        const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
+
+        function syncClutterButtons() {
+            const c = MapPreview.isCluttered;
+            cleanBtn.style.borderColor = !c ? '#ffd700' : '#555';
+            cleanBtn.style.color = !c ? '#ffd700' : '#ccc';
+            cleanBtn.style.backgroundColor = !c ? '#2b2616' : '#2a2a2a';
+            clutteredBtn.style.borderColor = c ? '#ffd700' : '#555';
+            clutteredBtn.style.color = c ? '#ffd700' : '#ccc';
+            clutteredBtn.style.backgroundColor = c ? '#2b2616' : '#2a2a2a';
+        }
+        cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
+        clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
+        syncClutterButtons();
+
+        const previewHeader = el('div', {}, {
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            borderBottom: '1px solid #333', paddingBottom: '8px'
+        }, [
+            el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [cleanBtn, clutteredBtn, animToggleBtn])
+        ]);
+
+        const previewCanvasWrap = el('div', {}, {
+            border: '2px solid #555', backgroundColor: '#121212', alignSelf: 'center', lineHeight: '0'
+        }, [MapPreview.canvas]);
+
+        const previewCaption = el('div', {
+            text: 'Switch to Cluttered to inspect taken flags, Mars Ball, potatoes, gravity well & unused slots.'
+        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
+
+        const rightPreviewPane = el('div', {}, {
+            display: isPreviewOpenInit ? 'flex' : 'none',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: '10px',
+            borderLeft: '1px solid #383838',
+            paddingLeft: '14px',
+            flexShrink: '0'
+        }, [previewHeader, previewCanvasWrap, previewCaption]);
+
+        const syncPreviewVisibility = async open => {
+            rightPreviewPane.style.display = open ? 'flex' : 'none';
+            try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
+            if (open) {
+                await MapPreview.refreshExtras();
+                MapPreview.render();
+                MapPreview.startLoop();
+            } else {
+                MapPreview.stopLoop();
+            }
+        };
+
+        previewCb.addEventListener('change', () => syncPreviewVisibility(previewCb.checked));
+
+        modal.style.flexDirection = 'row';
+        modal.style.alignItems = 'stretch';
+        modal.style.gap = '14px';
+        modal.append(leftPane, rightPreviewPane);
         backdrop.appendChild(modal);
         document.body.appendChild(backdrop);
 
-        syncAllUI(true);
+        await syncAllUI(true);
+        if (previewCb.checked) MapPreview.startLoop();
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
