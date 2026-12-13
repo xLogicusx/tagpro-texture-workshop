@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.2
+// @version      1.1.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -1109,8 +1109,8 @@
         })();
 
         const TILE_OVERLAYS = [
-            // Row 1 (Top Red Base): Red endzone + Red flag (reg & taken) + Red potatoes + Spike
-            { x: 1, y: 1, tx: 14, ty: 5 }, { x: 2, y: 1, tx: 14, ty: 5 },
+            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes + Spike
+            { x: 1, y: 1, tx: 15, ty: 5 }, { x: 2, y: 1, tx: 15, ty: 5 },
             { x: 3, y: 1, tx: 14, ty: 1 }, { x: 4, y: 1, tx: 14, ty: 2, clutter: true },
             { x: 6, y: 1, tx: 14, ty: 7, clutter: true }, { x: 7, y: 1, tx: 15, ty: 7, clutter: true },
             { x: 9, y: 1, tx: 12, ty: 0 },
@@ -1147,21 +1147,29 @@
             // Row 13 (Bottom Blue Base): Blue ball + Unused slots right
             { x: 7, y: 13, tx: 15, ty: 0 },
             { x: 8, y: 13, tx: 14, ty: 9, clutter: true }, { x: 9, y: 13, tx: 15, ty: 9, clutter: true },
-            // Row 14 (Bottom Blue Base): Spike + Blue potatoes + Unused slots + Blue flags + Blue endzone
+            // Row 14 (Bottom Blue Base): Spike + Blue potatoes + Unused slots + Blue flags + Red endzone
             { x: 1, y: 14, tx: 12, ty: 0 },
             { x: 2, y: 14, tx: 14, ty: 8, clutter: true }, { x: 3, y: 14, tx: 15, ty: 8, clutter: true },
             { x: 4, y: 14, tx: 14, ty: 10, clutter: true }, { x: 5, y: 14, tx: 15, ty: 10, clutter: true },
             { x: 6, y: 14, tx: 15, ty: 1 }, { x: 7, y: 14, tx: 15, ty: 2, clutter: true },
-            { x: 8, y: 14, tx: 15, ty: 5 }, { x: 9, y: 14, tx: 15, ty: 5 }
+            { x: 8, y: 14, tx: 14, ty: 5 }, { x: 9, y: 14, tx: 14, ty: 5 }
         ];
 
         const ANIM_PLACEMENTS = [
+            // Active boosts & portals (frames 0-3)
             { x: 7, y: 5, file: 'speedpad.png' },
             { x: 5, y: 2, file: 'speedpadred.png' },
             { x: 5, y: 13, file: 'speedpadblue.png' },
             { x: 9, y: 9, file: 'portal.png' },
             { x: 8, y: 2, file: 'portalred.png' },
-            { x: 3, y: 13, file: 'portalblue.png' }
+            { x: 3, y: 13, file: 'portalblue.png' },
+            // Cooldown boosts & portals (frame 4, Cluttered mode only)
+            { x: 6, y: 5, file: 'speedpad.png', cooldown: true, clutter: true },
+            { x: 4, y: 2, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 4, y: 13, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 8, y: 9, file: 'portal.png', cooldown: true, clutter: true },
+            { x: 8, y: 1, file: 'portalred.png', cooldown: true, clutter: true },
+            { x: 4, y: 12, file: 'portalblue.png', cooldown: true, clutter: true }
         ];
 
         const canvas = document.createElement('canvas');
@@ -1280,10 +1288,13 @@
 
             const frameIdx = isAnimating ? (animFrame % 4) : 0;
             for (const ap of ANIM_PLACEMENTS) {
+                if (ap.clutter && !isCluttered) continue;
                 const img = getExtraImg(ap.file);
                 if (!img) continue;
-                ctx.drawImage(img, frameIdx * T, 0, T, T, ap.x * T, ap.y * T, T, T);
+                const sx = ap.cooldown ? 4 * T : frameIdx * T;
+                ctx.drawImage(img, sx, 0, T, T, ap.x * T, ap.y * T, T, T);
             }
+
         }
 
         function startLoop() {
@@ -2531,13 +2542,31 @@
                         }, [renameInput, cancelEditBtn]);
 
                         let done = false;
-                        const commitRename = save => {
+                        const commitRename = async save => {
                             if (done) return;
                             done = true;
                             const nextName = renameInput.value.trim();
                             if (save && nextName && nextName !== item.name) {
                                 const updated = Storage.getPresets();
-                                if (updated[idx]) {
+                                const conflictIdx = updated.findIndex(
+                                    (p, pIdx) => pIdx !== idx && p.name.toLowerCase() === nextName.toLowerCase()
+                                );
+
+                                if (conflictIdx >= 0) {
+                                    const existingNames = new Set(updated.map(p => p.name.toLowerCase()));
+                                    const choice = await openDuplicatePresetDialog(updated[conflictIdx].name, existingNames);
+                                    if (choice.action === 'cancel') {
+                                        renderPresetList();
+                                        return;
+                                    }
+                                    if (updated[idx]) {
+                                        updated[idx].name = choice.name;
+                                        if (choice.action === 'overwrite') {
+                                            updated.splice(conflictIdx, 1);
+                                        }
+                                        Storage.setPresets(updated);
+                                    }
+                                } else if (updated[idx]) {
                                     updated[idx].name = nextName;
                                     Storage.setPresets(updated);
                                 }
@@ -2583,9 +2612,14 @@
 
                     const cpBtn = el('button', { className: 'tp-btn', text: 'Copy' }, { padding: '3px 7px', fontSize: '11px' });
                     cpBtn.addEventListener('click', async () => {
-                        await navigator.clipboard.writeText(item.code);
-                        cpBtn.textContent = '✓';
-                        setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
+                        try {
+                            await navigator.clipboard.writeText(item.code);
+                            cpBtn.textContent = '✓';
+                            setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
+                        } catch (_) {
+                            statusMsg.style.color = '#ff8080';
+                            statusMsg.textContent = 'Could not copy to clipboard.';
+                        }
                     });
 
                     const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
@@ -3968,6 +4002,10 @@
         const cleanBtn = el('button', { className: 'tp-btn', text: 'Clean' }, { padding: '3px 7px', fontSize: '11px' });
         const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
 
+        const previewCaption = el('div', {
+            text: 'Switch to Cluttered to inspect taken flags, cooldown portals/boosts, Mars Ball, potatoes, gravity well & unused slots.'
+        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
+
         function syncClutterButtons() {
             const c = MapPreview.isCluttered;
             cleanBtn.style.borderColor = !c ? '#ffd700' : '#555';
@@ -3976,6 +4014,7 @@
             clutteredBtn.style.borderColor = c ? '#ffd700' : '#555';
             clutteredBtn.style.color = c ? '#ffd700' : '#ccc';
             clutteredBtn.style.backgroundColor = c ? '#2b2616' : '#2a2a2a';
+            previewCaption.style.visibility = c ? 'hidden' : 'visible';
         }
         cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
         clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
@@ -3992,10 +4031,6 @@
         const previewCanvasWrap = el('div', {}, {
             border: '2px solid #555', backgroundColor: '#121212', alignSelf: 'center', lineHeight: '0'
         }, [MapPreview.canvas]);
-
-        const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect taken flags, Mars Ball, potatoes, gravity well & unused slots.'
-        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
 
         const rightPreviewPane = el('div', {}, {
             display: isPreviewOpenInit ? 'flex' : 'none',
