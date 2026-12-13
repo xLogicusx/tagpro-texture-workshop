@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.3
+// @version      1.1.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -1235,15 +1235,15 @@
                 }
             }
 
+            for (const item of TILE_OVERLAYS) {
+                if (item.clutter && !isCluttered) continue;
+                staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+            }
+
             const splatsImg = getExtraImg('splats.png');
             if (splatsImg) {
                 staticCtx.drawImage(splatsImg, 0, 0, 120, 120, 1 * T, 1 * T, 60, 60);
                 staticCtx.drawImage(splatsImg, 0, 120, 120, 120, 8 * T + 10, 13 * T + 10, 60, 60);
-            }
-
-            for (const item of TILE_OVERLAYS) {
-                if (item.clutter && !isCluttered) continue;
-                staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
             }
 
             if (isCluttered) {
