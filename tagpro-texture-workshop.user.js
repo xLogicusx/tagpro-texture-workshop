@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.1
+// @version      1.1.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -920,6 +920,24 @@
             return canvasToBlob(c);
         }
 
+        let bgMode = (() => {
+            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'floor'; } catch (_) { return 'floor'; }
+        })();
+
+        function drawBackdrop(targetCtx, w, h) {
+            if (bgMode === 'floor') {
+                const T = Config.TILE_SIZE;
+                for (let py = 0; py < h; py += T) {
+                    for (let px = 0; px < w; px += T) {
+                        targetCtx.drawImage(compositeCanvas, 13 * T, 4 * T, T, T, px, py, T, T);
+                    }
+                }
+            } else {
+                targetCtx.fillStyle = bgMode === 'light' ? '#d4d4d4' : '#121212';
+                targetCtx.fillRect(0, 0, w, h);
+            }
+        }
+
         return {
             compositeCanvas,
             rebuildComposite,
@@ -927,7 +945,10 @@
             getPreviewScale,
             renderCellsPreview,
             canvasToBlob,
-            imageToBlob
+            imageToBlob,
+            get bgMode() { return bgMode; },
+            setBgMode(mode) { bgMode = mode; try { localStorage.setItem(Config.PREVIEW_BG_KEY, mode); } catch (_) {} },
+            drawBackdrop
         };
     })();
 
@@ -1161,10 +1182,6 @@
         let isCluttered = false;
         let staticDirty = true;
 
-        let bgMode = (() => {
-            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'floor'; } catch (_) { return 'floor'; }
-        })();
-
         const extraImgCache = {};
         const fallbackImgCache = {};
 
@@ -1183,34 +1200,19 @@
             }
         }
 
-        function getBackdropCss() {
-            if (bgMode === 'light') return '#d4d4d4';
-            if (bgMode === 'floor') return '#2b2b2b';
-            return '#121212';
-        }
-
-        function drawBackdrop(targetCtx, w, h) {
-            if (bgMode === 'floor') {
-                for (let py = 0; py < h; py += T) {
-                    for (let px = 0; px < w; px += T) {
-                        targetCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 4 * T, T, T, px, py, T, T);
-                    }
-                }
-            } else {
-                targetCtx.fillStyle = getBackdropCss();
-                targetCtx.fillRect(0, 0, w, h);
-            }
-        }
-
         function rebuildStaticLayer() {
             staticCtx.clearRect(0, 0, staticCanvas.width, staticCanvas.height);
-            drawBackdrop(staticCtx, staticCanvas.width, staticCanvas.height);
 
             for (let gy = 0; gy < GRID_H; gy++) {
                 for (let gx = 0; gx < GRID_W; gx++) {
                     const ch = ARENA_MAP[gy][gx];
                     if (typeof ch === 'number') {
-                        if (ch !== 1) {
+                        if (ch === 1) {
+                            // Solid walls in TagPro have floorMap === 0 (pure black void underneath)
+                            staticCtx.fillStyle = '#000000';
+                            staticCtx.fillRect(gx * T, gy * T, T, T);
+                        } else {
+                            // 45° diagonal walls have floor (or neutral speed tile) in floorMap
                             const underSy = (gy >= 6 && gy <= 9) ? 5 : 4;
                             staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, underSy * T, T, T, gx * T, gy * T, T, T);
                         }
@@ -1303,17 +1305,10 @@
 
         return {
             canvas,
-            get bgMode() { return bgMode; },
-            setBgMode(mode) {
-                bgMode = mode;
-                staticDirty = true;
-                try { localStorage.setItem(Config.PREVIEW_BG_KEY, mode); } catch (_) {}
-            },
             get isAnimating() { return isAnimating; },
             setAnimating(val) { isAnimating = Boolean(val); render(false); },
             get isCluttered() { return isCluttered; },
             setCluttered(val) { isCluttered = Boolean(val); staticDirty = true; render(true); },
-            drawBackdrop,
             refreshExtras,
             render: () => render(true),
             startLoop,
@@ -2404,7 +2399,92 @@
 
             const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1' });
             const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' });
-            const presetListBox = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px', maxHeight: '170px', overflowY: 'auto' });
+            const presetListBox = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '0px', maxHeight: '170px', overflowY: 'auto'
+            });
+
+            nameInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    savePresetBtn.click();
+                }
+            });
+
+            let dragSrcIdx = null;
+            let dropTargetIdx = null;
+
+            const dropIndicator = el('div', {}, {
+                height: '0px',
+                borderTop: '2px solid #ffd700',
+                boxShadow: '0 0 6px rgba(255, 215, 0, 0.9)',
+                pointerEvents: 'none',
+                position: 'relative',
+                zIndex: '5'
+            });
+
+            const clearDropIndicator = () => {
+                dropTargetIdx = null;
+                dropIndicator.remove();
+            };
+
+            presetListBox.addEventListener('dragover', e => {
+                if (dragSrcIdx === null) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+                const rows = Array.from(presetListBox.querySelectorAll('[data-preset-row="true"]'));
+                if (!rows.length) return;
+
+                let insertIdx = rows.length;
+                for (let i = 0; i < rows.length; i++) {
+                    const rect = rows[i].getBoundingClientRect();
+                    if (e.clientY < rect.top + rect.height / 2) {
+                        insertIdx = i;
+                        break;
+                    }
+                }
+
+                if (insertIdx === dragSrcIdx || insertIdx === dragSrcIdx + 1) {
+                    clearDropIndicator();
+                    return;
+                }
+
+                if (dropTargetIdx === insertIdx && dropIndicator.isConnected) return;
+                dropTargetIdx = insertIdx;
+
+                // Keep 2px line visible inside scroll bounds at top (index 0) and bottom (index rows.length)
+                dropIndicator.style.top = insertIdx === 0 ? '0px' : '-2px';
+
+                if (insertIdx < rows.length) {
+                    presetListBox.insertBefore(dropIndicator, rows[insertIdx]);
+                } else {
+                    presetListBox.appendChild(dropIndicator);
+                }
+            });
+
+            presetListBox.addEventListener('dragleave', e => {
+                if (!presetListBox.contains(e.relatedTarget)) {
+                    clearDropIndicator();
+                }
+            });
+
+            presetListBox.addEventListener('drop', e => {
+                e.preventDefault();
+                const fromIdx = dragSrcIdx;
+                const toIdx = dropTargetIdx;
+                clearDropIndicator();
+                dragSrcIdx = null;
+
+                if (fromIdx === null || toIdx === null) return;
+                const updated = Storage.getPresets();
+                const [moved] = updated.splice(fromIdx, 1);
+                if (moved) {
+                    const adjustedIdx = toIdx > fromIdx ? toIdx - 1 : toIdx;
+                    updated.splice(adjustedIdx, 0, moved);
+                    Storage.setPresets(updated);
+                }
+                renderPresetList();
+            });
 
             const renderPresetList = () => {
                 const list = Storage.getPresets();
@@ -2414,6 +2494,10 @@
                     return;
                 }
                 list.forEach((item, idx) => {
+                    const dragHandle = el('span', { text: '⋮⋮', title: 'Drag to reorder' }, {
+                        color: '#666', fontSize: '12px', cursor: 'grab', userSelect: 'none', paddingRight: '2px', lineHeight: '1'
+                    });
+
                     const nameSpan = el('span', { text: item.name }, {
                         fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1'
                     });
@@ -2424,11 +2508,27 @@
                     renameBtn.addEventListener('click', () => {
                         const renameInput = el('input', {
                             type: 'text',
-                            className: 'tp-input',
                             value: item.name
                         }, {
-                            flex: '1', minWidth: '0', padding: '2px 6px', fontSize: '12px'
+                            flex: '1', minWidth: '0', padding: '2px 4px 2px 6px', fontSize: '12px',
+                            background: 'transparent', border: 'none', outline: 'none', color: '#fff'
                         });
+
+                        const cancelEditBtn = el('button', {
+                            type: 'button',
+                            text: '✕',
+                            title: 'Cancel renaming'
+                        }, {
+                            background: 'transparent', border: 'none', color: '#999',
+                            padding: '0 6px', fontSize: '11px', lineHeight: '1', cursor: 'pointer', flexShrink: '0'
+                        });
+                        cancelEditBtn.addEventListener('mouseenter', () => { cancelEditBtn.style.color = '#ffd166'; });
+                        cancelEditBtn.addEventListener('mouseleave', () => { cancelEditBtn.style.color = '#999'; });
+
+                        const editBox = el('div', {}, {
+                            flex: '1', minWidth: '0', display: 'flex', alignItems: 'center',
+                            backgroundColor: '#151515', border: '1px solid #ffd700', borderRadius: '4px'
+                        }, [renameInput, cancelEditBtn]);
 
                         let done = false;
                         const commitRename = save => {
@@ -2445,19 +2545,26 @@
                             renderPresetList();
                         };
 
+                        cancelEditBtn.addEventListener('mousedown', e => {
+                            e.preventDefault();
+                            commitRename(false);
+                        });
+
                         renameInput.addEventListener('keydown', e => {
                             if (e.key === 'Enter') {
                                 e.preventDefault();
                                 commitRename(true);
                             } else if (e.key === 'Escape') {
                                 e.preventDefault();
+                                e.stopPropagation();
                                 commitRename(false);
                             }
                         });
                         renameInput.addEventListener('blur', () => commitRename(true));
 
-                        nameSpan.replaceWith(renameInput);
+                        row.draggable = false;
                         renameBtn.style.display = 'none';
+                        nameSpan.replaceWith(editBox);
                         renameInput.focus();
                         renameInput.select();
                     });
@@ -2491,13 +2598,33 @@
                         renderPresetList();
                     });
 
-                    presetListBox.appendChild(el('div', {}, {
+                    const row = el('div', { draggable: true, 'data-preset-row': 'true' }, {
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                        backgroundColor: '#191919', border: '1px solid #333', borderRadius: '4px', padding: '5px 8px'
+                        backgroundColor: '#191919', border: '1px solid #333',
+                        borderTop: idx === 0 ? '1px solid #333' : 'none',
+                        borderRadius: idx === 0 && list.length === 1 ? '4px' : (idx === 0 ? '4px 4px 0 0' : (idx === list.length - 1 ? '0 0 4px 4px' : '0')),
+                        padding: '5px 8px'
                     }, [
+                        dragHandle,
                         nameSpan,
                         el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [renameBtn, useBtn, cpBtn, delBtn])
-                    ]));
+                    ]);
+
+                    row.addEventListener('dragstart', e => {
+                        dragSrcIdx = idx;
+                        row.style.opacity = '0.45';
+                        if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(idx));
+                        }
+                    });
+                    row.addEventListener('dragend', () => {
+                        clearDropIndicator();
+                        dragSrcIdx = null;
+                        row.style.opacity = '1';
+                    });
+
+                    presetListBox.appendChild(row);
                 });
             };
 
@@ -3280,7 +3407,7 @@
         function redrawMainCanvas() {
             const ctx = mainCtx;
             ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
-            MapPreview.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
+            CanvasEngine.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
 
 
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
@@ -3772,17 +3899,16 @@
         const bgButtons = bgModes.map(m => {
             const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 7px', fontSize: '11px' });
             b.addEventListener('click', () => {
-                MapPreview.setBgMode(m.id);
+                CanvasEngine.setBgMode(m.id);
                 syncBgButtons();
                 redrawMainCanvas();
-                MapPreview.render();
             });
             return { id: m.id, btn: b };
         });
 
         function syncBgButtons() {
             bgButtons.forEach(({ id, btn }) => {
-                const active = MapPreview.bgMode === id;
+                const active = CanvasEngine.bgMode === id;
                 btn.style.borderColor = active ? '#ffd700' : '#555';
                 btn.style.color = active ? '#ffd700' : '#ccc';
                 btn.style.backgroundColor = active ? '#2b2616' : '#2a2a2a';
