@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.4
+// @version      1.1.5
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -818,7 +818,6 @@
         return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
     })();
 
-
     // =========================================================================
     // 7. CANVAS RENDERING & BLOB EXPORT ENGINE
     // =========================================================================
@@ -953,7 +952,7 @@
     })();
 
     // =========================================================================
-    // 7B. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW (EXACT TAGPRO ENGINE)
+    // 8. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW (EXACT TAGPRO ENGINE)
     // =========================================================================
     const MapPreview = (() => {
         const GRID_W = 11;
@@ -971,10 +970,10 @@
             [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
             [1,  1,  1.2, 'f', 'f', 'f', 'f', 'f', 1.3, 1,  1],
             [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 's', 's', 's', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 1.4, 1.1, 's', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 1.3, 1.2, 's', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 's', 's', 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 1.4,  1,  1.1, 's', 'f', 'f', 1],
+            [1, 'f', 'f', 's', 1.3,  1,  1.2, 's', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 1],
             [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
             [1,  1,  1.1, 'f', 'f', 'f', 'f', 'f', 1.4, 1,  1],
             [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
@@ -1024,7 +1023,6 @@
             "1.300":[5.5,5.5],"1.400":[6,5.5],"1.100":[6,6],"1.200":[5.5,6],"1.300d":[5.5,8.5],"1.400d":[6,8.5],"1.100d":[6,10],"1.200d":[5.5,10]
         };
 
-        // Exact TagPro wallMap generator (S(t) from game client)
         const COMPUTED_WALL_MAP = (() => {
             const cols = GRID_W, rows = GRID_H;
             const grid = [];
@@ -1109,67 +1107,65 @@
         })();
 
         const TILE_OVERLAYS = [
-            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes + Spike
+            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes + Corner Spike
             { x: 1, y: 1, tx: 15, ty: 5 }, { x: 2, y: 1, tx: 15, ty: 5 },
-            { x: 3, y: 1, tx: 14, ty: 1 }, { x: 4, y: 1, tx: 14, ty: 2, clutter: true },
+            { x: 4, y: 1, tx: 14, ty: 1 }, { x: 5, y: 1, tx: 14, ty: 2, clutter: true },
             { x: 6, y: 1, tx: 14, ty: 7, clutter: true }, { x: 7, y: 1, tx: 15, ty: 7, clutter: true },
             { x: 9, y: 1, tx: 12, ty: 0 },
-            // Row 2 (Top Red Base): Red ball + Bombs + Button
-            { x: 2, y: 2, tx: 14, ty: 0 },
-            { x: 6, y: 2, tx: 12, ty: 1, clutter: true }, { x: 7, y: 2, tx: 12, ty: 2 },
+            // Row 2 (Top Red Base): Clutter Bomb + Button
+            { x: 7, y: 2, tx: 12, ty: 1, clutter: true },
             { x: 9, y: 2, tx: 13, ty: 6 },
-            // Row 3 (Upper Lane): Red Gate on left, Clutter Spike on right
+            // Row 3 (Upper Lane): Red Gate left, Clutter Spike & Corner Spike right
             { x: 1, y: 3, tx: 14, ty: 3 },
-            { x: 9, y: 3, tx: 12, ty: 0, clutter: true },
-            // Row 5 (Mid-Upper Corridor): Inactive & Green Gates above power-ups + Yellow flag
-            { x: 1, y: 5, tx: 12, ty: 3 }, { x: 2, y: 5, tx: 13, ty: 3 },
-            { x: 8, y: 5, tx: 13, ty: 1 }, { x: 9, y: 5, tx: 13, ty: 2, clutter: true },
-            // Row 6 (Above Center Diamond): Power-ups hugged to left wall, Clutter Spike & Clean Bomb right
-            { x: 1, y: 6, tx: 12, ty: 4 }, { x: 2, y: 6, tx: 12, ty: 5 },
-            { x: 8, y: 6, tx: 12, ty: 0, clutter: true }, { x: 9, y: 6, tx: 12, ty: 1 },
-            // Row 7 (Center Diamond Left/Right): Power-up left, Spike right (col 6 open for Gravity Well!)
-            { x: 1, y: 7, tx: 12, ty: 6 },
-            { x: 8, y: 7, tx: 12, ty: 0 },
-            // Row 8 (Center Diamond Left/Right): Power-ups hugged to left wall, Clutter Spike right
-            { x: 1, y: 8, tx: 12, ty: 7 }, { x: 2, y: 8, tx: 12, ty: 8 },
-            { x: 9, y: 8, tx: 12, ty: 0, clutter: true },
-            // Row 9 (Below Center Diamond): Neutral potatoes hugged to left wall
-            { x: 1, y: 9, tx: 14, ty: 6, clutter: true }, { x: 2, y: 9, tx: 15, ty: 6, clutter: true },
-            // Row 10 (Mid-Lower Corridor): Bombs right, Clutter Spike left
-            { x: 1, y: 10, tx: 12, ty: 0, clutter: true },
-            { x: 8, y: 10, tx: 12, ty: 1, clutter: true }, { x: 9, y: 10, tx: 12, ty: 2 },
+            { x: 8, y: 3, tx: 12, ty: 0, clutter: true }, { x: 9, y: 3, tx: 12, ty: 0 },
+            // Row 5 (Mid-Upper Corridor): Inactive Gate & Clutter Potato left, Corner Active Bomb right
+            { x: 1, y: 5, tx: 12, ty: 3 }, { x: 2, y: 5, tx: 14, ty: 6, clutter: true },
+            { x: 9, y: 5, tx: 12, ty: 1 },
+            // Row 6 (Above Center Diamond): Juke Juice left, Exit Portal at (7,6), Yellow Flag & Rolling Bomb right
+            { x: 1, y: 6, tx: 12, ty: 4 },
+            { x: 8, y: 6, tx: 13, ty: 1 }, { x: 9, y: 6, tx: 12, ty: 5 },
+            // Row 7 (Center Diamond Left/Right): Clutter Taken Yellow Flag & Clutter Top Speed right
+            { x: 8, y: 7, tx: 13, ty: 2, clutter: true }, { x: 9, y: 7, tx: 12, ty: 7, clutter: true },
+            // Row 8 (Center Diamond Left/Right): Clutter Spike left
+            { x: 1, y: 8, tx: 12, ty: 0, clutter: true },
+            // Row 9 (Below Center Diamond): TagPro left (Neutral Portal at (3,9) & Cooldown at (2,9)), Power-Up Cooldown right
+            { x: 1, y: 9, tx: 12, ty: 6 },
+            { x: 9, y: 9, tx: 12, ty: 8 },
+            // Row 10 (Mid-Lower Corridor): Corner Cooldown Bomb & Clutter Potato left, Green Gate right
+            { x: 1, y: 10, tx: 12, ty: 2 }, { x: 2, y: 10, tx: 15, ty: 6, clutter: true },
+            { x: 9, y: 10, tx: 13, ty: 3 },
             // Row 11 (Lower Peninsulas): Unused slots tucked above Blue Gate
             { x: 7, y: 11, tx: 13, ty: 7, clutter: true }, { x: 8, y: 11, tx: 13, ty: 8, clutter: true },
-            // Row 12 (Lower Lane): Clutter Mars Ball hugged to left wall, Blue Gate in front of Blue team tiles right
-            { x: 1, y: 12, tx: 12, ty: 9, clutter: true }, { x: 2, y: 12, tx: 13, ty: 9, clutter: true },
-            { x: 1, y: 13, tx: 12, ty: 10, clutter: true }, { x: 2, y: 13, tx: 13, ty: 10, clutter: true },
+            // Row 12 (Lower Lane): Corner Spike & Clutter Spike left, Blue Gate right
+            { x: 1, y: 12, tx: 12, ty: 0 }, { x: 2, y: 12, tx: 12, ty: 0, clutter: true },
             { x: 9, y: 12, tx: 15, ty: 3 },
-            // Row 13 (Bottom Blue Base): Blue ball + Unused slots right
-            { x: 7, y: 13, tx: 15, ty: 0 },
-            { x: 8, y: 13, tx: 14, ty: 9, clutter: true }, { x: 9, y: 13, tx: 15, ty: 9, clutter: true },
-            // Row 14 (Bottom Blue Base): Spike + Blue potatoes + Unused slots + Blue flags + Red endzone
+            // Row 13 (Bottom Blue Base): Button & Clutter Mars Ball left, Clutter Bomb & Unused slots right
+            { x: 1, y: 13, tx: 13, ty: 6 },
+            { x: 2, y: 13, tx: 12, ty: 9, clutter: true }, { x: 3, y: 13, tx: 13, ty: 9, clutter: true },
+            { x: 2, y: 14, tx: 12, ty: 10, clutter: true }, { x: 3, y: 14, tx: 13, ty: 10, clutter: true },
+            { x: 4, y: 13, tx: 12, ty: 1, clutter: true },
+            { x: 6, y: 13, tx: 14, ty: 9, clutter: true }, { x: 7, y: 13, tx: 15, ty: 9, clutter: true },
+            // Row 14 (Bottom Blue Base): Corner Spike + Blue potatoes + Unused slots + Blue flags + Red endzone
             { x: 1, y: 14, tx: 12, ty: 0 },
-            { x: 2, y: 14, tx: 14, ty: 8, clutter: true }, { x: 3, y: 14, tx: 15, ty: 8, clutter: true },
-            { x: 4, y: 14, tx: 14, ty: 10, clutter: true }, { x: 5, y: 14, tx: 15, ty: 10, clutter: true },
+            { x: 4, y: 14, tx: 14, ty: 8, clutter: true }, { x: 5, y: 14, tx: 15, ty: 8, clutter: true },
+            { x: 4, y: 12, tx: 14, ty: 10, clutter: true }, { x: 5, y: 12, tx: 15, ty: 10, clutter: true },
             { x: 6, y: 14, tx: 15, ty: 1 }, { x: 7, y: 14, tx: 15, ty: 2, clutter: true },
             { x: 8, y: 14, tx: 14, ty: 5 }, { x: 9, y: 14, tx: 14, ty: 5 }
         ];
 
         const ANIM_PLACEMENTS = [
-            // Active boosts & portals (frames 0-3)
             { x: 7, y: 5, file: 'speedpad.png' },
-            { x: 5, y: 2, file: 'speedpadred.png' },
-            { x: 5, y: 13, file: 'speedpadblue.png' },
-            { x: 9, y: 9, file: 'portal.png' },
-            { x: 8, y: 2, file: 'portalred.png' },
-            { x: 3, y: 13, file: 'portalblue.png' },
-            // Cooldown boosts & portals (frame 4, Cluttered mode only)
-            { x: 6, y: 5, file: 'speedpad.png', cooldown: true, clutter: true },
-            { x: 4, y: 2, file: 'speedpadred.png', cooldown: true, clutter: true },
-            { x: 4, y: 13, file: 'speedpadblue.png', cooldown: true, clutter: true },
-            { x: 8, y: 9, file: 'portal.png', cooldown: true, clutter: true },
-            { x: 8, y: 1, file: 'portalred.png', cooldown: true, clutter: true },
-            { x: 4, y: 12, file: 'portalblue.png', cooldown: true, clutter: true }
+            { x: 3, y: 10, file: 'speedpad.png', cooldown: true },
+            { x: 5, y: 4, file: 'speedpadred.png' },
+            { x: 5, y: 11, file: 'speedpadblue.png' },
+            { x: 3, y: 9, file: 'portal.png' },
+            { x: 7, y: 6, file: 'portal.png', cooldown: true },
+            { x: 2, y: 2, file: 'portalred.png' },
+            { x: 8, y: 13, file: 'portalblue.png' },
+            { x: 4, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 6, y: 11, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 3, y: 2, file: 'portalred.png', cooldown: true, clutter: true },
+            { x: 9, y: 13, file: 'portalblue.png', cooldown: true, clutter: true }
         ];
 
         const canvas = document.createElement('canvas');
@@ -1216,11 +1212,9 @@
                     const ch = ARENA_MAP[gy][gx];
                     if (typeof ch === 'number') {
                         if (ch === 1) {
-                            // Solid walls in TagPro have floorMap === 0 (pure black void underneath)
                             staticCtx.fillStyle = '#000000';
                             staticCtx.fillRect(gx * T, gy * T, T, T);
                         } else {
-                            // 45° diagonal walls have floor (or neutral speed tile) in floorMap
                             const underSy = (gy >= 6 && gy <= 9) ? 5 : 4;
                             staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, underSy * T, T, T, gx * T, gy * T, T, T);
                         }
@@ -1246,8 +1240,12 @@
                 staticCtx.drawImage(splatsImg, 0, 120, 120, 120, 8 * T + 10, 13 * T + 10, 60, 60);
             }
 
+            staticCtx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, 3.35 * T, 3.65 * T, T, T);
+            staticCtx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, 6.65 * T, 11.35 * T, T, T);
+
+
             if (isCluttered) {
-                staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 6 * T, 7 * T, T, T);
+                staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 7 * T, 8 * T, T, T);
             }
             staticDirty = false;
         }
@@ -1278,7 +1276,7 @@
                 if (gvImg) {
                     const vortexSize = T * 4;
                     ctx.save();
-                    ctx.translate(6 * T + T / 2, 7 * T + T / 2);
+                    ctx.translate(7 * T + T / 2, 8 * T + T / 2);
                     if (isAnimating) ctx.rotate((animFrame * Math.PI) / 32);
                     ctx.globalAlpha = 0.25;
                     ctx.drawImage(gvImg, -vortexSize / 2, -vortexSize / 2, vortexSize, vortexSize);
@@ -1329,7 +1327,7 @@
     })();
 
     // =========================================================================
-    // 8. UNDO / REDO HISTORY
+    // 9. UNDO / REDO HISTORY
     // =========================================================================
     const HistoryManager = (() => {
         const stack = [];
@@ -1448,7 +1446,7 @@
     })();
 
     // =========================================================================
-    // 9. UI HELPERS & CONSOLIDATED STYLES
+    // 10. UI HELPERS & CONSOLIDATED STYLES
     // =========================================================================
     const UIHelpers = (() => {
         function injectStyles() {
@@ -1655,7 +1653,7 @@
     })();
 
     // =========================================================================
-    // 10. DIALOGS & PICKERS
+    // 11. DIALOGS & PICKERS
     // =========================================================================
     const Dialogs = (() => {
         const { el, setSafeBgUrl, createSubDialog, triggerDownloadBlob } = UIHelpers;
@@ -2001,7 +1999,6 @@
                     return { ok: true };
                 };
 
-                // Option A: External URL
                 const urlInput = el('input', {
                     type: 'text',
                     className: 'tp-input',
@@ -2041,7 +2038,6 @@
                 loadUrlBtn.addEventListener('click', handleLoadUrl);
                 urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') handleLoadUrl(); });
 
-                // Option B: Local .png File
                 const fileInput = el('input', { type: 'file', accept: 'image/png,image/*' }, { display: 'none' });
                 const browseBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Browse Local .png File...' }, { width: '100%', padding: '8px' });
 
@@ -2463,7 +2459,6 @@
                 if (dropTargetIdx === insertIdx && dropIndicator.isConnected) return;
                 dropTargetIdx = insertIdx;
 
-                // Keep 2px line visible inside scroll bounds at top (index 0) and bottom (index rows.length)
                 dropIndicator.style.top = insertIdx === 0 ? '0px' : '-2px';
 
                 if (insertIdx < rows.length) {
@@ -2832,7 +2827,6 @@
                 emptyMsg.style.display = visible === 0 ? 'block' : 'none';
             };
 
-            // 1. Default (TagPro Vanilla) card
             const isDefaultSelected = targetItems.every(it => State.extraAssignments[it.file] === null);
             const defaultCard = el('div', { className: `tp-picker-card${isDefaultSelected ? ' is-selected' : ''}` }, {}, [
                 el('div', { text: 'No custom file' }, {
@@ -2962,7 +2956,7 @@
     })();
 
     // =========================================================================
-    // 10B. PROFILE TAB SYNC (IMPORT & APPLY)
+    // 12. PROFILE TAB SYNC (IMPORT & APPLY)
     // =========================================================================
     const ProfileSync = (() => {
         async function openAndMapCustomInputs() {
@@ -3012,7 +3006,7 @@
             } else if (tilesUrl) {
                 const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
                 if (!customImg) {
-                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://imgur.com');
+                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://i.imgur.com/example.png');
                     return;
                 }
                 targetBaseIdx = upsertCustomTilesPack({ name: 'Custom Tiles', url: tilesUrl, img: customImg });
@@ -3119,7 +3113,7 @@
     })();
 
     // =========================================================================
-    // 11. MAIN MIXER MODAL & BOOTSTRAP
+    // 13. MAIN MIXER MODAL & BOOTSTRAP
     // =========================================================================
     async function openMixerModal() {
         if (document.getElementById('tp-mixer-backdrop')) return;
@@ -4003,7 +3997,7 @@
         const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
 
         const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect taken flags, cooldown portals/boosts, Mars Ball, potatoes, gravity well & unused slots.'
+            text: 'Switch to Cluttered to inspect taken flags, cooldown team portals/boosts, Mars Ball, potatoes, gravity well, & unused slots.'
         }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
 
         function syncClutterButtons() {
