@@ -1,0 +1,4473 @@
+// ==UserScript==
+// @name         TagPro Texture Workshop
+// @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
+// @description  Interactive RPG-inventory-style custom texture pack builder
+// @author       Logicus
+// @version      1.1.9
+// @license      MIT
+// @match        https://tagpro.koalabeast.com/textures*
+// @grant        none
+// @downloadURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.user.js
+// @updateURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.meta.js
+// ==/UserScript==
+
+(function() {
+    'use strict';
+    /* global CompressionStream, DecompressionStream */
+
+    // =========================================================================
+    // 1. CONFIG & CONSTANTS
+    // =========================================================================
+    const Config = {
+        VERSION: '1.1.9',
+        TILE_SIZE: 40,
+        COLS: 16,
+        ROWS: 11,
+        MAX_HISTORY: 40,
+        STORAGE_KEY: 'tp_rpg_mixer_state_v1',
+        RESET_PREFS_KEY: 'tp_rpg_mixer_reset_prefs_v1',
+        PRESETS_KEY: 'tp_rpg_mixer_presets_v1',
+        URL_CACHE_KEY: 'tp_rpg_mixer_url_cache_v1',
+        EXTRA_MANIFEST_KEY: 'tp_rpg_mixer_extra_manifest_v1',
+        EXTRA_MANIFEST_TTL_MS: 7 * 24 * 60 * 60 * 1000,
+        PREVIEW_OPEN_KEY: 'tp_rpg_mixer_preview_open_v1',
+        PREVIEW_BG_KEY: 'tp_rpg_mixer_preview_bg_v1',
+        CUSTOM_SLUG: '__custom_import__',
+        CUSTOM_EXTRA_PREFIX: '__custom_url__:',
+
+        SLUG_MAP: {
+            'Flat (Bug)': 'flatbug',
+            'Element+': 'element',
+            'Sketch+': 'sketch'
+        },
+
+        SINGLE_TILE_NAMES: {
+            '12,0': 'Spike', '13,0': 'Gravity Well (Center Tile)', '14,0': 'Red Ball', '15,0': 'Blue Ball',
+            '12,1': 'Bomb (Active)', '13,1': 'Yellow Flag', '14,1': 'Red Flag', '15,1': 'Blue Flag',
+            '12,2': 'Bomb (Cooldown)', '13,2': 'Yellow Flag (Taken)', '14,2': 'Red Flag (Taken)', '15,2': 'Blue Flag (Taken)',
+            '12,3': 'Gate (Inactive)', '13,3': 'Green Gate', '14,3': 'Red Gate', '15,3': 'Blue Gate',
+            '12,4': 'Juke Juice Power-Up', '13,4': 'Standard Floor Tile', '14,4': 'Red Speed Tile', '15,4': 'Blue Speed Tile',
+            '12,5': 'Rolling Bomb Power-Up', '13,5': 'Neutral Speed Tile', '14,5': 'Red Endzone', '15,5': 'Blue Endzone',
+            '12,6': 'TagPro Power-Up', '13,6': 'Button', '14,6': 'Neutral Potato', '15,6': 'Neutral Potato (Taken)',
+            '12,7': 'Top Speed Power-Up', '13,7': 'Unused (Row 8, Col 14)', '14,7': 'Red Potato', '15,7': 'Red Potato (Taken)',
+            '12,8': 'Power-Up (Cooldown)', '13,8': 'Unused (Row 9, Col 14)', '14,8': 'Blue Potato', '15,8': 'Blue Potato (Taken)',
+            '12,9': 'Mars Ball (Top-Left)', '13,9': 'Mars Ball (Top-Right)', '14,9': 'Unused (Row 10, Col 15)', '15,9': 'Unused (Row 10, Col 16)',
+            '12,10': 'Mars Ball (Bottom-Left)', '13,10': 'Mars Ball (Bottom-Right)', '14,10': 'Unused (Row 11, Col 15)', '15,10': 'Unused (Row 11, Col 16)'
+        },
+
+        EXACT_GROUPS: [
+            {
+                id: 'walls',
+                name: 'Wall Tiles',
+                cells: Array.from({ length: 11 * 12 }, (_, i) => [i % 12, Math.floor(i / 12)])
+            },
+            { id: 'spike', name: 'Spike', cells: [[12, 0]] },
+            { id: 'gravity_well', name: 'Gravity Well (Center Tile)', cells: [[13, 0]] },
+            { id: 'balls', name: 'Red & Blue Balls', cells: [[14, 0], [15, 0]] },
+            { id: 'bomb', name: 'Bomb', cells: [[12, 1], [12, 2]] },
+            { id: 'flags', name: 'Flags', cells: [[13, 1], [14, 1], [15, 1], [13, 2], [14, 2], [15, 2]] },
+            { id: 'gates', name: 'Gates', cells: [[12, 3], [13, 3], [14, 3], [15, 3]] },
+            { id: 'powerups', name: 'Power-Ups', cells: [[12, 4], [12, 5], [12, 6], [12, 7], [12, 8]] },
+            { id: 'floor_speed_endzones', name: 'Floor Tiles', cells: [[13, 4], [14, 4], [15, 4], [13, 5], [14, 5], [15, 5]] },
+            { id: 'button', name: 'Button', cells: [[13, 6]] },
+            { id: 'potato', name: 'Potatoes', cells: [[14, 6], [15, 6], [14, 7], [15, 7], [14, 8], [15, 8]] },
+            { id: 'mars_ball', name: 'Mars Ball', cells: [[12, 9], [13, 9], [12, 10], [13, 10]] },
+            { id: 'misc', name: 'Unused / Extra Slots', cells: [[13, 7], [13, 8], [14, 9], [15, 9], [14, 10], [15, 10]] }
+        ],
+
+        ANIMATED_GROUPS: [
+            {
+                id: 'portals',
+                name: 'Portals (Neutral, Red, Blue)',
+                items: [
+                    { file: 'portal.png', label: 'Neutral Portal', short: 'Neutral', formLabel: 'Portal' },
+                    { file: 'portalred.png', label: 'Red Portal', short: 'Red', formLabel: 'Portal (Red)' },
+                    { file: 'portalblue.png', label: 'Blue Portal', short: 'Blue', formLabel: 'Portal (Blue)' }
+                ]
+            },
+            {
+                id: 'boosts',
+                name: 'Boosts (Neutral, Red, Blue)',
+                items: [
+                    { file: 'speedpad.png', label: 'Neutral Boost', short: 'Neutral', formLabel: 'Speedpad' },
+                    { file: 'speedpadred.png', label: 'Red Boost', short: 'Red', formLabel: 'Speedpad (Red)' },
+                    { file: 'speedpadblue.png', label: 'Blue Boost', short: 'Blue', formLabel: 'Speedpad (Blue)' }
+                ]
+            }
+        ],
+
+        STATIC_EXTRAS: [
+            { file: 'splats.png', label: 'Splats (840×240)', formLabel: 'Splats' },
+            {
+                file: 'gravitywell.png',
+                label: 'Gravity Well Vortex (40×40)',
+                formLabel: 'Gravity Well',
+                badge: 'Unused in-game',
+                legacyNote: 'TagPro now renders the Gravity Well swirl using dynamic black particles rather than gravitywell.png (only the center tile in tiles.png is still drawn in-game).'
+            }
+        ],
+
+        EXPECTED_DIMENSIONS: {
+            'tiles.png': { w: 640, h: 440 },
+            'portal.png': { w: 200, h: 40 },
+            'portalred.png': { w: 200, h: 40 },
+            'portalblue.png': { w: 200, h: 40 },
+            'speedpad.png': { w: 200, h: 40 },
+            'speedpadred.png': { w: 200, h: 40 },
+            'speedpadblue.png': { w: 200, h: 40 },
+            'splats.png': { w: 840, h: 240 },
+            'gravitywell.png': { w: 40, h: 40 }
+        },
+
+        get ALL_EXTRA_ITEMS() {
+            return [...this.ANIMATED_GROUPS.flatMap(g => g.items), ...this.STATIC_EXTRAS];
+        }
+    };
+
+    const cellToGroup = new Map();
+    Config.EXACT_GROUPS.forEach(g => g.cells.forEach(([x, y]) => cellToGroup.set(`${x},${y}`, g)));
+
+    // =========================================================================
+    // 2. SHARED APPLICATION STATE
+    // =========================================================================
+    const State = {
+        packs: [],
+        basePackIndex: 0,
+        cellAssignments: {},
+        extraAssignments: {},
+        customBaselineExtras: {},
+        hoveredCell: null,
+        hoveredAnimInfo: null,
+        isShiftHeld: false,
+
+        get basePack() {
+            return this.packs[this.basePackIndex];
+        },
+
+        isCustomUrlAssignment(val) {
+            return typeof val === 'string' && val.length > 0;
+        },
+
+        isExtraModified(file) {
+            const assigned = this.extraAssignments[file] ?? null;
+            const base = this.basePack;
+            if (!base) return false;
+            if (base.slug === Config.CUSTOM_SLUG) {
+                const baseline = file in this.customBaselineExtras ? this.customBaselineExtras[file] : null;
+                return assigned !== baseline;
+            }
+            const baseHasFile = Boolean(base.extras?.[file]);
+            return baseHasFile ? assigned !== this.basePackIndex : assigned !== null;
+        },
+
+        isTilesModified() {
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    if (this.cellAssignments[`${x},${y}`] !== this.basePackIndex) return true;
+                }
+            }
+            return false;
+        },
+
+        isLocalDataUrl(val) {
+            return typeof val === 'string' && val.startsWith('data:');
+        },
+
+        getModifiedLocalExtras() {
+            return Config.ALL_EXTRA_ITEMS.filter(it => this.isLocalDataUrl(this.extraAssignments[it.file]));
+        },
+
+        isAnythingModified() {
+            if (this.isTilesModified()) return true;
+            return Config.ALL_EXTRA_ITEMS.some(it => this.isExtraModified(it.file));
+        }
+    };
+
+    // =========================================================================
+    // 3. ZIP BUILDER
+    // =========================================================================
+    const ZipBuilder = (() => {
+        const crcTable = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+            crcTable[i] = c;
+        }
+
+        function crc32(bytes) {
+            let crc = 0xffffffff;
+            for (let i = 0; i < bytes.length; i++) {
+                crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+            }
+            return (crc ^ 0xffffffff) >>> 0;
+        }
+
+        async function build(files) {
+            const encoder = new TextEncoder();
+            const parts = [];
+            const centralDir = [];
+            let offset = 0;
+
+            for (const f of files) {
+                const nameBytes = encoder.encode(f.filename);
+                const data = new Uint8Array(await f.blob.arrayBuffer());
+                const crc = crc32(data);
+
+                const local = new ArrayBuffer(30 + nameBytes.length);
+                const lv = new DataView(local);
+                lv.setUint32(0, 0x04034b50, true);
+                lv.setUint16(4, 20, true);
+                lv.setUint16(12, 0x0021, true);
+                lv.setUint32(14, crc, true);
+                lv.setUint32(18, data.length, true);
+                lv.setUint32(22, data.length, true);
+                lv.setUint16(26, nameBytes.length, true);
+                new Uint8Array(local, 30).set(nameBytes);
+
+                const cd = new ArrayBuffer(46 + nameBytes.length);
+                const cv = new DataView(cd);
+                cv.setUint32(0, 0x02014b50, true);
+                cv.setUint16(4, 20, true);
+                cv.setUint16(6, 20, true);
+                cv.setUint16(14, 0x0021, true);
+                cv.setUint32(16, crc, true);
+                cv.setUint32(20, data.length, true);
+                cv.setUint32(24, data.length, true);
+                cv.setUint16(28, nameBytes.length, true);
+                cv.setUint32(42, offset, true);
+                new Uint8Array(cd, 46).set(nameBytes);
+
+                parts.push(local, data);
+                centralDir.push(cd);
+                offset += local.byteLength + data.length;
+            }
+
+            const cdSize = centralDir.reduce((sum, b) => sum + b.byteLength, 0);
+            const eocd = new ArrayBuffer(22);
+            const ev = new DataView(eocd);
+            ev.setUint32(0, 0x06054b50, true);
+            ev.setUint16(8, files.length, true);
+            ev.setUint16(10, files.length, true);
+            ev.setUint32(12, cdSize, true);
+            ev.setUint32(16, offset, true);
+
+            return new Blob([...parts, ...centralDir, eocd], { type: 'application/zip' });
+        }
+
+        return { build };
+    })();
+
+    // =========================================================================
+    // 4. IMAGE LOADER & DISCOVERY
+    // =========================================================================
+    const ImageLoader = (() => {
+        const externalCache = new Map();
+
+        function getPackSlug(name) {
+            return Config.SLUG_MAP[name] || name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        }
+
+        function loadExternalCORS(url) {
+            if (!url) return Promise.resolve(null);
+            if (externalCache.has(url)) return externalCache.get(url);
+
+            const p = new Promise(resolve => {
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                img.onload = () => resolve(img);
+                img.onerror = () => {
+                    externalCache.delete(url);
+                    resolve(null);
+                };
+                img.src = url;
+            });
+            externalCache.set(url, p);
+            return p;
+        }
+
+        function checkFileDimensions(fileName, img) {
+            const exp = Config.EXPECTED_DIMENSIONS[fileName];
+            if (!exp || !img) return { ok: true };
+            if (img.naturalWidth !== exp.w || img.naturalHeight !== exp.h) {
+                return {
+                    ok: false,
+                    message: `"${fileName}" expects ${exp.w}×${exp.h}px, but this image is ${img.naturalWidth}×${img.naturalHeight}px.`
+                };
+            }
+            return { ok: true };
+        }
+
+        function loadLocalImageFile(file) {
+            return new Promise(resolve => {
+                if (!file || !file.type.startsWith('image/')) {
+                    resolve({ ok: false, error: 'Please choose a valid PNG or image file.' });
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    const dataUrl = String(reader.result || '');
+                    const img = await loadExternalCORS(dataUrl);
+                    if (!img) {
+                        resolve({ ok: false, error: 'Could not read image data from file.' });
+                        return;
+                    }
+                    resolve({ ok: true, img, dataUrl, fileName: file.name });
+                };
+                reader.onerror = () => resolve({ ok: false, error: 'Failed to read local file.' });
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function loadPackImage(pack) {
+            if (!pack) return Promise.resolve(null);
+            if (pack.img && pack.img.complete && pack.img.naturalWidth > 0) {
+                return Promise.resolve(pack.img);
+            }
+            if (!pack.imgPromise) {
+                pack.imgPromise = new Promise(resolve => {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => { pack.img = img; resolve(img); };
+                    img.onerror = () => { pack.imgPromise = null; resolve(null); };
+                    img.src = pack.url;
+                });
+            }
+            return pack.imgPromise;
+        }
+
+        let extraManifestCache = null;
+
+        function getExtraManifest() {
+            if (extraManifestCache) return extraManifestCache;
+            try {
+                const raw = localStorage.getItem(Config.EXTRA_MANIFEST_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                extraManifestCache = (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (_) {
+                extraManifestCache = {};
+            }
+            return extraManifestCache;
+        }
+
+        function setExtraManifestEntry(slug, file, exists) {
+            if (!slug || slug === Config.CUSTOM_SLUG) return;
+            const manifest = getExtraManifest();
+            if (!manifest[slug] || typeof manifest[slug] !== 'object') manifest[slug] = {};
+            manifest[slug][file] = { exists: Boolean(exists), ts: Date.now() };
+            try {
+                localStorage.setItem(Config.EXTRA_MANIFEST_KEY, JSON.stringify(manifest));
+            } catch (_) {}
+        }
+
+        function loadExtraImage(pack, file) {
+            if (!pack) return Promise.resolve(null);
+            if (file in pack.extras) return Promise.resolve(pack.extras[file]);
+            if (pack.slug === Config.CUSTOM_SLUG) {
+                pack.extras[file] = null;
+                return Promise.resolve(null);
+            }
+
+            const cached = getExtraManifest()[pack.slug]?.[file];
+            if (cached && (Date.now() - cached.ts) < Config.EXTRA_MANIFEST_TTL_MS && !cached.exists) {
+                pack.extras[file] = null;
+                return Promise.resolve(null);
+            }
+
+            if (!pack.extraPromises) pack.extraPromises = {};
+            if (!pack.extraPromises[file]) {
+                pack.extraPromises[file] = new Promise(resolve => {
+                    const img = new Image();
+                    img.crossOrigin = 'anonymous';
+                    img.onload = () => {
+                        pack.extras[file] = img;
+                        setExtraManifestEntry(pack.slug, file, true);
+                        resolve(img);
+                    };
+                    img.onerror = () => {
+                        pack.extras[file] = null;
+                        setExtraManifestEntry(pack.slug, file, false);
+                        resolve(null);
+                    };
+                    img.src = `/textures/${pack.slug}/${file}`;
+                });
+            }
+            return pack.extraPromises[file];
+        }
+
+        async function resolveExtraAssignment(file) {
+            const val = State.extraAssignments[file] ?? null;
+            if (val === null) {
+                return { img: null, url: '', sourceName: 'Default (TagPro Vanilla)' };
+            }
+            if (State.isCustomUrlAssignment(val)) {
+                const img = await loadExternalCORS(val);
+                return { img, url: img ? img.src : '', sourceName: State.isLocalDataUrl(val) ? 'Local File (Needs Upload)' : 'Custom URL' };
+            }
+            const pack = State.packs[val];
+            if (!pack) return { img: null, url: '', sourceName: 'Default (TagPro Vanilla)' };
+            const img = await loadExtraImage(pack, file);
+            return { img, url: img ? img.src : '', sourceName: pack.name };
+        }
+
+        function discoverPacksFromPage() {
+            const found = new Map();
+            const appRoot = document.querySelector('#root, main') || document.body;
+
+            appRoot.querySelectorAll('canvas, img').forEach(el => {
+                if (el.closest('header, nav, [role="dialog"], #tp-mixer-backdrop, #tp-rpg-mixer-btn')) return;
+                if (el.tagName === 'IMG' && el.src.includes('/tiles.png')) return;
+
+                let card = el.parentElement;
+                for (let i = 0; i < 4 && card && card !== appRoot; i++) {
+                    const text = card.innerText || '';
+                    if (text.includes('by ')) {
+                        const lines = text.split('\n').map(l => l.trim()).filter(l => l && !/^\d+$/.test(l));
+                        const byIndex = lines.findIndex(l => l.startsWith('by '));
+                        if (byIndex >= 1 && lines.length <= 8) {
+                            const name = lines[byIndex - 1];
+                            const slug = getPackSlug(name);
+                            if (!found.has(slug)) {
+                                found.set(slug, {
+                                    name,
+                                    slug,
+                                    url: `/textures/${slug}/tiles.png`,
+                                    img: null,
+                                    extras: {}
+                                });
+                            }
+                        }
+                        break;
+                    }
+                    card = card.parentElement;
+                }
+            });
+
+            return Array.from(found.values());
+        }
+
+        return { loadExternalCORS, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile };
+    })();
+
+    // =========================================================================
+    // 5. SHARE CODEC
+    // =========================================================================
+    const ShareCodec = (() => {
+        function bytesToBase64Url(bytes) {
+            let bin = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+            }
+            return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function base64UrlToBytes(b64url) {
+            let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            const bin = atob(b64);
+            return Uint8Array.from(bin, c => c.charCodeAt(0));
+        }
+
+        async function deflateBytes(bytes) {
+            if (typeof CompressionStream === 'undefined') return null;
+            try {
+                const cs = new CompressionStream('deflate-raw');
+                const writer = cs.writable.getWriter();
+                writer.write(bytes);
+                writer.close();
+                return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function inflateBytes(bytes) {
+            if (typeof DecompressionStream === 'undefined') return null;
+            try {
+                const ds = new DecompressionStream('deflate-raw');
+                const writer = ds.writable.getWriter();
+                writer.write(bytes);
+                writer.close();
+                return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function serializeExtraValue(val) {
+            if (val === null || val === undefined) return null;
+            if (State.isLocalDataUrl(val)) return '__local_unhosted__';
+            if (State.isCustomUrlAssignment(val)) return `${Config.CUSTOM_EXTRA_PREFIX}${val}`;
+            return State.packs[val]?.slug ?? null;
+        }
+
+        async function encode() {
+            const base = State.basePack;
+            const data = { b: base.slug };
+
+            const unhostedFiles = [];
+            if (base.slug === Config.CUSTOM_SLUG && base.url) {
+                if (State.isLocalDataUrl(base.url)) {
+                    unhostedFiles.push('tiles.png');
+                } else {
+                    data.u = base.url;
+                }
+                const be = {};
+                for (const [file, val] of Object.entries(State.customBaselineExtras)) {
+                    const serialized = serializeExtraValue(val);
+                    if (serialized === '__local_unhosted__') unhostedFiles.push(file);
+                    else be[file] = serialized;
+                }
+                if (Object.keys(be).length > 0) data.be = be;
+            }
+
+            const cellGroups = {};
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    const idx = State.cellAssignments[`${x},${y}`];
+                    if (idx !== State.basePackIndex && State.packs[idx]) {
+                        const slug = State.packs[idx].slug;
+                        (cellGroups[slug] ||= []).push(y * Config.COLS + x);
+                    }
+                }
+            }
+            if (Object.keys(cellGroups).length > 0) data.c = cellGroups;
+
+            const extraDiffs = {};
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                if (State.isExtraModified(item.file)) {
+                    extraDiffs[item.file] = serializeExtraValue(State.extraAssignments[item.file]);
+                }
+            }
+            if (Object.keys(extraDiffs).length > 0) data.e = extraDiffs;
+
+            for (const [file, val] of Object.entries(extraDiffs)) {
+                if (val === '__local_unhosted__') {
+                    unhostedFiles.push(file);
+                    delete extraDiffs[file];
+                }
+            }
+            if (unhostedFiles.length > 0) data.uh = Array.from(new Set(unhostedFiles));
+
+            const rawBytes = new TextEncoder().encode(JSON.stringify(data));
+            const compressed = await deflateBytes(rawBytes);
+
+            if (compressed && compressed.length < rawBytes.length) {
+                return `TPB2:${bytesToBase64Url(compressed)}`;
+            }
+            return `TPB1:${bytesToBase64Url(rawBytes)}`;
+        }
+
+        async function decode(rawCode) {
+            const cleaned = (rawCode || '').trim();
+            const isV2 = cleaned.startsWith('TPB2:');
+            const isV1 = cleaned.startsWith('TPB1:');
+
+            if (!isV1 && !isV2) {
+                return { ok: false, error: 'Invalid code format (must start with TPB1: or TPB2:).' };
+            }
+
+            try {
+                let bytes = base64UrlToBytes(cleaned.slice(5));
+                if (isV2) {
+                    bytes = await inflateBytes(bytes);
+                    if (!bytes) return { ok: false, error: 'Your browser cannot decompress TPB2 share codes.' };
+                }
+                const data = JSON.parse(new TextDecoder().decode(bytes));
+                if (!data || typeof data.b !== 'string') {
+                    return { ok: false, error: 'Share code is missing base pack data.' };
+                }
+                return { ok: true, data };
+            } catch (_) {
+                return { ok: false, error: 'Could not decode share code (corrupted or truncated).' };
+            }
+        }
+
+        return { encode, decode };
+    })();
+
+    // =========================================================================
+    // 6. PERSISTENCE (LOCALSTORAGE)
+    // =========================================================================
+    const Storage = (() => {
+        function serializeAssignment(val) {
+            if (val === null || val === undefined) return '__default__';
+            if (State.isCustomUrlAssignment(val)) return `${Config.CUSTOM_EXTRA_PREFIX}${val}`;
+            return State.packs[val]?.slug ?? '__default__';
+        }
+
+        function deserializeAssignment(token, slugToIdx) {
+            if (!token || token === '__default__') return null;
+            if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                return token.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+            }
+            return slugToIdx.has(token) ? slugToIdx.get(token) : null;
+        }
+
+        function saveState() {
+            try {
+                const payload = {
+                    baseSlug: State.basePack?.slug,
+                    cells: {},
+                    extras: {}
+                };
+                for (const [key, idx] of Object.entries(State.cellAssignments)) {
+                    if (State.packs[idx]) payload.cells[key] = State.packs[idx].slug;
+                }
+                for (const [file, val] of Object.entries(State.extraAssignments)) {
+                    payload.extras[file] = serializeAssignment(val);
+                }
+                const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
+                if (customPack) {
+                    payload.customPackUrl = customPack.url;
+                    payload.customBaselineExtras = {};
+                    for (const [file, val] of Object.entries(State.customBaselineExtras)) {
+                        payload.customBaselineExtras[file] = serializeAssignment(val);
+                    }
+                }
+                localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(payload));
+            } catch (_) {}
+        }
+
+        async function assignBaseExtras(packIdx) {
+            const pack = State.packs[packIdx];
+            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                const img = await ImageLoader.loadExtraImage(pack, it.file);
+                State.extraAssignments[it.file] = img ? packIdx : null;
+            }));
+        }
+
+        async function loadSavedStateOrDefault() {
+            const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+            State.basePackIndex = classicIdx >= 0 ? classicIdx : 0;
+
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                }
+            }
+            await assignBaseExtras(State.basePackIndex);
+
+            try {
+                const raw = localStorage.getItem(Config.STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+
+                if (saved.customPackUrl) {
+                    const customImg = await ImageLoader.loadExternalCORS(saved.customPackUrl);
+                    if (customImg) {
+                        State.packs.unshift({
+                            name: 'Custom Tiles',
+                            slug: Config.CUSTOM_SLUG,
+                            url: saved.customPackUrl,
+                            img: customImg,
+                            extras: {}
+                        });
+                    }
+                }
+
+                const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                if (saved.baseSlug && slugToIdx.has(saved.baseSlug)) {
+                    State.basePackIndex = slugToIdx.get(saved.baseSlug);
+                }
+
+                const usedIndices = new Set([State.basePackIndex]);
+                if (saved.cells) {
+                    for (const [key, slug] of Object.entries(saved.cells)) {
+                        if (slugToIdx.has(slug)) {
+                            const idx = slugToIdx.get(slug);
+                            State.cellAssignments[key] = idx;
+                            usedIndices.add(idx);
+                        }
+                    }
+                }
+
+                const customUrlPromises = [];
+                if (saved.extras) {
+                    for (const [file, token] of Object.entries(saved.extras)) {
+                        const resolved = deserializeAssignment(token, slugToIdx);
+                        State.extraAssignments[file] = resolved;
+                        if (State.isCustomUrlAssignment(resolved)) {
+                            customUrlPromises.push(ImageLoader.loadExternalCORS(resolved));
+                        }
+                    }
+                }
+
+                if (saved.customBaselineExtras) {
+                    State.customBaselineExtras = {};
+                    for (const [file, token] of Object.entries(saved.customBaselineExtras)) {
+                        State.customBaselineExtras[file] = deserializeAssignment(token, slugToIdx);
+                    }
+                }
+
+                await Promise.all([
+                    ...Array.from(usedIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
+                    ...customUrlPromises
+                ]);
+            } catch (_) {}
+        }
+
+        function getPresets() {
+            try {
+                const raw = localStorage.getItem(Config.PRESETS_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function setPresets(list) {
+            try { localStorage.setItem(Config.PRESETS_KEY, JSON.stringify(list)); } catch (_) {}
+        }
+
+        async function computeCanvasHash(canvas) {
+            try {
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const digest = await crypto.subtle.digest('SHA-256', imgData.data);
+                return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function getUrlCache() {
+            try {
+                const raw = localStorage.getItem(Config.URL_CACHE_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                return (parsed && typeof parsed === 'object') ? parsed : {};
+            } catch (_) {
+                return {};
+            }
+        }
+
+        function getCachedUrlForHash(hash) {
+            if (!hash) return null;
+            return getUrlCache()[hash] || null;
+        }
+
+        function saveCachedUrlForHash(hash, url) {
+            if (!hash || !url || State.isLocalDataUrl(url)) return;
+            try {
+                const cache = getUrlCache();
+                delete cache[hash];
+                cache[hash] = url;
+                const keys = Object.keys(cache);
+                if (keys.length > 40) delete cache[keys[0]];
+                localStorage.setItem(Config.URL_CACHE_KEY, JSON.stringify(cache));
+            } catch (_) {}
+        }
+
+        async function upgradeMatchingPresetWithUrl(url) {
+            if (!url || State.isLocalDataUrl(url)) return;
+            const currentCode = await ShareCodec.encode();
+            const presets = getPresets();
+            let changed = false;
+
+            for (const p of presets) {
+                if (p.customTilesUrl) continue;
+                if (p.code === currentCode) {
+                    p.customTilesUrl = url;
+                    delete p.noCustomUrl;
+                    changed = true;
+                }
+            }
+            if (changed) setPresets(presets);
+        }
+
+        let cacheSeeded = false;
+        async function seedUrlCacheFromPresets() {
+            if (cacheSeeded) return;
+            cacheSeeded = true;
+            const presets = getPresets();
+            const existingUrls = new Set(Object.values(getUrlCache()));
+            let tempCanvas = null;
+            let tempCtx = null;
+            let presetsUpdated = false;
+
+            for (const p of presets) {
+                if (p.noCustomUrl) continue;
+                let url = p.customTilesUrl || null;
+                if (!url && p.code) {
+                    const decoded = await ShareCodec.decode(p.code);
+                    if (decoded?.data?.u) {
+                        url = decoded.data.u;
+                        p.customTilesUrl = url;
+                        presetsUpdated = true;
+                    } else if (decoded?.ok) {
+                        p.noCustomUrl = true;
+                        presetsUpdated = true;
+                    }
+                }
+                if (!url || State.isLocalDataUrl(url) || existingUrls.has(url)) continue;
+
+                const img = await ImageLoader.loadExternalCORS(url);
+                if (!img) continue;
+                if (!tempCanvas) {
+                    tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = Config.COLS * Config.TILE_SIZE;
+                    tempCanvas.height = Config.ROWS * Config.TILE_SIZE;
+                    tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
+                }
+                tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
+                tempCtx.drawImage(img, 0, 0, tempCanvas.width, tempCanvas.height);
+                const hash = await computeCanvasHash(tempCanvas);
+                if (hash) {
+                    saveCachedUrlForHash(hash, url);
+                    existingUrls.add(url);
+                }
+            }
+
+            if (presetsUpdated) setPresets(presets);
+        }
+
+        return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
+    })();
+
+    // =========================================================================
+    // 7. CANVAS RENDERING & BLOB EXPORT ENGINE
+    // =========================================================================
+    const CanvasEngine = (() => {
+        const compositeCanvas = document.createElement('canvas');
+        compositeCanvas.width = Config.COLS * Config.TILE_SIZE;
+        compositeCanvas.height = Config.ROWS * Config.TILE_SIZE;
+        const compositeCtx = compositeCanvas.getContext('2d', { willReadFrequently: true });
+        compositeCtx.imageSmoothingEnabled = false;
+
+        function rebuildComposite() {
+            compositeCtx.clearRect(0, 0, compositeCanvas.width, compositeCanvas.height);
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    const pack = State.packs[State.cellAssignments[`${x},${y}`]];
+                    if (!pack || !pack.img) continue;
+                    compositeCtx.drawImage(
+                        pack.img,
+                        x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                        x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE
+                    );
+                }
+            }
+        }
+
+        function strokePerimeter(ctx, cells) {
+            const set = new Set(cells.map(([x, y]) => `${x},${y}`));
+            const T = Config.TILE_SIZE;
+            ctx.beginPath();
+            cells.forEach(([x, y]) => {
+                const px = x * T, py = y * T;
+                if (!set.has(`${x},${y - 1}`)) { ctx.moveTo(px, py + 1); ctx.lineTo(px + T, py + 1); }
+                if (!set.has(`${x},${y + 1}`)) { ctx.moveTo(px, py + T - 1); ctx.lineTo(px + T, py + T - 1); }
+                if (!set.has(`${x - 1},${y}`)) { ctx.moveTo(px + 1, py); ctx.lineTo(px + 1, py + T); }
+                if (!set.has(`${x + 1},${y}`)) { ctx.moveTo(px + T - 1, py); ctx.lineTo(px + T - 1, py + T); }
+            });
+            ctx.stroke();
+        }
+
+        function getBoundingBox(cells) {
+            let minX = Config.COLS, minY = Config.ROWS, maxX = 0, maxY = 0;
+            cells.forEach(([x, y]) => {
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+            });
+            return { minX, minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+        }
+
+        function getPreviewScale(cells, maxDimPx = 320, defaultScale = 2) {
+            const box = getBoundingBox(cells);
+            const longest = Math.max(box.w, box.h) * Config.TILE_SIZE;
+            return longest * defaultScale > maxDimPx ? maxDimPx / longest : defaultScale;
+        }
+
+        function renderCellsPreview(cells, sourceImg, scale = 1) {
+            const box = getBoundingBox(cells);
+            const T = Config.TILE_SIZE;
+            const canvas = document.createElement('canvas');
+            canvas.width = box.w * T;
+            canvas.height = box.h * T;
+
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = false;
+            cells.forEach(([x, y]) => {
+                ctx.drawImage(
+                    sourceImg,
+                    x * T, y * T, T, T,
+                    (x - box.minX) * T, (y - box.minY) * T, T, T
+                );
+            });
+
+            Object.assign(canvas.style, {
+                display: 'block',
+                flexShrink: '0',
+                width: `${Math.round(canvas.width * scale)}px`,
+                height: `${Math.round(canvas.height * scale)}px`,
+                imageRendering: 'pixelated'
+            });
+            return canvas;
+        }
+
+        function canvasToBlob(canvas) {
+            return new Promise(resolve => {
+                try {
+                    canvas.toBlob(blob => resolve(blob), 'image/png');
+                } catch (_) {
+                    resolve(null);
+                }
+            });
+        }
+
+        function imageToBlob(img) {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            c.getContext('2d').drawImage(img, 0, 0);
+            return canvasToBlob(c);
+        }
+
+        let bgMode = (() => {
+            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'floor'; } catch (_) { return 'floor'; }
+        })();
+
+        function drawBackdrop(targetCtx, w, h) {
+            if (bgMode === 'floor') {
+                const T = Config.TILE_SIZE;
+                for (let py = 0; py < h; py += T) {
+                    for (let px = 0; px < w; px += T) {
+                        targetCtx.drawImage(compositeCanvas, 13 * T, 4 * T, T, T, px, py, T, T);
+                    }
+                }
+            } else {
+                targetCtx.fillStyle = bgMode === 'light' ? '#d4d4d4' : '#121212';
+                targetCtx.fillRect(0, 0, w, h);
+            }
+        }
+
+        return {
+            compositeCanvas,
+            rebuildComposite,
+            strokePerimeter,
+            getPreviewScale,
+            renderCellsPreview,
+            canvasToBlob,
+            imageToBlob,
+            get bgMode() { return bgMode; },
+            setBgMode(mode) { bgMode = mode; try { localStorage.setItem(Config.PREVIEW_BG_KEY, mode); } catch (_) {} },
+            drawBackdrop
+        };
+    })();
+
+    // =========================================================================
+    // 8. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW
+    // =========================================================================
+    const MapPreview = (() => {
+        const GRID_W = 13;
+        const GRID_H = 17;
+        const T = Config.TILE_SIZE;
+        const Q = T / 2;
+
+        // TagPro map tile codes:
+        // 1 = Solid wall, 1.1 = BL 45°, 1.2 = TL 45°, 1.3 = TR 45°, 1.4 = BR 45°
+        // 'r' = red team tile, 'b' = blue team tile, 's' = neutral speed tile, 'f' = standard floor
+        const ARENA_MAP = [
+            Array.of(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+            [1,  1,  'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r',  1,  1],
+            [1, 1.2, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1.3, 1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1,  1,  'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f',  1,  1],
+            [1,  1,   1,  1.2, 'f', 'f', 'f', 'f', 'f', 1.3,  1,   1,  1],
+            [1, 'f', 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 1.4,  1,  1.1, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's',  1,   1,   1,  's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 1.3,  1,  1.2, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 'f', 1],
+            [1,  1,   1,  1.1, 'f', 'f', 'f', 'f', 'f', 1.4,  1,   1,  1],
+            [1,  1,  'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f',  1,  1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1, 1.1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1.4, 1],
+            [1,  1,  'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b',  1,  1],
+            [1,  1,   1,   1,   1,   1,   1,   1,   1,   1,   1,   1,  1]
+        ];
+
+        // Exact 208 wall quadrant [x, y] coordinates from tagpro.tiles (px = x*40, py = y*40)
+        const WALL_QUADS = {
+            "1.310":[10.5,7.5],"1.410":[11,7.5],"1.110":[11,8],"1.210":[10.5,8],"1.310d":[0.5,3.5],"1.410d":[1,3.5],"1.210d":[0.5,4],
+            "1.321":[4.5,9.5],"1.421":[5,9.5],"1.121":[5,10],"1.221":[4.5,10],"1.321d":[1.5,2.5],"1.421d":[2,2.5],"1.221d":[1.5,3],
+            "1.332":[6.5,9.5],"1.432":[7,9.5],"1.132":[7,10],"1.232":[6.5,10],"1.332d":[9.5,2.5],"1.432d":[10,2.5],"1.132d":[10,3],
+            "1.343":[0.5,7.5],"1.443":[1,7.5],"1.143":[1,8],"1.243":[0.5,8],"1.343d":[10.5,3.5],"1.443d":[11,3.5],"1.143d":[11,4],
+            "1.354":[1.5,6.5],"1.454":[2,6.5],"1.154":[2,7],"1.254":[1.5,7],"1.454d":[9,1.5],"1.154d":[9,2],"1.254d":[8.5,2],
+            "1.365":[6.5,8.5],"1.465":[7,8.5],"1.165":[7,9],"1.265":[6.5,9],"1.465d":[11,1.5],"1.165d":[11,2],"1.265d":[10.5,2],
+            "1.376":[4.5,8.5],"1.476":[5,8.5],"1.176":[5,9],"1.276":[4.5,9],"1.376d":[0.5,1.5],"1.176d":[1,2],"1.276d":[0.5,2],
+            "1.307":[9.5,6.5],"1.407":[10,6.5],"1.107":[10,7],"1.207":[9.5,7],"1.307d":[2.5,1.5],"1.107d":[3,2],"1.207d":[2.5,2],
+            "1.320":[1.5,7.5],"1.420":[2,7.5],"1.220":[1.5,8],"1.320d":[10.5,0.5],"1.420d":[11,0.5],"1.220d":[10.5,1],
+            "1.331":[5.5,6.5],"1.431":[6,6.5],"1.131":[6,7],"1.231":[5.5,7],"1.331d":[5.5,0.5],"1.431d":[6,0.5],
+            "1.342":[9.5,7.5],"1.442":[10,7.5],"1.142":[10,8],"1.342d":[0.5,0.5],"1.442d":[1,0.5],"1.142d":[1,1],
+            "1.353":[4.5,5.5],"1.453":[5,5.5],"1.153":[5,6],"1.253":[4.5,6],"1.453d":[7,1.5],"1.153d":[7,2],
+            "1.464":[4,9.5],"1.164":[4,10],"1.264":[3.5,10],"1.464d":[2,3.5],"1.164d":[2,4],"1.264d":[1.5,4],
+            "1.375":[5.5,2.5],"1.475":[6,2.5],"1.175":[6,4],"1.275":[5.5,4],"1.175d":[6,3],"1.275d":[5.5,3],
+            "1.306":[7.5,9.5],"1.106":[8,10],"1.206":[7.5,10],"1.306d":[9.5,3.5],"1.106d":[10,4],"1.206d":[9.5,4],
+            "1.317":[6.5,5.5],"1.417":[7,5.5],"1.117":[7,6],"1.217":[6.5,6],"1.317d":[4.5,1.5],"1.217d":[4.5,2],
+            "1.327":[7.5,8.5],"1.427":[8,8.5],"1.101":[4,5],"1.227":[7.5,9],"1.327d":[8.5,3.5],"1.227d":[8.5,4],
+            "1.330":[8.5,7.5],"1.430":[9,7.5],"1.112":[2,0],"1.230":[8.5,8],"1.330d":[3.5,0.5],"1.430d":[4,0.5],
+            "1.341":[2.5,7.5],"1.441":[3,7.5],"1.141":[3,8],"1.223":[9.5,0],"1.341d":[7.5,0.5],"1.441d":[8,0.5],
+            "1.352":[3.5,8.5],"1.452":[4,8.5],"1.152":[4,9],"1.234":[7.5,5],"1.452d":[3,3.5],"1.152d":[3,4],
+            "1.345":[7.5,6.5],"1.463":[10,8.5],"1.163":[10,9],"1.263":[9.5,9],"1.463d":[2,0.5],"1.163d":[2,1],
+            "1.356":[6.5,7.5],"1.474":[9,9.5],"1.174":[9,10],"1.274":[8.5,10],"1.174d":[10,5],"1.274d":[9.5,5],
+            "1.305":[2.5,9.5],"1.467":[5,7.5],"1.105":[3,10],"1.205":[2.5,10],"1.105d":[2,5],"1.205d":[1.5,5],
+            "1.316":[1.5,8.5],"1.470":[4,6.5],"1.116":[2,9],"1.216":[1.5,9],"1.316d":[9.5,0.5],"1.216d":[9.5,1],
+            "1.337":[10.5,9.5],"1.437":[11,9.5],"1.102":[0,7],"1.237":[10.5,10],"1.337d":[10.5,4.5],"1.102d":[0,0],
+            "1.340":[8.5,10.5],"1.440":[9,10.5],"1.113":[6,8],"1.213":[5.5,8],"1.340d":[3.5,2.5],"1.440d":[8,2.5],
+            "1.351":[0.5,9.5],"1.451":[1,9.5],"1.151":[1,10],"1.224":[11.5,7],"1.224d":[11.5,0],"1.451d":[1,4.5],
+            "1.335":[11.5,8.5],"1.462":[0,5.5],"1.162":[0,5],"1.235":[11.5,9],"1.462d":[0,4.5],"1.162d":[0,6],
+            "1.346":[11.5,7.5],"1.473":[8,6.5],"1.173":[8,7],"1.273":[7.5,7],"1.346d":[2.5,4.5],"1.173d":[9,3],
+            "1.357":[5.5,10.5],"1.457":[6,10.5],"1.104":[6,5],"1.204":[5.5,5],"1.104d":[7,5],"1.204d":[4.5,5],
+            "1.315":[3.5,6.5],"1.460":[0,7.5],"1.115":[4,7],"1.215":[3.5,7],"1.460d":[9,4.5],"1.215d":[2.5,3],
+            "1.326":[11.5,5.5],"1.471":[0,8.5],"1.171":[0,9],"1.226":[11.5,5],"1.326d":[11.5,4.5],"1.226d":[11.5,6],
+            "1.347":[9.5,10.5],"1.447":[10,10.5],"1.103":[9,6],"1.203":[8.5,6],"1.347d":[3.5,1.5],"1.103d":[4,1],
+            "1.350":[1.5,10.5],"1.450":[2,10.5],"1.114":[3,6],"1.214":[2.5,6],"1.214d":[7.5,1],"1.450d":[8,1.5],
+            "1.325":[4.5,7.5],"1.461":[4,3.5],"1.161":[4,4],"1.225":[4.5,8],"1.225d":[8.5,5],"1.461d":[8,4.5],
+            "1.336":[7.5,3.5],"1.472":[7,7.5],"1.172":[7,8],"1.236":[7.5,4],"1.336d":[3.5,4.5],"1.172d":[3,5],
+            "1.300":[5.5,5.5],"1.400":[6,5.5],"1.100":[6,6],"1.200":[5.5,6],"1.300d":[5.5,8.5],"1.400d":[6,8.5],"1.100d":[6,10],"1.200d":[5.5,10]
+        };
+
+        const COMPUTED_WALL_MAP = (() => {
+            const cols = GRID_W, rows = GRID_H;
+            const grid = [];
+            for (let x = 0; x < cols; x++) {
+                grid[x] = [];
+                for (let y = 0; y < rows; y++) {
+                    const v = ARENA_MAP[y][x];
+                    grid[x][y] = typeof v === 'number' ? v : 0;
+                }
+            }
+            const e = [], i = [];
+            function r(val) {
+                const arr = Array.of(3, 0, 4, 2);
+                if (val === 1) return Array.of(1, 1, 1, 1);
+                if (Math.floor(val) === 1) {
+                    for (let k = Number(String(val).slice(-1)) - 1; k > 0; k--) arr.unshift(arr.pop());
+                    return arr;
+                }
+                return Array.of(0, 0, 0, 0);
+            }
+            for (let x = 0; x < cols; x++) {
+                e[x] = []; i[x] = [];
+                for (let y = 0; y < rows; y++) { e[x][y] = r(grid[x][y]); i[x][y] = []; }
+            }
+            function n(x, y, arr) {
+                if (i[x]) {
+                    if (i[x][y]) i[x][y][0] = arr[0];
+                    if (i[x][y - 1]) i[x][y - 1][3] = arr[3];
+                }
+                if (i[x - 1]) {
+                    if (i[x - 1][y]) i[x - 1][y][1] = arr[1];
+                    if (i[x - 1][y - 1]) i[x - 1][y - 1][2] = arr[2];
+                }
+            }
+            function s(x, y) {
+                const q = Array.of(0, 0, 0, 0);
+                if (e[x]) {
+                    if (e[x][y]) q[0] = e[x][y][0];
+                    if (e[x][y - 1]) q[3] = e[x][y - 1][3];
+                }
+                if (e[x - 1]) {
+                    if (e[x - 1][y]) q[1] = e[x - 1][y][1];
+                    if (e[x - 1][y - 1]) q[2] = e[x - 1][y - 1][2];
+                }
+                let dir = 0;
+                const o = [];
+                let a = !((q[3] !== 1 && q[3] !== 2 && q[3] !== 3) || (q[0] !== 1 && q[0] !== 2 && q[0] !== 4));
+                const l = a;
+                function m(flag, step) {
+                    if (!flag) { o.push(dir); a = !a; }
+                    dir += step;
+                }
+                if (q[0] + q[1] + q[2] + q[3] === 0) return n(x, y, q);
+                if ((q[0] === 1 || q[0] === 2) && (q[1] === 1 || q[1] === 2) && (q[2] === 1 || q[2] === 2) && (q[3] === 1 || q[3] === 2)) {
+                    for (let k = 0; k < 4; k++) q[k] = '1.' + (k + 1) + '00' + (q[k] === 2 ? 'd' : '');
+                    return n(x, y, q);
+                }
+                for (let k = 0; k < 4; k++) {
+                    const c = q[k];
+                    if (c === 0) m(!a, 2);
+                    else if (c === 1 || c === 2) m(a, 2);
+                    else if (c === 3) { m(!a, 1); m(a, 1); }
+                    else if (c === 4) { m(a, 1); m(!a, 1); }
+                }
+                if (l) o.push(o.shift());
+                else if (a) o.push(0);
+                for (let k = 0; k < o.length; k += 2) {
+                    for (let quad = 0; quad < 4; quad++) {
+                        const u = (o[k] + 6 * quad) % 8;
+                        const d = (o[k + 1] + 6 * quad) % 8;
+                        if ((u < d && (u < 2 || d === 2 || d === 1)) || (u > d && (d > 0 || u < 2))) {
+                            q[quad] = '1.' + (quad + 1) + o[k] + o[k + 1] + (q[quad] === 2 ? 'd' : '');
+                        }
+                    }
+                }
+                n(x, y, q);
+            }
+            for (let x = 0; x <= cols; x++) {
+                for (let y = 0; y <= rows; y++) s(x, y);
+            }
+            return i;
+        })();
+
+        const TILE_OVERLAYS = [
+            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes
+            { x: 3, y: 1, tx: 15, ty: 5 }, { x: 4, y: 1, tx: 15, ty: 5 },
+            { x: 6, y: 1, tx: 14, ty: 1 }, { x: 7, y: 1, tx: 14, ty: 2, clutter: true },
+            { x: 8, y: 1, tx: 14, ty: 7, clutter: true }, { x: 9, y: 1, tx: 15, ty: 7, clutter: true },
+            // Row 2 (Top Red Base): Clutter Bomb + Corner Spike
+            { x: 8, y: 2, tx: 12, ty: 1, clutter: true },
+            { x: 10, y: 2, tx: 12, ty: 0 },
+            // Row 3 (Upper Lane): Functional 3-tile Red Gate + Attached Control Button at (4,3), Corner Spike right
+            { x: 1, y: 3, tx: 14, ty: 3 }, { x: 2, y: 3, tx: 14, ty: 3 }, { x: 3, y: 3, tx: 14, ty: 3 },
+            { x: 4, y: 3, tx: 13, ty: 6 },
+            { x: 10, y: 3, tx: 12, ty: 0, clutter: true }, { x: 11, y: 3, tx: 12, ty: 0 },
+            // Row 4 (Upper Peninsula Notch): Corner Active Bomb right
+            { x: 10, y: 4, tx: 12, ty: 1 },
+            // Row 6 (Above Center Island): Juke Juice & Clutter Potato left, Exit Portal at (8,6), Yellow Flag & Rolling Bomb right
+            { x: 1, y: 6, tx: 12, ty: 4 }, { x: 2, y: 6, tx: 14, ty: 6, clutter: true },
+            { x: 9, y: 6, tx: 13, ty: 1 }, { x: 11, y: 6, tx: 12, ty: 5 },
+            // Row 7 (Center Island Left/Right): Clutter Taken Yellow Flag & Clutter Top Speed right
+            { x: 9, y: 7, tx: 13, ty: 2, clutter: true }, { x: 11, y: 7, tx: 12, ty: 7, clutter: true },
+            // Row 8 (Center Flank Divider): 2-tile Inactive Gate left, 2-tile Green Gate right (col 8 open for Gravity Well!)
+            { x: 2, y: 8, tx: 12, ty: 3 }, { x: 3, y: 8, tx: 12, ty: 3 },
+            { x: 9, y: 8, tx: 13, ty: 3 }, { x: 10, y: 8, tx: 13, ty: 3 },
+            // Row 9 (Center Island Left/Right): Clutter Spike left
+            { x: 1, y: 9, tx: 12, ty: 0, clutter: true },
+            // Row 10 (Below Center Island): TagPro left (Neutral Portal at (4,10)), Clutter Potato & Power-Up Cooldown right
+            { x: 1, y: 10, tx: 12, ty: 6 },
+            { x: 10, y: 10, tx: 15, ty: 6, clutter: true }, { x: 11, y: 10, tx: 12, ty: 8 },
+            // Row 12 (Lower Peninsula Notch): Corner Cooldown Bomb left
+            { x: 2, y: 12, tx: 12, ty: 2 },
+            // Row 13 (Lower Lane): Corner Spike left, Attached Control Button at (8,13) + Functional 3-tile Blue Gate right
+            { x: 1, y: 13, tx: 12, ty: 0 }, { x: 2, y: 13, tx: 12, ty: 0, clutter: true },
+            { x: 8, y: 13, tx: 13, ty: 6 },
+            { x: 9, y: 13, tx: 15, ty: 3 }, { x: 10, y: 13, tx: 15, ty: 3 }, { x: 11, y: 13, tx: 15, ty: 3 },
+            // Row 14 (Bottom Blue Base): Corner Spike & Clutter Mars Ball left, Clutter Bomb & Unused slots right
+            { x: 2, y: 14, tx: 12, ty: 0 },
+            { x: 3, y: 14, tx: 12, ty: 9, clutter: true }, { x: 4, y: 14, tx: 13, ty: 9, clutter: true },
+            { x: 3, y: 15, tx: 12, ty: 10, clutter: true }, { x: 4, y: 15, tx: 13, ty: 10, clutter: true },
+            { x: 5, y: 14, tx: 12, ty: 1, clutter: true },
+            { x: 7, y: 14, tx: 14, ty: 9, clutter: true }, { x: 8, y: 14, tx: 15, ty: 9, clutter: true },
+            { x: 9, y: 14, tx: 13, ty: 7, clutter: true }, { x: 10, y: 14, tx: 13, ty: 8, clutter: true },
+            // Row 15 (Bottom Blue Base): Blue potatoes + Unused slots + Blue flags + Red endzone
+            { x: 5, y: 15, tx: 14, ty: 8, clutter: true }, { x: 6, y: 15, tx: 15, ty: 8, clutter: true },
+            { x: 5, y: 12, tx: 14, ty: 10, clutter: true }, { x: 6, y: 12, tx: 15, ty: 10, clutter: true },
+            { x: 7, y: 15, tx: 15, ty: 1 }, { x: 8, y: 15, tx: 15, ty: 2, clutter: true },
+            { x: 9, y: 15, tx: 14, ty: 5 }, { x: 10, y: 15, tx: 14, ty: 5 }
+        ];
+
+        const ANIM_PLACEMENTS = [
+            // Active & exit/cooldown boosts & portals (Clean + Cluttered)
+            { x: 8, y: 5, file: 'speedpad.png' },
+            { x: 4, y: 11, file: 'speedpad.png', cooldown: true },
+            { x: 6, y: 4, file: 'speedpadred.png' },
+            { x: 6, y: 12, file: 'speedpadblue.png' },
+            { x: 4, y: 10, file: 'portal.png' },
+            { x: 8, y: 6, file: 'portal.png', cooldown: true },
+            { x: 3, y: 2, file: 'portalred.png' },
+            { x: 9, y: 14, file: 'portalblue.png' },
+            // Team cooldown boosts & portals (frame 4, Cluttered mode only  both overlapped & unobstructed)
+            { x: 5, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 7, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 7, y: 12, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 5, y: 12, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 4, y: 2, file: 'portalred.png', cooldown: true, clutter: true },
+            { x: 10, y: 14, file: 'portalblue.png', cooldown: true, clutter: true }
+        ];
+
+        const canvas = document.createElement('canvas');
+        canvas.width = GRID_W * T;
+        canvas.height = GRID_H * T;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+
+        const staticCanvas = document.createElement('canvas');
+        staticCanvas.width = GRID_W * T;
+        staticCanvas.height = GRID_H * T;
+        const staticCtx = staticCanvas.getContext('2d');
+        staticCtx.imageSmoothingEnabled = false;
+
+        let animFrame = 0;
+        let elapsedMs = 0;
+        let lastTickTime = null;
+        let lastStepElapsed = 0;
+        let rafId = null;
+        let isAnimating = true;
+        let isCluttered = false;
+        let staticDirty = true;
+
+        const extraImgCache = {};
+        const fallbackImgCache = {};
+
+        function drawTagProWall(targetCtx, gx, gy) {
+            const quads = COMPUTED_WALL_MAP[gx]?.[gy];
+            if (!quads) return;
+            const offsets = Array.of(Array.of(0, 0), Array.of(Q, 0), Array.of(Q, Q), Array.of(0, Q));
+            for (let k = 0; k < 4; k++) {
+                const coords = WALL_QUADS[quads[k]];
+                if (!coords) continue;
+                targetCtx.drawImage(
+                    CanvasEngine.compositeCanvas,
+                    coords[0] * T, coords[1] * T, Q, Q,
+                    gx * T + offsets[k][0], gy * T + offsets[k][1], Q, Q
+                );
+            }
+        }
+
+        function rebuildStaticLayer() {
+            staticCtx.clearRect(0, 0, staticCanvas.width, staticCanvas.height);
+
+            // Base Floor, Team Tiles, Speed Tiles & Walls
+            for (let gy = 0; gy < GRID_H; gy++) {
+                for (let gx = 0; gx < GRID_W; gx++) {
+                    const ch = ARENA_MAP[gy][gx];
+                    if (typeof ch === 'number') {
+                        if (ch === 1) {
+                            staticCtx.fillStyle = '#000000';
+                            staticCtx.fillRect(gx * T, gy * T, T, T);
+                        } else {
+                            let underSx = 13, underSy = 4;
+                            if (gy === 2) { underSx = 14; underSy = 4; }
+                            else if (gy === 14) { underSx = 15; underSy = 4; }
+                            else if (gy >= 7 && gy <= 9) { underSx = 13; underSy = 5; }
+                            staticCtx.drawImage(CanvasEngine.compositeCanvas, underSx * T, underSy * T, T, T, gx * T, gy * T, T, T);
+                        }
+                        drawTagProWall(staticCtx, gx, gy);
+                    } else {
+                        let sx = 13, sy = 4;
+                        if (ch === 'r') { sx = 14; sy = 4; }
+                        else if (ch === 'b') { sx = 15; sy = 4; }
+                        else if (ch === 's') { sx = 13; sy = 5; }
+                        staticCtx.drawImage(CanvasEngine.compositeCanvas, sx * T, sy * T, T, T, gx * T, gy * T, T, T);
+                    }
+                }
+            }
+
+            // Endzones (sit on floor beneath splats)
+            for (const item of TILE_OVERLAYS) {
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15)) {
+                    staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+                }
+            }
+
+            staticDirty = false;
+        }
+
+        async function refreshExtras() {
+            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                const res = await ImageLoader.resolveExtraAssignment(it.file);
+                extraImgCache[it.file] = res.img || null;
+                if (!res.img && !fallbackImgCache[it.file]) {
+                    fallbackImgCache[it.file] = await ImageLoader.loadExternalCORS('/images/' + it.file);
+                }
+            }));
+            staticDirty = true;
+        }
+
+        function getExtraImg(file) {
+            return extraImgCache[file] || fallbackImgCache[file] || null;
+        }
+
+        function render(forceStatic = false) {
+            if (forceStatic || staticDirty) rebuildStaticLayer();
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Layer 1: Cached Floor, Endzones & Walls
+            ctx.drawImage(staticCanvas, 0, 0);
+
+            // Layer 2: Portals & Boosts (flush on the floor beneath splats, objects & balls)
+            const frameIdx = animFrame % 4;
+            for (const ap of ANIM_PLACEMENTS) {
+                if (ap.clutter && !isCluttered) continue;
+                const img = getExtraImg(ap.file);
+                if (!img) continue;
+                const sx = ap.cooldown ? 4 * T : frameIdx * T;
+                ctx.drawImage(img, sx, 0, T, T, ap.x * T, ap.y * T, T, T);
+            }
+
+            // Layer 3: Splats (overlap floor, endzones, portals & boosts; sit beneath objects & balls)
+            const splatsImg = getExtraImg('splats.png');
+            if (splatsImg) {
+                ctx.drawImage(splatsImg, 0, 0, 120, 120, 2.2 * T, 1 * T, 60, 60);
+                ctx.drawImage(splatsImg, 0, 120, 120, 120, 9 * T + 6, 14 * T + 6, 60, 60);
+            }
+
+            // Layer 4: Map Objects (gates, flags, bombs, spikes, power-ups, buttons, Mars Ball, Gravity Well center tile)
+            for (const item of TILE_OVERLAYS) {
+                if (item.clutter && !isCluttered) continue;
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15)) continue;
+                ctx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+            }
+
+            if (isCluttered) {
+                ctx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 8 * T, 8 * T, T, T);
+            }
+
+            // Layer 5: Balls & Power-Up Effects
+            const drawMotionTrail = (x, y, vx, vy) => {
+                const cx = x + T / 2, cy = y + T / 2;
+                ctx.save();
+                for (let i = 1; i <= 4; i++) {
+                    const t = i / 4;
+                    ctx.fillStyle = `rgba(255, 255, 255, ${(0.18 * (1 - t * 0.8)).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(cx - vx * i * 7, cy - vy * i * 7, Math.max(1, 4.5 - t * 2.5), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            };
+
+            // Clean + Cluttered Red & Blue balls
+            drawMotionTrail(4.35 * T, 3.75 * T, 0.75, 0.65);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, 4.35 * T, 3.75 * T, T, T);
+
+            drawMotionTrail(7.45 * T, 11.65 * T, 0.8, -0.45);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, 7.45 * T, 11.65 * T, T, T);
+
+            if (isCluttered) {
+                const nowMs = elapsedMs;
+                const nowSec = nowMs / 1000;
+
+                if (!MapPreview._particleSprites) {
+                    const pImg = new Image();
+                    pImg.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACwAAAAsCAYAAAAehFoBAAAFlklEQVR4AbTWC3MbRRAEYNt5QN5AFfz/3wdVQEhIICE480nX59FqT5JTSeo689iZ7tbWWfbN1Vf4d3t7e1N4XHhSeFF4tUCu96jqr6L1RSQl/qDA4NOKL+szv1rwQ8UO/dQ+xMuat2P3Qc3e+7mX4RJzU89KhcnVSNU9ZzLQl4vQc+af4az9i5+LDRfx98X6vNBFt3LmOrbm9J8v3EV9/jlruMi8n4y+KLqOU7ccswzNcru4Er3rjJ99TU4aLrOPB5NEYMtI+iIwm5g8tTheBNM0S3b+bBous9/VCnMwEuuBG2IEGBBncAbORLubWLRL/viZGq4Fn5LJp7WyRUyYATiVz870Rl56ejQ3b/rIcJn1Hj0po4AEASK5OGJ2ywyBDwPJxRlPerTktH1/81JW7p4jw3Vk2CLIEcgZlYsBAzGUXB30Xs+z3yMN/DTlIC9Ld8+B4bpdX12GgiwhkneBnseMCDEsphbx9D25Hm6RrlzcYfG0Ol4N18Gj6u6GhogAECYSChjpxpKnn1qE7ImdEzcceVi8la2rq9VwVX7QDE+X6lyfgN90IsGOGExkLrk47qjDhZv2iPR5KwuL4foEXm5NX2XiuJgaAREgGMMMjQZ7L3nm7eIAnOEfIy87T4vH9YYZ9kpAhgyOBGoChIBwTIgxxnyg5yywYxdw4RxBG3jhCXhcDT+s+wZNh3LDWRoJCREEBphh8JfigZ8rghx+rNqMWTuAY+SlB7T5AJ74gQPD/cChYREBIOkCBAnDT2UIzFxXnkeu5wzMgt3OhR/M0oXuJ/mVP2z84KXBYPJEy/oIAWnECLs9MSa3opnMZh8f4KRBK7rqg7ze45sts4aDLCHTiwCR3NaWybHPtB0cgANnuOUQzTF/yLAmzIZmPeRAkPho6lxtZzQancRNPzG8NWgRZudMwzmD47kdGHnVMNPS34FhMCTCLNeD8dwP1WjoXG0HD8w405uea54T+Jbntwt5onKWrz2G/6+pTwURdvlSJxdhPF+Jav7Sxw6eEeEf+6l35wz/V0oKEXquht5L/rH2oMK9HjuwxRv+6XkMTw/LxmyZGPxb538X7vvY+VBLNPGIXUcNvbfmDK9FkfTcEqQXckYJAvF3tXfpY9YODsBBI9zRSnR2kN9cX197Rw6apd4HQ0YAiLyvGWDgj8rFCicfM5m1C/gAJ81oyeHAF69umMp4qM4yQkBKJGDAbYm/FwmY8UNV5e5xGXrOwDzYCY+IH8xG+8Bssemvf/wowFCMWg4J0g6ChOFNkcGfFX9d8FtFSO1mzbytvh3A0Tnl9IA2H8ATb7Aa1nQIhi0BkhGECAIDjASvyxDjPcr7nNwu4Br51bSBF56Ax73hejcUDjNkaQYChIDwzCiDo2k1ZN4uDsA509JbPS0e94brVjwODW0R6EdIjHjiX0XCVEc3P+6oGRZx0x6RPm9Ff3VnuD6Bax8X1JYgxGJMijHFaPJEPUgt2glwdW45zQMs3g4Nq+rgn4p9OASdOGI99ttlajSZuu8k79y0oyl/v3gqW/snX2v7av+/QUsg74QREfVjLobEjtm5nl0cgZqeSFMO8r2r5f8jw/WJ/AAaBAQWQ9yjW1WLMcmMPFEOqcXsiCNo0aTtdnlZrO7DkWHtMu0lt4gAqVwM1MSZgVmeXmKf08MRPjE1zbeLB3YOMDVsohZ8xSGawa3qi4wAE2JH7yUXsyseYdFm4wibhk3WYm66k7oJojE2y3vPXK+Ti7gOuBdN8lOcNGyjCD4VQiy6VSIiM0BchORioA/qxHDgfEOjcPTO8tBx1nCGi8xXHpGIRlgEfUguBvrQa7kes7gjdTJebBhLmf5Y8NtpvF3CDEDyMeZs7eMq+IWF/iLcy3AYS8Rr8qHiu0LMxwhjQe+9NluwY9efnqG8OH4GAAD//zoY9yIAAAAGSURBVAMA369PwYHzeRAAAAAASUVORK5CYII=';
+
+                    const fImg = new Image();
+                    fImg.src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQIAAAAzCAYAAAB8HgbsAAAGlklEQVR4AeydgVXUMBzG1QXUCcQJ1AnUCdQJlAmACYAJgAnACcAJkAmECYAJgAnq93uP8o7jer2WNE2Tj5e89npt8s9X8kvyT3p99cJ/VsAKFK+AQVD8v4AFCKVAVVXvqqr6XHWPH0LZ0Dcdg6Cvcr6uaAVU2T8obigeK14qVhLkSvFvj3jO9ffxVFvinrbfFAHLO6U5aDAIBpXXieeigCokrf1PbQ8Vb1Suc8V9xe+Ka4qhwhclRNzU9kQRsFwpT2ADeDpDQWm0BoOgVSKfUKoCqnyvFWmVT6UBrf2Rtr8U3yjGDsAG8ACFG9kFkADT6xCGGAQhVHQaWSmgSkbrv6FCUflplWmh9TGZAIgAEmC6lb0MJegt9IaCQZDMvbUhYyugCkUP4FB2AABaXyqcPiYfABX2AgV6Ct+6WmwQdFXM52epgCDwWQVj3E9Lq91phAVWYv+JyoNP4eeC7xceMggWyuKDpSigCsMw4FjlxSnHOFy7WQTKcqTyrQQEgyCLe+5C9FFAlWRb19ELwPOv3SzDLBAa1ysYBFneexdqmQICAL0AZgJ2dN5U/AAy9VkBILBegfUJT5yKBsGztPXFU1NAEGA2gF4ADrakzR/IONYnMAX5qHdgEAyktpNNSwEBoO4F4F0vpRfQdBMoP72DB2eiQdAklY9no4AgwIwAzsBSewFN9xJnItOlLwyCJol8PAsFBIE9FQQIMEbWrsOMAgyR1qTRtkEwo4p381FA/9z1UIAxcXIFi2AQi6JYFYlDlJ7Qx5dP/z7p0FfFXYMgwh1xFnEVEAQYCtDaUQHiZj5ubvR8AN+aKvd7xR+Ku4pnihfLTDMIlqnj7yangCDA2gAqBA6xydnf02BafSo/rfuBKv1113QMgq6K+fwkFRAAeE6AFYJUiiRtDGwUPZ5NVXoCrX7nyj9rj0Ewq4b3J6mAIMCcOL2AJFYIDizirdL/pdrP+P5A+0GCQRBERicylgKCAP4AIPBxLBsi5ksvAKff79B5GgShFXV60RQQBFglCARy9wfQC2AYQC/gWUOApptjEDQp4+PJKiAA4A9gIQyrBJO1M5Bh9AK+aCgQbBiwyC6DYJEqPpasAoJA7Q/gufvodkbO8EgAoBewdOovhE0GQQgVnUYUBQQB1sYzFCjBH4BDcD2KsMrEIJAIDukrIAgwNchv9JXgD2AoENwhuOwuGwTL1PF3oysgAPD+gH8ypISpQfwBzAqcqbxRg0EQVW5n1kUBQaBeJRhlKNDFtgHOZchDT2CQWYE2ew2CNoX8fXQFBAB6ASX9ghBDnu9yDN5FF/s+Q4PgXghv0lBAEOCxYbrIpTwwtC8ArCuOBgHuvEGACo6jKyAA8NaeSxnC03PaFBF2BICtFEpqEKRwFwq1QZWfhUG8oYd3CdI9HuzHQxKUmOnB3VTsMghSuRMF2SEA4ANgCMDSWVYH5j4lOH938QdEnR6cN2D+s0Ewr4g/D6JAXfm1pfuPD6CkIUCtKeADAn/qA6lsDYJU7kRmdqjC0+3f1vZYsVLx6spfUvdfxX4IQIDpweQggIUGASo4BldATjC84Pxu3uALgYIbHz5BIMhCocGfGehrukHQVzlf16qAYMA4GBDQGraen+kJQICewCgLhVbV1CBYVSmf10sBwYCucKkwYCYECNA76qVfrIsMglhKF5yPYMDaeRYI0TqWogRrBEZfKLSq2AbBqkr5vGcpIBgwPgYGtJIrpzXBExkGJbVGYBUNDYJVVPI5QRQQDO4UecY+118axjnKUADfSBDNYiViEMRS2vk8KCAYsKKOJwpzGipQlqRnBh5uwIIdg2CBKD40vAKCwYXiJ+XEwiK609qdbKh/Uix5p2CTwgZBkzI+PrgCZCAY8KOc9A54Tx+HphQBGCsFGe5Mye4nthoETyTxgdgKCAbXij+UL85EfqBDu8kH7OQ1Y0yPJm9sm4EGQZtC/j6aAoIBL+v8qgxTBgK+AGYFeM/gZIcC0vhRMAgeyeEPKSgwAwSeSmSGgS742KZhQ/2SkcnNCrSJZxC0KeTveykQ4iIBgelGZhh4UAkg0BqHSLpLGgCAtQ8MA/BndLl2MucaBJO5VeUaWgNBW2YZGDbwGwZU0CFFIX3yYUpwMisE+wpiEPRVzteNooBggB9hS9u3MqCGAgt59DFIoPVnJuCt8iCfpB8WClJiJWIQSASHaSqgilpD4b1KwPCB16AxhMCjT4uuw0sD5zBtyTW0/EryJa1/FjMBS0s+9+V/AAAA///p1Es7AAAABklEQVQDAKhfGkHoq7jUAAAAAElFTkSuQmCC';
+
+                    MapPreview._particleSprites = { particle: pImg, fire: fImg };
+                }
+                const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
+
+                const hash01 = (seedA, seedB) => {
+                    const x = Math.sin(seedA * 127.1 + seedB * 311.7) * 43758.5453123;
+                    return x - Math.floor(x);
+                };
+
+                const lerpHex = (c1, c2, t) => {
+                    const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
+                    const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
+                    const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
+                    return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
+                };
+
+                const tintedCache = MapPreview._tintedCache || (MapPreview._tintedCache = new Map());
+                const getTintedSprite = (tex, typeKey, hexColor) => {
+                    const cacheKey = `${typeKey}:${hexColor}`;
+                    let cached = tintedCache.get(cacheKey);
+                    if (!cached) {
+                        cached = document.createElement('canvas');
+                        cached.width = tex.width;
+                        cached.height = tex.height;
+                        const tCtx = cached.getContext('2d');
+                        tCtx.drawImage(tex, 0, 0);
+                        tCtx.globalCompositeOperation = 'source-in';
+                        tCtx.fillStyle = hexColor;
+                        tCtx.fillRect(0, 0, cached.width, cached.height);
+                        if (tintedCache.size > 256) tintedCache.clear();
+                        tintedCache.set(cacheKey, cached);
+                    }
+                    return cached;
+                };
+
+                const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
+                    if (!tex.width || !tex.height || alpha <= 0.01 || scale <= 0.005) return;
+                    if (alpha <= 0.01 || scale <= 0.005) return;
+                    const typeKey = tex === fTex ? 'f' : 'p';
+                    const sprite = getTintedSprite(tex, typeKey, hexColor);
+                    const w = sprite.width * scale;
+                    const h = sprite.height * scale;
+                    ctx.save();
+                    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+                    ctx.translate(x, y);
+                    if (rotRad) ctx.rotate(rotRad);
+                    ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+                    ctx.restore();
+                };
+
+                // Red Ball with TagPro + Juke Juice + Speed Trail
+                const tpBallX = 2.65 * T, tpBallY = 7.35 * T;
+                const tpCx = tpBallX + 20, tpCy = tpBallY + 20;
+
+                for (let i = 0; i < 32; i++) {
+                    const life = 0.1 + hash01(i, 1.1) * 0.8;
+                    const raw = nowSec / life + i * 0.6180339;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const ang = hash01(i, cycle + 2.3) * Math.PI * 2;
+                    const dist = 30 * life * age;
+                    drawTintedSprite(
+                        fTex,
+                        lerpHex('#83FF7A', '#00BB00', age),
+                        tpCx + Math.cos(ang) * dist,
+                        tpCy + Math.sin(ang) * dist,
+                        0.25 * age,
+                        ang,
+                        0.75 * (1 - age)
+                    );
+                }
+
+                // Draw Red Ball
+                ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, tpBallX, tpBallY, T, T);
+
+                // Draw TagPro Ring
+                ctx.save();
+                ctx.fillStyle = 'rgba(0, 255, 0, 0.25)';
+                ctx.strokeStyle = 'rgba(0, 255, 0, 1)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(tpCx, tpCy, 20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+
+                // Draw Juke Juice Badge
+                ctx.drawImage(CanvasEngine.compositeCanvas, 12 * T, 4 * T, T, T, tpBallX, tpBallY + 23, 17, 17);
+
+                // Draw Speed Trail (exact 1.0x TagPro scale against 44x44 particle & 258x51 fire, 105px high-speed wake)
+                const vx = -0.58, vy = 0.81;
+                for (let i = 0; i < 52; i++) {
+                    const life = 0.1 + hash01(i, 3.7) * 0.65;
+                    const raw = nowSec / life + i * 0.381966;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
+                    const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
+                    const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
+                    const wakeDist = age * 105;
+                    const px = tpCx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age;
+                    const py = tpCy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age;
+                    const rot = moveAng + (50 * Math.PI / 180) * life * age;
+                    const scale = 0.01 + (0.2 - 0.01) * age;
+                    drawTintedSprite(
+                        i % 2 === 0 ? pTex : fTex,
+                        lerpHex('#fff191', '#ff622c', age),
+                        px, py, scale, rot,
+                        0.85 * (1 - age)
+                    );
+                }
+
+                // Blue Ball with Rolling Bomb Effects
+                const rbBallX = 8.85 * T, rbBallY = 9.45 * T;
+                const rbCx = rbBallX + 20, rbCy = rbBallY + 20;
+                drawMotionTrail(rbBallX, rbBallY, -0.45, -0.75);
+                ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, rbBallX, rbBallY, T, T);
+
+                const rbAlpha = Math.abs(0.75 * Math.sin(nowMs / 150));
+                ctx.save();
+                ctx.fillStyle = `rgba(255, 255, 0, ${rbAlpha.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(rbCx, rbCy, 19, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw Rolling Bomb Effects
+                for (let i = 0; i < 10; i++) {
+                    const life = 0.5 + hash01(i, 8.2) * 1.5;
+                    const raw = nowSec / life + i * 0.6180339;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const spawnAng = hash01(i, cycle + 9.4) * Math.PI * 2;
+                    const spawnRad = Math.sqrt(hash01(i, cycle + 10.7)) * 30;
+                    const moveAng = hash01(i, cycle + 11.9) * Math.PI * 2;
+                    const dist = (1 * age + 0.5 * (50 - 1) * age * age) * life;
+                    const px = rbCx + Math.cos(spawnAng) * spawnRad + Math.cos(moveAng) * dist;
+                    const py = rbCy + Math.sin(spawnAng) * spawnRad + Math.sin(moveAng) * dist;
+                    const scale = 0.1 + (1.5 - 0.1) * age;
+                    drawTintedSprite(
+                        pTex,
+                        lerpHex('#85888d', '#100f0c', age),
+                        px, py, scale, moveAng,
+                        0.24 * (1 - age)
+                    );
+                }
+
+                // Draw Gravity Well (1:1 TagPro gravityWell: maxParticles 40, r 240, speed 1->500, alpha 0->1, scale 0.5->0.15, rotSpeed 90..180, life 0.9..1.0)
+                const gvCx = 8 * T + 20, gvCy = 8 * T + 20;
+
+                for (let i = 0; i < 40; i++) {
+                    const life = 0.9 + hash01(i, 13.1) * 0.1;
+                    const raw = nowSec / life + i * 0.271828;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const ringAng = hash01(i, cycle + 14.5) * Math.PI * 2;
+                    const inwardDist = (1 * age + 0.5 * 499 * age * age) * life;
+                    const curRad = Math.max(0, 240 - inwardDist);
+                    const px = gvCx + Math.cos(ringAng) * curRad;
+                    const py = gvCy + Math.sin(ringAng) * curRad;
+                    const rotSpeedRad = ((90 + hash01(i, cycle + 15.8) * 90) * Math.PI) / 180;
+                    const rot = ringAng + Math.PI + rotSpeedRad * life * age;
+                    const scale = 0.5 + (0.15 - 0.5) * age;
+                    drawTintedSprite(
+                        i % 2 === 0 ? pTex : fTex,
+                        '#000000',
+                        px, py, scale, rot,
+                        1.0 * age
+                    );
+                }
+            }
+        }
+
+        function startLoop() {
+            if (rafId !== null) return;
+            lastTickTime = performance.now();
+            const tick = now => {
+                rafId = requestAnimationFrame(tick);
+                const dt = lastTickTime !== null ? Math.min(now - lastTickTime, 100) : 0;
+                lastTickTime = now;
+                if (!isAnimating || document.hidden) return;
+                elapsedMs += dt;
+                if (elapsedMs - lastStepElapsed >= 165) {
+                    animFrame = (animFrame + 1) % 64;
+                    lastStepElapsed = elapsedMs;
+                }
+                render(false);
+            };
+            rafId = requestAnimationFrame(tick);
+        }
+
+        function stopLoop() {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            lastTickTime = null;
+        }
+
+        return {
+            canvas,
+            get isAnimating() { return isAnimating; },
+            setAnimating(val) {
+                isAnimating = Boolean(val);
+                lastTickTime = performance.now();
+                render(false);
+            },
+            get isCluttered() { return isCluttered; },
+            setCluttered(val) { isCluttered = Boolean(val); staticDirty = true; render(true); },
+            refreshExtras,
+            render: () => render(true),
+            startLoop,
+            stopLoop,
+            invalidate() { staticDirty = true; }
+        };
+    })();
+
+    // =========================================================================
+    // 9. UNDO / REDO HISTORY
+    // =========================================================================
+    const HistoryManager = (() => {
+        const stack = [];
+        let index = -1;
+
+        function encodeExtraRef(val) {
+            if (val === null || val === undefined) return { type: 'none' };
+            if (State.isCustomUrlAssignment(val)) return { type: 'url', url: val };
+            return { type: 'slug', slug: State.packs[val]?.slug || 'classic' };
+        }
+
+        function decodeExtraRef(ref, slugToIdx) {
+            if (!ref || ref.type === 'none') return null;
+            if (ref.type === 'url') return ref.url;
+            return slugToIdx.has(ref.slug) ? slugToIdx.get(ref.slug) : null;
+        }
+
+        function capture() {
+            const cellsBySlug = {};
+            for (const [key, idx] of Object.entries(State.cellAssignments)) {
+                cellsBySlug[key] = State.packs[idx]?.slug || 'classic';
+            }
+            const extrasRef = {};
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                extrasRef[item.file] = encodeExtraRef(State.extraAssignments[item.file]);
+            }
+            const baselineRef = {};
+            for (const [file, val] of Object.entries(State.customBaselineExtras)) {
+                baselineRef[file] = encodeExtraRef(val);
+            }
+            const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
+            return {
+                baseSlug: State.basePack?.slug || 'classic',
+                cellsBySlug,
+                extrasRef,
+                baselineRef,
+                customPackData: customPack ? { url: customPack.url, img: customPack.img, extras: { ...customPack.extras } } : null
+            };
+        }
+
+        function snapshotsEqual(a, b) {
+            if (!a || !b || a.baseSlug !== b.baseSlug) return false;
+            if ((a.customPackData?.url || '') !== (b.customPackData?.url || '')) return false;
+            for (const key of Object.keys(a.cellsBySlug)) {
+                if (a.cellsBySlug[key] !== b.cellsBySlug[key]) return false;
+            }
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                const ea = a.extrasRef[item.file], eb = b.extrasRef[item.file];
+                if (ea?.type !== eb?.type || ea?.slug !== eb?.slug || ea?.url !== eb?.url) return false;
+            }
+            return true;
+        }
+
+        function push(onSyncButtons) {
+            const snap = capture();
+            if (snapshotsEqual(stack[index], snap)) return;
+            stack.splice(index + 1);
+            stack.push(snap);
+            if (stack.length > Config.MAX_HISTORY) stack.shift();
+            else index++;
+            if (onSyncButtons) onSyncButtons();
+        }
+
+        async function restore(snap, onRestored) {
+            if (snap.customPackData) {
+                const existingIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+                const restoredPack = {
+                    name: 'Custom Tiles',
+                    slug: Config.CUSTOM_SLUG,
+                    url: snap.customPackData.url,
+                    img: snap.customPackData.img,
+                    extras: { ...snap.customPackData.extras }
+                };
+                if (existingIdx >= 0) State.packs[existingIdx] = restoredPack;
+                else State.packs.unshift(restoredPack);
+            }
+
+            const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+            State.basePackIndex = slugToIdx.get(snap.baseSlug) ?? 0;
+
+            const neededIndices = new Set([State.basePackIndex]);
+            for (const [key, slug] of Object.entries(snap.cellsBySlug)) {
+                const idx = slugToIdx.get(slug) ?? State.basePackIndex;
+                State.cellAssignments[key] = idx;
+                neededIndices.add(idx);
+            }
+
+            const urlPromises = [];
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                const val = decodeExtraRef(snap.extrasRef[item.file], slugToIdx);
+                State.extraAssignments[item.file] = val;
+                if (State.isCustomUrlAssignment(val)) urlPromises.push(ImageLoader.loadExternalCORS(val));
+            }
+
+            State.customBaselineExtras = {};
+            for (const [file, ref] of Object.entries(snap.baselineRef || {})) {
+                State.customBaselineExtras[file] = decodeExtraRef(ref, slugToIdx);
+            }
+
+            await Promise.all([
+                ...Array.from(neededIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
+                ...urlPromises
+            ]);
+
+            Storage.saveState();
+            if (onRestored) onRestored();
+        }
+
+        return {
+            get canUndo() { return index > 0; },
+            get canRedo() { return index < stack.length - 1; },
+            push,
+            undo(onRestored) { if (index > 0) restore(stack[--index], onRestored); },
+            redo(onRestored) { if (index < stack.length - 1) restore(stack[++index], onRestored); }
+        };
+    })();
+
+    // =========================================================================
+    // 10. UI HELPERS & CONSOLIDATED STYLES
+    // =========================================================================
+    const UIHelpers = (() => {
+        function injectStyles() {
+            if (document.getElementById('tp-mixer-anim-styles')) return;
+            const style = document.createElement('style');
+            style.id = 'tp-mixer-anim-styles';
+            style.textContent = `
+                @keyframes tpMixerSpriteLoop {
+                    0%   { background-position: 0% 0%; }
+                    100% { background-position: 100% 0%; }
+                }
+                .tp-mixer-anim-active {
+                    background-size: 500% 100%;
+                    background-repeat: no-repeat;
+                    image-rendering: pixelated;
+                    animation: tpMixerSpriteLoop 0.66s steps(4) infinite;
+                }
+                .tp-mixer-anim-inactive {
+                    background-size: 500% 100%;
+                    background-position: 100% 0%;
+                    background-repeat: no-repeat;
+                    image-rendering: pixelated;
+                }
+                .tp-btn {
+                    background-color: #2a2a2a;
+                    color: #ddd;
+                    border: 1px solid #555;
+                    border-radius: 4px;
+                    padding: 5px 10px;
+                    font-size: 12px;
+                    cursor: pointer;
+                    font-family: sans-serif;
+                }
+                .tp-btn:hover:not(:disabled) { background-color: #363636; border-color: #777; }
+                .tp-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+                .tp-btn-primary { background-color: #3a7bd5; color: #fff; border: none; font-weight: 600; }
+                .tp-btn-primary:hover:not(:disabled) { background-color: #4a8be5; }
+                .tp-btn-danger { background-color: #b83232; color: #fff; border: 1px solid #d9534f; font-weight: 600; }
+                .tp-btn-danger:hover:not(:disabled) { background-color: #c93b3b; }
+                .tp-btn-purple { background-color: #6b46c1; color: #fff; border: none; font-weight: 600; }
+                .tp-btn-purple:hover:not(:disabled) { background-color: #7c56d2; }
+                .tp-btn-green { background-color: #2e7d32; color: #fff; border: none; font-weight: 600; }
+                .tp-btn-green:hover:not(:disabled) { background-color: #388e3c; }
+                .tp-input {
+                    background-color: #151515;
+                    color: #fff;
+                    border: 1px solid #555;
+                    border-radius: 4px;
+                    padding: 5px 8px;
+                    font-size: 12px;
+                    box-sizing: border-box;
+                }
+                .tp-badge-mod {
+                    background-color: #253b25;
+                    color: #8ce68c;
+                    border: 1px solid #487848;
+                    border-radius: 3px;
+                    padding: 1px 5px;
+                    font-size: 10px;
+                }
+                .tp-picker-card {
+                    background-color: #181818;
+                    border: 1px solid #3c3c3c;
+                    border-radius: 6px;
+                    padding: 8px;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    gap: 6px;
+                    cursor: pointer;
+                    transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+                }
+                .tp-picker-card:hover {
+                    background-color: #252218;
+                    border-color: #ffd700;
+                    transform: translateY(-2px);
+                    box-shadow: 0 4px 12px rgba(255, 215, 0, 0.18);
+                }
+                .tp-picker-card.is-selected {
+                    background-color: #253323;
+                    border: 2px solid #5cb85c;
+                }
+                .tp-picker-card.is-selected:hover {
+                    border-color: #8ce68c;
+                    box-shadow: 0 4px 12px rgba(92, 184, 92, 0.25);
+                }
+                .tp-status-pill {
+                    font-size: 10px;
+                    line-height: 1.15;
+                    padding: 3px 7px;
+                    border-radius: 4px;
+                    font-weight: 600;
+                    white-space: pre-line;
+                    text-align: center;
+                    user-select: none;
+                }
+                .tp-status-ready {
+                    background-color: #1c3320;
+                    color: #8ce68c;
+                    border: 1px solid #3c6e44;
+                }
+                .tp-status-upload {
+                    background-color: #362b16;
+                    color: #ffd166;
+                    border: 1px solid #8a6d28;
+                }
+
+            `;
+            document.head.appendChild(style);
+        }
+
+        function el(tag, props = {}, styles = {}, children = []) {
+            const node = document.createElement(tag);
+            for (const [k, v] of Object.entries(props)) {
+                if (k === 'className') node.className = v;
+                else if (k === 'text') node.textContent = v;
+                else if (k.startsWith('data-')) node.setAttribute(k, v);
+                else node[k] = v;
+            }
+            Object.assign(node.style, styles);
+            children.forEach(c => {
+                if (typeof c === 'string') node.appendChild(document.createTextNode(c));
+                else if (c) node.appendChild(c);
+            });
+            return node;
+        }
+
+        function setSafeBgUrl(element, url) {
+            if (!url) {
+                element.style.backgroundImage = 'none';
+                return;
+            }
+            const safeUrl = url.replace(/"/g, '\\"');
+            element.style.backgroundImage = `url("${safeUrl}")`;
+        }
+
+        function createSubDialog({ title, titleColor = '#fff', borderColor = '#555', width = '460px', closeOnBackdrop = true, onClose = null, headerRight = null }) {
+            const backdrop = el('div', { 'data-tp-submodal': 'true' }, {
+                position: 'fixed',
+                inset: '0',
+                backgroundColor: 'rgba(0, 0, 0, 0.74)',
+                zIndex: '10001',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+            });
+
+            const dialog = el('div', {}, {
+                backgroundColor: '#222',
+                border: `2px solid ${borderColor}`,
+                borderRadius: '8px',
+                padding: '16px',
+                width,
+                maxWidth: '92vw',
+                maxHeight: '85vh',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                color: '#eee'
+            });
+
+            const header = el('div', {}, {
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                borderBottom: '1px solid #3f3f3f',
+                paddingBottom: '8px'
+            });
+
+            const titleEl = el('strong', { text: title }, { fontSize: '15px', color: titleColor });
+            header.appendChild(titleEl);
+            if (headerRight) header.appendChild(headerRight);
+
+            function close(reason = 'dismiss') {
+                if (!backdrop.isConnected) return;
+                backdrop.remove();
+                if (onClose) onClose(reason);
+            }
+
+            backdrop._tpClose = close;
+            if (closeOnBackdrop) {
+                backdrop.addEventListener('click', e => { if (e.target === backdrop) close('backdrop'); });
+            }
+
+            dialog.appendChild(header);
+            backdrop.appendChild(dialog);
+            document.body.appendChild(backdrop);
+
+            return { backdrop, dialog, header, close };
+        }
+
+        function triggerDownloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const link = el('a', { download: filename, href: url }, { display: 'none' });
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+        }
+
+        return { injectStyles, el, setSafeBgUrl, createSubDialog, triggerDownloadBlob };
+    })();
+
+    // =========================================================================
+    // 11. DIALOGS & PICKERS
+    // =========================================================================
+    const Dialogs = (() => {
+        const { el, setSafeBgUrl, createSubDialog, triggerDownloadBlob } = UIHelpers;
+
+        function getResetCategoryStatus() {
+            let walls = false, elements = false;
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    if (State.cellAssignments[`${x},${y}`] !== State.basePackIndex) {
+                        if (x < 12) walls = true;
+                        else elements = true;
+                    }
+                }
+            }
+            const portals_boosts = Config.ANIMATED_GROUPS.some(g => g.items.some(it => State.isExtraModified(it.file)));
+            const splats_vortex = Config.STATIC_EXTRAS.some(it => State.isExtraModified(it.file));
+            return { walls, elements, portals_boosts, splats_vortex };
+        }
+
+        function openResetDialog(onApplied) {
+            const status = getResetCategoryStatus();
+            const hasAnyMod = Object.values(status).some(Boolean);
+
+            const selToggleLink = el('button', { text: 'Select All' }, {
+                background: 'none', border: 'none', color: '#8ecae6', cursor: 'pointer', padding: '0', textDecoration: 'underline', fontSize: '12px'
+            });
+            const selModLink = el('button', { text: 'Modified Only', disabled: !hasAnyMod }, {
+                background: 'none', border: 'none', color: hasAnyMod ? '#8ce68c' : '#666',
+                cursor: hasAnyMod ? 'pointer' : 'not-allowed', opacity: hasAnyMod ? '1' : '0.5',
+                padding: '0', textDecoration: hasAnyMod ? 'underline' : 'none', fontSize: '12px'
+            });
+            const quickActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [selToggleLink, '•', selModLink]);
+
+            const { dialog, close } = createSubDialog({
+                title: `Reset to ${State.basePack.name}`,
+                borderColor: '#b83232',
+                width: '440px',
+                headerRight: quickActions
+            });
+
+            let savedPrefs = null;
+            try {
+                const raw = localStorage.getItem(Config.RESET_PREFS_KEY);
+                if (raw) savedPrefs = JSON.parse(raw);
+            } catch (_) {}
+
+            const basePack = State.basePack;
+            const isCustomBase = basePack.slug === Config.CUSTOM_SLUG;
+            const describeFallback = items => {
+                if (isCustomBase) return '';
+                const allIn = items.every(it => basePack.extras?.[it.file]);
+                const someIn = items.some(it => basePack.extras?.[it.file]);
+                if (allIn) return '';
+                return someIn ? ` → ${basePack.name} / Default (TagPro Vanilla)` : ' → Default (TagPro Vanilla)';
+            };
+
+            const categories = [
+                { id: 'walls', label: 'Walls', desc: 'Cols 1–12 in tiles.png', modified: status.walls },
+                { id: 'elements', label: 'Map Elements', desc: 'Cols 13–16 in tiles.png', modified: status.elements },
+                { id: 'portals_boosts', label: 'Portals/Boosts', desc: `portal & speedpad sheets${describeFallback(Config.ANIMATED_GROUPS.flatMap(g => g.items))}`, modified: status.portals_boosts },
+                { id: 'splats_vortex', label: 'Splats/Gravity Well', desc: `splats.png & gravitywell.png${describeFallback(Config.STATIC_EXTRAS)}`, modified: status.splats_vortex }
+            ];
+
+            const listContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px' });
+            const checkboxes = categories.map(cat => {
+                const isDisabled = !cat.modified;
+                const defaultChecked = !isDisabled && (savedPrefs ? Boolean(savedPrefs[cat.id]) : true);
+
+                const cb = el('input', {
+                    type: 'checkbox',
+                    checked: defaultChecked,
+                    disabled: isDisabled
+                }, {
+                    accentColor: '#b83232',
+                    cursor: isDisabled ? 'not-allowed' : 'pointer'
+                });
+                const textCol = el('div', {}, {}, [
+                    el('div', { text: cat.label }, { fontSize: '13px', fontWeight: '600' }),
+                    el('div', { text: cat.desc }, { fontSize: '11px', color: '#888' })
+                ]);
+                const row = el('label', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '8px 10px',
+                    opacity: isDisabled ? '0.45' : '1',
+                    cursor: isDisabled ? 'not-allowed' : 'pointer'
+                }, [
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [cb, textCol]),
+                    cat.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null
+                ]);
+                listContainer.appendChild(row);
+                return { cb, cat };
+            });
+
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+            cancelBtn.addEventListener('click', () => close('cancel'));
+
+            const confirmBtn = el('button', { className: 'tp-btn tp-btn-danger' });
+            const syncControls = () => {
+                const activeBoxes = checkboxes.filter(item => !item.cb.disabled);
+                const checkedCount = activeBoxes.filter(item => item.cb.checked).length;
+                const allActiveChecked = activeBoxes.length > 0 && checkedCount === activeBoxes.length;
+
+                selToggleLink.textContent = allActiveChecked ? 'Select None' : 'Select All';
+                confirmBtn.disabled = checkedCount === 0;
+                confirmBtn.textContent = checkedCount > 0 ? `Reset Selected (${checkedCount})` : 'Reset Selected';
+            };
+
+            checkboxes.forEach(({ cb }) => cb.addEventListener('change', syncControls));
+            selToggleLink.addEventListener('click', () => {
+                const activeBoxes = checkboxes.filter(item => !item.cb.disabled);
+                const allActiveChecked = activeBoxes.length > 0 && activeBoxes.every(item => item.cb.checked);
+                activeBoxes.forEach(item => { item.cb.checked = !allActiveChecked; });
+                syncControls();
+            });
+            selModLink.addEventListener('click', () => {
+                checkboxes.forEach(x => { x.cb.checked = Boolean(x.cat.modified); });
+                syncControls();
+            });
+
+            confirmBtn.addEventListener('click', () => {
+                const chosen = new Set(checkboxes.filter(x => x.cb.checked).map(x => x.cat.id));
+                if (!chosen.size) return;
+
+                const prefs = {};
+                checkboxes.forEach(x => { prefs[x.cat.id] = x.cb.checked; });
+                try { localStorage.setItem(Config.RESET_PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+
+                const resetExtraItem = it => {
+                    if (State.basePack?.slug === Config.CUSTOM_SLUG) {
+                        State.extraAssignments[it.file] = it.file in State.customBaselineExtras ? State.customBaselineExtras[it.file] : null;
+                    } else {
+                        State.extraAssignments[it.file] = State.basePack?.extras?.[it.file] ? State.basePackIndex : null;
+                    }
+                };
+
+                if (chosen.has('walls')) {
+                    for (let y = 0; y < Config.ROWS; y++) {
+                        for (let x = 0; x < 12; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                    }
+                }
+                if (chosen.has('elements')) {
+                    for (let y = 0; y < Config.ROWS; y++) {
+                        for (let x = 12; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                    }
+                }
+                if (chosen.has('portals_boosts')) Config.ANIMATED_GROUPS.forEach(g => g.items.forEach(resetExtraItem));
+                if (chosen.has('splats_vortex')) Config.STATIC_EXTRAS.forEach(resetExtraItem);
+
+                close('confirm');
+                onApplied();
+            });
+
+            syncControls();
+            dialog.append(listContainer, el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelBtn, confirmBtn]));
+        }
+
+        async function gatherExportableEntries() {
+            const list = [{
+                filename: 'tiles.png',
+                sourceName: State.isTilesModified() ? 'Custom Mix' : State.basePack.name,
+                modified: State.isTilesModified(),
+                getBlob: () => CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas)
+            }];
+
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                const resolved = await ImageLoader.resolveExtraAssignment(item.file);
+                const img = resolved.img || await ImageLoader.loadExternalCORS(`/images/${item.file}`);
+                if (img) {
+                    list.push({
+                        filename: item.file,
+                        sourceName: resolved.sourceName,
+                        modified: State.isExtraModified(item.file),
+                        getBlob: () => CanvasEngine.imageToBlob(img)
+                    });
+                }
+            }
+            return list;
+        }
+
+        async function executeDownload(selectedEntries, asZip, statusBtn) {
+            if (!selectedEntries.length) return;
+            const origText = statusBtn ? statusBtn.textContent : '';
+            if (statusBtn) statusBtn.disabled = true;
+
+            const showBlockedAlert = filename => {
+                alert(`Unable to export "${filename}" because the image host blocked direct editing. Try re-uploading the image directly to Imgur and pasting the direct https://i.imgur.com link.`);
+            };
+
+            try {
+                if (asZip && selectedEntries.length > 1) {
+                    if (statusBtn) statusBtn.textContent = 'Zipping...';
+                    const files = [];
+                    for (const entry of selectedEntries) {
+                        const blob = await entry.getBlob();
+                        if (!blob) { showBlockedAlert(entry.filename); return; }
+                        files.push({ filename: entry.filename, blob });
+                    }
+                    const zipBlob = await ZipBuilder.build(files);
+                    const baseSlug = State.basePack.slug === Config.CUSTOM_SLUG ? 'custom-pack' : State.basePack.slug;
+                    triggerDownloadBlob(zipBlob, `tagpro-${baseSlug}-custom.zip`);
+                } else {
+                    for (let i = 0; i < selectedEntries.length; i++) {
+                        if (statusBtn) {
+                            statusBtn.textContent = selectedEntries.length > 1
+                                ? `Downloading (${i + 1}/${selectedEntries.length})...`
+                                : 'Downloading...';
+                        }
+                        const blob = await selectedEntries[i].getBlob();
+                        if (!blob) { showBlockedAlert(selectedEntries[i].filename); return; }
+                        triggerDownloadBlob(blob, selectedEntries[i].filename);
+                        if (i < selectedEntries.length - 1) await new Promise(r => setTimeout(r, 250));
+                    }
+                }
+            } finally {
+                if (statusBtn) {
+                    statusBtn.textContent = origText;
+                    statusBtn.disabled = false;
+                }
+            }
+        }
+
+        function openDownloadDialog(entries) {
+            const hasAnyModified = entries.some(e => e.modified);
+            const selToggleLink = el('button', { text: 'Select All' }, {
+                background: 'none', border: 'none', color: '#7ab8ff', cursor: 'pointer', padding: '0', textDecoration: 'underline', fontSize: '11px'
+            });
+            const selModLink = el('button', { text: 'Modified Only', disabled: !hasAnyModified }, {
+                background: 'none', border: 'none', color: hasAnyModified ? '#8ce68c' : '#666',
+                cursor: hasAnyModified ? 'pointer' : 'not-allowed', opacity: hasAnyModified ? '1' : '0.5',
+                padding: '0', textDecoration: hasAnyModified ? 'underline' : 'none', fontSize: '11px'
+            });
+
+            const { dialog, close } = createSubDialog({
+                title: 'Export Texture Pack Files',
+                borderColor: '#3a7bd5',
+                width: '440px',
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [selToggleLink, '•', selModLink])
+            });
+
+            const listContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', paddingRight: '4px' });
+            const checkboxes = entries.map(entry => {
+                const cb = el('input', {
+                    type: 'checkbox',
+                    checked: hasAnyModified ? entry.modified : (entry.filename === 'tiles.png')
+                }, { accentColor: '#3a7bd5', cursor: 'pointer' });
+
+                const row = el('label', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '7px 10px', cursor: 'pointer'
+                }, [
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
+                        cb,
+                        el('span', { text: entry.filename }, { fontSize: '13px', fontWeight: '600' })
+                    ]),
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }, [
+                        entry.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null,
+                        el('span', { text: entry.sourceName }, { color: '#888' })
+                    ])
+                ]);
+                listContainer.appendChild(row);
+                return { cb, entry };
+            });
+
+            const zipCb = el('input', { type: 'checkbox', checked: true }, { accentColor: '#3a7bd5' });
+            const zipRow = el('label', {}, {
+                display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '6px 4px', borderTop: '1px solid #333', userSelect: 'none'
+            }, [zipCb, el('span', { text: 'Bundle selected files into a single .zip archive' })]);
+
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+            cancelBtn.addEventListener('click', () => close('cancel'));
+
+            const confirmBtn = el('button', { className: 'tp-btn tp-btn-primary' });
+            const syncDialogState = () => {
+                const count = checkboxes.filter(x => x.cb.checked).length;
+                const multi = count > 1;
+                selToggleLink.textContent = count === checkboxes.length && checkboxes.length > 0 ? 'Select None' : 'Select All';
+                zipCb.disabled = !multi;
+                zipRow.style.opacity = multi ? '1' : '0.45';
+                zipRow.style.cursor = multi ? 'pointer' : 'not-allowed';
+                confirmBtn.disabled = count === 0;
+                if (count === 0) confirmBtn.textContent = 'Select at least 1 file';
+                else if (multi && zipCb.checked) confirmBtn.textContent = `Download .zip (${count} files)`;
+                else if (count === 1) confirmBtn.textContent = `Download ${checkboxes.find(x => x.cb.checked).entry.filename}`;
+                else confirmBtn.textContent = `Download ${count} PNGs`;
+            };
+
+            checkboxes.forEach(({ cb }) => cb.addEventListener('change', syncDialogState));
+            zipCb.addEventListener('change', syncDialogState);
+            selToggleLink.addEventListener('click', () => {
+                const next = !checkboxes.every(x => x.cb.checked);
+                checkboxes.forEach(x => { x.cb.checked = next; });
+                syncDialogState();
+            });
+            selModLink.addEventListener('click', () => {
+                if (!hasAnyModified) return;
+                checkboxes.forEach(x => { x.cb.checked = x.entry.modified; });
+                syncDialogState();
+            });
+            confirmBtn.addEventListener('click', async () => {
+                const chosen = checkboxes.filter(x => x.cb.checked).map(x => x.entry);
+                if (!chosen.length) return;
+                await executeDownload(chosen, zipCb.checked && chosen.length > 1, confirmBtn);
+                close('done');
+            });
+
+            syncDialogState();
+            dialog.append(listContainer, zipRow, el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, [cancelBtn, confirmBtn]));
+        }
+        function openCustomAssetImportDialog({ title, expectedFiles }) {
+            return new Promise(resolve => {
+                let settled = false;
+                const finish = res => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(res);
+                };
+
+                const { dialog, close } = createSubDialog({
+                    title,
+                    titleColor: '#8ecae6',
+                    borderColor: '#3a7bd5',
+                    width: '450px',
+                    onClose: () => finish(null)
+                });
+
+                const expText = expectedFiles.map(f => {
+                    const d = Config.EXPECTED_DIMENSIONS[f];
+                    return d ? `${f} (${d.w}×${d.h})` : f;
+                }).join(', ');
+
+                const info = el('div', {}, { fontSize: '12px', color: '#bbb', lineHeight: '1.4' }, [
+                    'Paste a direct image link (such as ', el('code', { text: 'https://i.imgur.com/example.png' }),
+                    ') or choose a local ', el('b', { text: '.png' }), ' file. Expected: ', el('b', { text: expText }, { color: '#eee' })
+                ]);
+
+                const statusMsg = el('div', {}, { fontSize: '11px', color: '#888', minHeight: '15px', lineHeight: '1.35' });
+
+                const validateDimensions = img => {
+                    if (expectedFiles.length === 1) {
+                        const check = ImageLoader.checkFileDimensions(expectedFiles[0], img);
+                        if (!check.ok) return check;
+                    }
+                    return { ok: true };
+                };
+
+                const urlInput = el('input', {
+                    type: 'text',
+                    className: 'tp-input',
+                    placeholder: 'https://i.imgur.com/example.png'
+                }, { flex: '1', padding: '7px 9px' });
+
+                const loadUrlBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Load URL' });
+                const handleLoadUrl = async () => {
+                    const url = urlInput.value.trim();
+                    if (!url) return;
+                    if (/imgur\.com\/(a|gallery)\//i.test(url)) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = '⚠️ That is an Imgur album/gallery link. Right-click the image itself and select "Copy image address".';
+                        return;
+                    }
+                    loadUrlBtn.disabled = true;
+                    loadUrlBtn.textContent = 'Loading...';
+                    const img = await ImageLoader.loadExternalCORS(url);
+                    loadUrlBtn.disabled = false;
+                    loadUrlBtn.textContent = 'Load URL';
+
+                    if (!img) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = 'Could not load image from URL (check link or host CORS permissions).';
+                        return;
+                    }
+                    const dimCheck = validateDimensions(img);
+                    if (!dimCheck.ok) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = `⚠️ ${dimCheck.message}`;
+                        return;
+                    }
+                    finish({ type: 'url', url, img, label: 'Custom URL' });
+                    close('loaded');
+                };
+
+                loadUrlBtn.addEventListener('click', handleLoadUrl);
+                urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') handleLoadUrl(); });
+
+                const fileInput = el('input', { type: 'file', accept: 'image/png,image/*' }, { display: 'none' });
+                const browseBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Browse Local .png File...' }, { width: '100%', padding: '8px' });
+
+                browseBtn.addEventListener('click', () => fileInput.click());
+                fileInput.addEventListener('change', async () => {
+                    const file = fileInput.files?.[0];
+                    if (!file) return;
+                    const res = await ImageLoader.loadLocalImageFile(file);
+                    if (!res.ok) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = `⚠️ ${res.error}`;
+                        return;
+                    }
+                    const dimCheck = validateDimensions(res.img);
+                    if (!dimCheck.ok) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = `⚠️ ${dimCheck.message}`;
+                        return;
+                    }
+                    finish({ type: 'file', url: res.dataUrl, img: res.img, label: file.name.replace(/\.png$/i, '') });
+                    close('loaded');
+                });
+
+                const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+                cancelBtn.addEventListener('click', () => { finish(null); close('cancel'); });
+
+                dialog.append(
+                    info,
+                    el('div', {}, { display: 'flex', gap: '6px' }, [urlInput, loadUrlBtn]),
+                    el('div', { text: '— or —' }, { textAlign: 'center', fontSize: '11px', color: '#777' }),
+                    fileInput,
+                    browseBtn,
+                    statusMsg,
+                    el('div', {}, { display: 'flex', justifyContent: 'flex-end' }, [cancelBtn])
+                );
+                urlInput.focus();
+            });
+        }
+
+        function openCustomTilesUrlDialog() {
+            return new Promise(resolve => {
+                let settled = false;
+                const finish = val => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(val);
+                };
+
+                const { dialog, close } = createSubDialog({
+                    title: 'Custom tiles.png Host URL',
+                    borderColor: '#6b46c1',
+                    width: '440px',
+                    closeOnBackdrop: false,
+                    onClose: () => finish(null)
+                });
+
+                const desc = el('div', {}, { fontSize: '12px', color: '#bbb', lineHeight: '1.4' }, [
+                    'Your ', el('b', { text: 'tiles.png' }),
+                    ' has custom swaps and needs a direct image URL (right-click your uploaded image on Imgur → ',
+                    el('b', { text: 'Copy image address' }), '):'
+                ]);
+
+                const copyBtn = el('button', { className: 'tp-btn', text: 'Copy tiles.png to Clipboard' }, {
+                    backgroundColor: '#2d5a27', color: '#fff', border: '1px solid #4c8c44', fontWeight: '600'
+                });
+                const copyStatus = el('span', {}, { fontSize: '11px', color: '#8ce68c' });
+
+                copyBtn.addEventListener('click', async () => {
+                    try {
+                        const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
+                        if (!blob) {
+                            copyStatus.textContent = 'Blocked by image host—use Download instead.';
+                            copyStatus.style.color = '#f0ad4e';
+                            return;
+                        }
+                        if (navigator.clipboard && window.ClipboardItem) {
+                            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                            copyStatus.textContent = 'Copied! Ready to Ctrl+V on Imgur.';
+                            copyStatus.style.color = '#8ce68c';
+                        } else {
+                            copyStatus.textContent = 'Clipboard API unavailable—use Download instead.';
+                            copyStatus.style.color = '#f0ad4e';
+                        }
+                    } catch (_) {
+                        copyStatus.textContent = 'Copy failed—use Download instead.';
+                        copyStatus.style.color = '#f0ad4e';
+                    }
+                });
+
+                const urlInput = el('input', {
+                    type: 'text',
+                    className: 'tp-input',
+                    placeholder: 'Paste direct .png URL here -- e.g., https://i.imgur.com/example.png'
+                }, { width: '100%', padding: '8px 10px' });
+
+                const hint = el('div', {
+                    text: 'Leave blank to temporarily fill with the base pack URL.'
+                }, { fontSize: '11px', color: '#888', lineHeight: '1.35' });
+
+                const validateUrlInput = () => {
+                    const val = urlInput.value.trim();
+                    hint.innerHTML = '';
+                    if (!val) {
+                        urlInput.style.borderColor = '#555';
+                        hint.textContent = 'Leave blank to temporarily fill with the base pack URL.';
+                        hint.style.color = '#888';
+                    } else if (/imgur\.com\/(a|gallery)\//i.test(val)) {
+                        urlInput.style.borderColor = '#d9534f';
+                        hint.append('⚠️ That looks like an ', el('b', { text: 'Imgur album/gallery link' }), ', which won\'t load in-game. Right-click the image itself and select ', el('b', { text: 'Copy image address' }), '.');
+                        hint.style.color = '#ff8080';
+                    } else if (!/^https?:\/\/.+\.(png|jpg|jpeg|webp)(\?.*)?$/i.test(val)) {
+                        urlInput.style.borderColor = '#f0ad4e';
+                        hint.append('⚠️ URL doesn\'t end in ', el('code', { text: '.png' }), '—make sure this is a direct image link.');
+                        hint.style.color = '#f0ad4e';
+                    } else {
+                        urlInput.style.borderColor = '#5cb85c';
+                        hint.textContent = '✓ Direct image URL looks good.';
+                        hint.style.color = '#8ce68c';
+                    }
+                };
+
+                urlInput.addEventListener('input', validateUrlInput);
+                urlInput.addEventListener('paste', () => setTimeout(validateUrlInput, 0));
+
+                const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+                cancelBtn.addEventListener('click', () => close('cancel'));
+
+                const applyBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Form' });
+                const submit = () => { finish(urlInput.value); close('submit'); };
+                applyBtn.addEventListener('click', submit);
+                urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+
+                dialog.append(
+                    desc,
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [copyBtn, copyStatus]),
+                    urlInput,
+                    hint,
+                    el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelBtn, applyBtn])
+                );
+                urlInput.focus();
+            });
+        }
+
+        async function applyMixShareCode(rawCode, onApplied) {
+            const decoded = await ShareCodec.decode(rawCode);
+            if (!decoded.ok) return decoded;
+            const { data } = decoded;
+
+            const warnings = [];
+            let targetBaseIdx = State.packs.findIndex(p => p.slug === data.b);
+
+            if (data.b === Config.CUSTOM_SLUG && data.u) {
+                const customImg = await ImageLoader.loadExternalCORS(data.u);
+                if (!customImg) {
+                    return { ok: false, error: 'Could not load the custom base Tiles URL embedded in this code.' };
+                }
+                const customPack = {
+                    name: 'Custom Tiles',
+                    slug: Config.CUSTOM_SLUG,
+                    url: data.u,
+                    img: customImg,
+                    extras: {}
+                };
+                if (targetBaseIdx >= 0) State.packs[targetBaseIdx] = customPack;
+                else { State.packs.unshift(customPack); targetBaseIdx = 0; }
+            } else if (targetBaseIdx < 0) {
+                warnings.push(`Base pack "${data.b}" not found on page; fell back to Classic.`);
+                const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+                targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
+            }
+
+            State.basePackIndex = targetBaseIdx;
+            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            await ImageLoader.loadPackImage(State.basePack);
+
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                }
+            }
+
+            const slugToIdx = new Map(State.packs.map((p, idx) => [p.slug, idx]));
+            const resolveCodeExtra = async (token, file) => {
+                if (!token) return null;
+                if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                    const url = token.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                    const img = await ImageLoader.loadExternalCORS(url);
+                    if (!img) warnings.push(`Could not load custom URL for ${file}.`);
+                    return img ? url : null;
+                }
+                if (slugToIdx.has(token)) {
+                    const pIdx = slugToIdx.get(token);
+                    const img = await ImageLoader.loadExtraImage(State.packs[pIdx], file);
+                    return img ? pIdx : null;
+                }
+                warnings.push(`Skipped missing pack "${token}" for ${file}.`);
+                return null;
+            };
+
+            if (data.b === Config.CUSTOM_SLUG) {
+                State.customBaselineExtras = {};
+                for (const item of Config.ALL_EXTRA_ITEMS) {
+                    const val = await resolveCodeExtra(data.be?.[item.file] ?? null, item.file);
+                    State.customBaselineExtras[item.file] = val;
+                    State.extraAssignments[item.file] = val;
+                }
+            } else {
+                State.customBaselineExtras = {};
+                await Storage.assignBaseExtras(State.basePackIndex);
+            }
+
+            if (data.c && typeof data.c === 'object') {
+                for (const [slug, indices] of Object.entries(data.c)) {
+                    if (!slugToIdx.has(slug)) {
+                        warnings.push(`Skipped missing pack "${slug}".`);
+                        continue;
+                    }
+                    const pIdx = slugToIdx.get(slug);
+                    await ImageLoader.loadPackImage(State.packs[pIdx]);
+                    if (Array.isArray(indices)) {
+                        indices.forEach(flat => {
+                            const x = flat % Config.COLS;
+                            const y = Math.floor(flat / Config.COLS);
+                            if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
+                                State.cellAssignments[`${x},${y}`] = pIdx;
+                            }
+                        });
+                    }
+                }
+            }
+
+            if (data.e && typeof data.e === 'object') {
+                for (const [file, token] of Object.entries(data.e)) {
+                    if (file in State.extraAssignments) {
+                        State.extraAssignments[file] = await resolveCodeExtra(token, file);
+                    }
+                }
+            }
+
+            if (Array.isArray(data.uh) && data.uh.length > 0) {
+                warnings.push(`Note: Un-uploaded local file(s) (${data.uh.join(', ')}) were not embedded in this share code.`);
+            }
+
+            if (onApplied) onApplied();
+            return { ok: true, warnings };
+        }
+
+        function openDuplicatePresetDialog(baseName, existingNames) {
+            return new Promise(resolve => {
+                let settled = false;
+                const finish = result => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(result);
+                };
+
+                const match = baseName.match(/^(.*?)(?:\s*\((\d+)\))?$/);
+                const rootName = (match[1] || baseName).trim();
+                let n = match[2] ? parseInt(match[2], 10) + 1 : 2;
+                let uniqueName = `${rootName} (${n})`;
+                while (existingNames.has(uniqueName.toLowerCase())) {
+                    n++;
+                    uniqueName = `${rootName} (${n})`;
+                }
+
+                const { dialog, close } = createSubDialog({
+                    title: 'Duplicate Preset Name',
+                    titleColor: '#ffd700',
+                    borderColor: '#d4af37',
+                    width: '400px',
+                    onClose: () => finish({ action: 'cancel' })
+                });
+
+                const msg = el('div', {}, { fontSize: '12px', color: '#ccc', lineHeight: '1.45' }, [
+                    'A preset named ', el('b', { text: `"${baseName}"` }, { color: '#fff' }),
+                    ' already exists. What would you like to do?'
+                ]);
+
+                const overwriteBtn = el('button', { className: 'tp-btn tp-btn-danger', text: 'Overwrite' });
+                overwriteBtn.addEventListener('click', () => {
+                    finish({ action: 'overwrite', name: baseName });
+                    close('overwrite');
+                });
+
+                const renameBtn = el('button', { className: 'tp-btn tp-btn-primary', text: `Save as "${uniqueName}"` });
+                renameBtn.addEventListener('click', () => {
+                    finish({ action: 'rename', name: uniqueName });
+                    close('rename');
+                });
+
+                const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+                cancelBtn.addEventListener('click', () => {
+                    finish({ action: 'cancel' });
+                    close('cancel');
+                });
+
+                dialog.append(msg, el('div', {}, { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelBtn, renameBtn, overwriteBtn]));
+            });
+        }
+
+
+        async function openPresetsDialog(onApplied) {
+            const closeX = el('button', { text: '✕' }, {
+                background: 'transparent', color: '#aaa', border: 'none', fontSize: '15px', cursor: 'pointer'
+            });
+            const { dialog, close } = createSubDialog({
+                title: 'Mix Presets & Share Codes',
+                titleColor: '#ffd700',
+                borderColor: '#d4af37',
+                width: '480px',
+                headerRight: closeX
+            });
+            closeX.addEventListener('click', () => close('close'));
+
+            const currentCode = await ShareCodec.encode();
+            const shareBox = el('input', { type: 'text', readOnly: true, value: currentCode, className: 'tp-input' }, {
+                flex: '1', color: '#8ecae6', borderColor: '#444', fontSize: '11px', fontFamily: 'monospace'
+            });
+            shareBox.addEventListener('focus', () => shareBox.select());
+
+            const copyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Copy' });
+            copyBtn.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(currentCode);
+                    copyBtn.textContent = 'Copied!';
+                    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+                } catch (_) {
+                    shareBox.select();
+                    document.execCommand('copy');
+                }
+            });
+
+            const shareSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px' }, [
+                el('span', { text: 'Current Mix Share Code' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
+                el('div', {}, { display: 'flex', gap: '6px' }, [shareBox, copyBtn])
+            ]);
+
+            const pasteBox = el('input', { type: 'text', placeholder: 'Paste TPB2:... or TPB1:... code here', className: 'tp-input' }, {
+                flex: '1', fontSize: '11px', fontFamily: 'monospace'
+            });
+            const loadCodeBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' });
+            const statusMsg = el('div', {}, { fontSize: '11px', color: '#f28b82', minHeight: '14px' });
+
+            loadCodeBtn.addEventListener('click', async () => {
+                loadCodeBtn.disabled = true;
+                loadCodeBtn.textContent = 'Loading...';
+                const res = await applyMixShareCode(pasteBox.value, onApplied);
+                loadCodeBtn.disabled = false;
+                loadCodeBtn.textContent = 'Load';
+                if (!res.ok) {
+                    statusMsg.style.color = '#f28b82';
+                    statusMsg.textContent = res.error;
+                } else if (res.warnings.length > 0) {
+                    statusMsg.style.color = '#ffd700';
+                    statusMsg.textContent = res.warnings.join(' ');
+                } else {
+                    close('loaded');
+                }
+            });
+
+            const loadSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px' }, [
+                el('span', { text: 'Load Share Code' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
+                el('div', {}, { display: 'flex', gap: '6px' }, [pasteBox, loadCodeBtn]),
+                statusMsg
+            ]);
+
+            const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1' });
+            const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' });
+            const presetListBox = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '0px', maxHeight: '170px', overflowY: 'auto'
+            });
+
+            nameInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    savePresetBtn.click();
+                }
+            });
+
+            let dragSrcIdx = null;
+            let dropTargetIdx = null;
+
+            const dropIndicator = el('div', {}, {
+                height: '0px',
+                borderTop: '2px solid #ffd700',
+                boxShadow: '0 0 6px rgba(255, 215, 0, 0.9)',
+                pointerEvents: 'none',
+                position: 'relative',
+                zIndex: '5'
+            });
+
+            const clearDropIndicator = () => {
+                dropTargetIdx = null;
+                dropIndicator.remove();
+            };
+
+            presetListBox.addEventListener('dragover', e => {
+                if (dragSrcIdx === null) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+                const rows = Array.from(presetListBox.querySelectorAll('[data-preset-row="true"]'));
+                if (!rows.length) return;
+
+                let insertIdx = rows.length;
+                for (let i = 0; i < rows.length; i++) {
+                    const rect = rows[i].getBoundingClientRect();
+                    if (e.clientY < rect.top + rect.height / 2) {
+                        insertIdx = i;
+                        break;
+                    }
+                }
+
+                if (insertIdx === dragSrcIdx || insertIdx === dragSrcIdx + 1) {
+                    clearDropIndicator();
+                    return;
+                }
+
+                if (dropTargetIdx === insertIdx && dropIndicator.isConnected) return;
+                dropTargetIdx = insertIdx;
+
+                dropIndicator.style.top = insertIdx === 0 ? '0px' : '-2px';
+
+                if (insertIdx < rows.length) {
+                    presetListBox.insertBefore(dropIndicator, rows[insertIdx]);
+                } else {
+                    presetListBox.appendChild(dropIndicator);
+                }
+            });
+
+            presetListBox.addEventListener('dragleave', e => {
+                if (!presetListBox.contains(e.relatedTarget)) {
+                    clearDropIndicator();
+                }
+            });
+
+            presetListBox.addEventListener('drop', e => {
+                e.preventDefault();
+                const fromIdx = dragSrcIdx;
+                const toIdx = dropTargetIdx;
+                clearDropIndicator();
+                dragSrcIdx = null;
+
+                if (fromIdx === null || toIdx === null) return;
+                const updated = Storage.getPresets();
+                const [moved] = updated.splice(fromIdx, 1);
+                if (moved) {
+                    const adjustedIdx = toIdx > fromIdx ? toIdx - 1 : toIdx;
+                    updated.splice(adjustedIdx, 0, moved);
+                    Storage.setPresets(updated);
+                }
+                renderPresetList();
+            });
+
+            const renderPresetList = () => {
+                const list = Storage.getPresets();
+                presetListBox.innerHTML = '';
+                if (!list.length) {
+                    presetListBox.appendChild(el('div', { text: 'No saved presets yet.' }, { fontSize: '11px', color: '#777', fontStyle: 'italic' }));
+                    return;
+                }
+                list.forEach((item, idx) => {
+                    const dragHandle = el('span', { text: '⋮⋮', title: 'Drag to reorder' }, {
+                        color: '#666', fontSize: '12px', cursor: 'grab', userSelect: 'none', paddingRight: '2px', lineHeight: '1'
+                    });
+
+                    const nameSpan = el('span', { text: item.name }, {
+                        fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1'
+                    });
+
+                    const renameBtn = el('button', { className: 'tp-btn', text: '📝', title: 'Rename preset' }, {
+                        padding: '3px 6px', fontSize: '11px', lineHeight: '1'
+                    });
+                    renameBtn.addEventListener('click', () => {
+                        const renameInput = el('input', {
+                            type: 'text',
+                            value: item.name
+                        }, {
+                            flex: '1', minWidth: '0', padding: '2px 4px 2px 6px', fontSize: '12px',
+                            background: 'transparent', border: 'none', outline: 'none', color: '#fff'
+                        });
+
+                        const cancelEditBtn = el('button', {
+                            type: 'button',
+                            text: '✕',
+                            title: 'Cancel renaming'
+                        }, {
+                            background: 'transparent', border: 'none', color: '#999',
+                            padding: '0 6px', fontSize: '11px', lineHeight: '1', cursor: 'pointer', flexShrink: '0'
+                        });
+                        cancelEditBtn.addEventListener('mouseenter', () => { cancelEditBtn.style.color = '#ffd166'; });
+                        cancelEditBtn.addEventListener('mouseleave', () => { cancelEditBtn.style.color = '#999'; });
+
+                        const editBox = el('div', {}, {
+                            flex: '1', minWidth: '0', display: 'flex', alignItems: 'center',
+                            backgroundColor: '#151515', border: '1px solid #ffd700', borderRadius: '4px'
+                        }, [renameInput, cancelEditBtn]);
+
+                        let done = false;
+                        const commitRename = async save => {
+                            if (done) return;
+                            done = true;
+                            const nextName = renameInput.value.trim();
+                            if (save && nextName && nextName !== item.name) {
+                                const updated = Storage.getPresets();
+                                const conflictIdx = updated.findIndex(
+                                    (p, pIdx) => pIdx !== idx && p.name.toLowerCase() === nextName.toLowerCase()
+                                );
+
+                                if (conflictIdx >= 0) {
+                                    const existingNames = new Set(updated.map(p => p.name.toLowerCase()));
+                                    const choice = await openDuplicatePresetDialog(updated[conflictIdx].name, existingNames);
+                                    if (choice.action === 'cancel') {
+                                        renderPresetList();
+                                        return;
+                                    }
+                                    if (updated[idx]) {
+                                        updated[idx].name = choice.name;
+                                        if (choice.action === 'overwrite') {
+                                            updated.splice(conflictIdx, 1);
+                                        }
+                                        Storage.setPresets(updated);
+                                    }
+                                } else if (updated[idx]) {
+                                    updated[idx].name = nextName;
+                                    Storage.setPresets(updated);
+                                }
+                            }
+                            renderPresetList();
+                        };
+
+                        cancelEditBtn.addEventListener('mousedown', e => {
+                            e.preventDefault();
+                            commitRename(false);
+                        });
+
+                        renameInput.addEventListener('keydown', e => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitRename(true);
+                            } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                commitRename(false);
+                            }
+                        });
+                        renameInput.addEventListener('blur', () => commitRename(true));
+
+                        row.draggable = false;
+                        renameBtn.style.display = 'none';
+                        nameSpan.replaceWith(editBox);
+                        renameInput.focus();
+                        renameInput.select();
+                    });
+
+                    const useBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' }, { padding: '3px 8px', fontSize: '11px' });
+                    useBtn.addEventListener('click', async () => {
+                        const res = await applyMixShareCode(item.code, onApplied);
+                        if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
+                            const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                            Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
+                        }
+                        if (res.ok && !res.warnings.length) close('loaded');
+                        else if (!res.ok) { statusMsg.style.color = '#ff8080'; statusMsg.textContent = res.error; }
+                        else { statusMsg.style.color = '#ffd700'; statusMsg.textContent = res.warnings.join(' '); }
+                    });
+
+                    const cpBtn = el('button', { className: 'tp-btn', text: 'Copy' }, { padding: '3px 7px', fontSize: '11px' });
+                    cpBtn.addEventListener('click', async () => {
+                        try {
+                            await navigator.clipboard.writeText(item.code);
+                            cpBtn.textContent = '✓';
+                            setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
+                        } catch (_) {
+                            statusMsg.style.color = '#ff8080';
+                            statusMsg.textContent = 'Could not copy to clipboard.';
+                        }
+                    });
+
+                    const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
+                        background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
+                    });
+                    delBtn.addEventListener('click', () => {
+                        const updated = Storage.getPresets();
+                        updated.splice(idx, 1);
+                        Storage.setPresets(updated);
+                        renderPresetList();
+                    });
+
+                    const row = el('div', { draggable: true, 'data-preset-row': 'true' }, {
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                        backgroundColor: '#191919', border: '1px solid #333',
+                        borderTop: idx === 0 ? '1px solid #333' : 'none',
+                        borderRadius: idx === 0 && list.length === 1 ? '4px' : (idx === 0 ? '4px 4px 0 0' : (idx === list.length - 1 ? '0 0 4px 4px' : '0')),
+                        padding: '5px 8px'
+                    }, [
+                        dragHandle,
+                        nameSpan,
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [renameBtn, useBtn, cpBtn, delBtn])
+                    ]);
+
+                    row.addEventListener('dragstart', e => {
+                        dragSrcIdx = idx;
+                        row.style.opacity = '0.45';
+                        if (e.dataTransfer) {
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', String(idx));
+                        }
+                    });
+                    row.addEventListener('dragend', () => {
+                        clearDropIndicator();
+                        dragSrcIdx = null;
+                        row.style.opacity = '1';
+                    });
+
+                    presetListBox.appendChild(row);
+                });
+            };
+
+            savePresetBtn.addEventListener('click', async () => {
+                const rawName = nameInput.value.trim() || `${State.basePack.name} Mix`;
+                const list = Storage.getPresets();
+                const existingIdx = list.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
+                const code = await ShareCodec.encode();
+
+                let customTilesUrl = null;
+                if (State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.url && !State.isLocalDataUrl(State.basePack.url) && !State.isTilesModified()) {
+                    customTilesUrl = State.basePack.url;
+                } else if (State.isTilesModified() || (State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url))) {
+                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                    customTilesUrl = Storage.getCachedUrlForHash(hash);
+                }
+
+                const entry = customTilesUrl ? { name: rawName, code, customTilesUrl } : { name: rawName, code };
+
+                if (existingIdx >= 0) {
+                    const existingNames = new Set(list.map(p => p.name.toLowerCase()));
+                    const choice = await openDuplicatePresetDialog(list[existingIdx].name, existingNames);
+                    if (choice.action === 'cancel') return;
+                    entry.name = choice.name;
+                    if (choice.action === 'overwrite') {
+                        list[existingIdx] = entry;
+                    } else {
+                        list.unshift(entry);
+                    }
+                } else {
+                    list.unshift(entry);
+                }
+
+                Storage.setPresets(list);
+                nameInput.value = '';
+                renderPresetList();
+            });
+
+            renderPresetList();
+            dialog.append(
+                shareSection,
+                loadSection,
+                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '10px' }, [
+                    el('span', { text: 'Saved Presets' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
+                    el('div', {}, { display: 'flex', gap: '6px' }, [nameInput, savePresetBtn]),
+                    presetListBox
+                ])
+            );
+        }
+
+        function openCellsPickerSubwindow(selectionId, selectionTitle, targetCells, onSelectCallback) {
+            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
+            const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
+
+            let observer;
+            const { dialog, close } = createSubDialog({
+                title: `Select "${selectionTitle}" from pack`,
+                titleColor: '#ffd700',
+                borderColor: '#d4af37',
+                width: '780px',
+                onClose: () => observer?.disconnect(),
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [searchInput, closeSub])
+            });
+            closeSub.addEventListener('click', () => close('cancel'));
+
+            const grid = el('div', {}, {
+                display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+                gap: '10px', overflowY: 'auto', padding: '4px'
+            });
+            const emptyMsg = el('div', { text: 'No matching packs' }, {
+                display: 'none', textAlign: 'center', color: '#888', fontSize: '12px', fontStyle: 'italic', padding: '20px'
+            });
+
+            const maxSubDim = selectionId === 'walls' ? 155 : (selectionId === 'powerups' ? 220 : 160);
+            const previewScale = CanvasEngine.getPreviewScale(targetCells, maxSubDim, 1.5);
+            const cardEntries = [];
+
+            observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const card = entry.target;
+                    observer.unobserve(card);
+
+                    const pack = State.packs[Number(card.dataset.packIdx)];
+                    const holder = card.querySelector('.tp-preview-holder');
+                    ImageLoader.loadPackImage(pack).then(img => {
+                        if (!img) {
+                            holder.textContent = 'Unavailable';
+                            holder.style.fontSize = '11px';
+                            holder.style.color = '#777';
+                            return;
+                        }
+                        holder.appendChild(CanvasEngine.renderCellsPreview(targetCells, img, previewScale));
+                    });
+                });
+            }, { root: grid, rootMargin: '120px' });
+
+            State.packs.forEach((pack, idx) => {
+                const isSelected = targetCells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === idx);
+                const holder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                });
+                const nameEl = el('div', { text: pack.name }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
+                });
+                const item = el('div', {
+                    className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
+                    'data-pack-idx': String(idx)
+                }, {}, [holder, nameEl]);
+
+                item.addEventListener('click', async () => {
+                    await ImageLoader.loadPackImage(pack);
+                    targetCells.forEach(([x, y]) => { State.cellAssignments[`${x},${y}`] = idx; });
+                    onSelectCallback();
+                    close('select');
+                });
+
+                grid.appendChild(item);
+                observer.observe(item);
+                cardEntries.push({ el: item, nameLower: pack.name.toLowerCase() });
+            });
+
+            searchInput.addEventListener('input', () => {
+                const q = searchInput.value.trim().toLowerCase();
+                let visible = 0;
+                cardEntries.forEach(({ el: card, nameLower }) => {
+                    const match = nameLower.includes(q);
+                    card.style.display = match ? 'flex' : 'none';
+                    if (match) visible++;
+                });
+                emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+            });
+
+            dialog.append(grid, emptyMsg);
+            searchInput.focus();
+        }
+        function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback) {
+            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
+            const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
+
+            let observer;
+            const { dialog, close } = createSubDialog({
+                title: `Select "${pickerTitle}" From Pack`,
+                titleColor: '#ffd700',
+                borderColor: '#d4af37',
+                width: '780px',
+                onClose: () => observer?.disconnect(),
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [searchInput, closeSub])
+            });
+            closeSub.addEventListener('click', () => close('cancel'));
+
+            const grid = el('div', {}, {
+                display: 'grid',
+                gridTemplateColumns: targetItems.length > 1 ? 'repeat(auto-fill, minmax(220px, 1fr))' : 'repeat(auto-fill, minmax(170px, 1fr))',
+                gap: '10px', overflowY: 'auto', padding: '4px'
+            });
+            const emptyMsg = el('div', { text: 'No matching packs' }, {
+                display: 'none', textAlign: 'center', color: '#888', fontSize: '12px', fontStyle: 'italic', padding: '20px'
+            });
+
+            const cardEntries = [];
+            const updateFilter = () => {
+                const q = searchInput.value.trim().toLowerCase();
+                let visible = 0;
+                cardEntries.forEach(entry => {
+                    if (!entry.available) return;
+                    const match = entry.nameLower.includes(q);
+                    entry.el.style.display = match ? 'flex' : 'none';
+                    if (match) visible++;
+                });
+                emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+            };
+
+            const isDefaultSelected = targetItems.every(it => State.extraAssignments[it.file] === null);
+            const defaultCard = el('div', { className: `tp-picker-card${isDefaultSelected ? ' is-selected' : ''}` }, {}, [
+                el('div', { text: 'No custom file' }, {
+                    minHeight: '48px', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    border: '1px dashed #444', borderRadius: '4px', color: '#888', fontSize: '11px', fontStyle: 'italic'
+                }),
+                el('div', { text: 'Default (TagPro Vanilla)' }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isDefaultSelected ? '#8ce68c' : '#ddd'
+                })
+            ]);
+            defaultCard.addEventListener('click', () => {
+                targetItems.forEach(it => { State.extraAssignments[it.file] = null; });
+                onSelectCallback();
+                close('select');
+            });
+            grid.appendChild(defaultCard);
+            cardEntries.push({ el: defaultCard, nameLower: 'default tagpro vanilla none', available: true });
+
+            const customCard = el('div', { className: 'tp-picker-card' }, {}, [
+                el('div', { text: '+ URL or .png' }, {
+                    minHeight: '48px', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    border: '1px dashed #3a7bd5', borderRadius: '4px', color: '#8ecae6', fontSize: '11px', fontWeight: '600'
+                }),
+                el('div', { text: 'Custom URL / File...' }, { fontSize: '12px', fontWeight: '600', textAlign: 'center', color: '#8ecae6' })
+            ]);
+            customCard.addEventListener('click', async () => {
+                const imported = await openCustomAssetImportDialog({
+                    title: `Import Custom "${pickerTitle}"`,
+                    expectedFiles: targetItems.map(it => it.file)
+                });
+                if (!imported) return;
+                targetItems.forEach(it => { State.extraAssignments[it.file] = imported.url; });
+                onSelectCallback();
+                close('select');
+            });
+            grid.appendChild(customCard);
+            cardEntries.push({ el: customCard, nameLower: 'custom url local file png import', available: true });
+
+            observer = new IntersectionObserver(entries => {
+                entries.forEach(ioEntry => {
+                    if (!ioEntry.isIntersecting) return;
+                    const card = ioEntry.target;
+                    observer.unobserve(card);
+
+                    const idx = Number(card.dataset.packIdx);
+                    const pack = State.packs[idx];
+                    const row = card.querySelector('.tp-extra-row');
+                    const entryRef = cardEntries[Number(card.dataset.entryIdx)];
+
+                    Promise.all(targetItems.map(it => ImageLoader.loadExtraImage(pack, it.file))).then(imgs => {
+                        if (!imgs[0]) {
+                            card.remove();
+                            updateFilter();
+                            return;
+                        }
+                        entryRef.available = true;
+                        if (isStaticExtra) {
+                            row.appendChild(el('img', { src: imgs[0].src }, {
+                                height: '46px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated'
+                            }));
+                        } else {
+                            const size = targetItems.length > 1 ? '32px' : '48px';
+                            targetItems.forEach((it, i) => {
+                                const url = imgs[i]?.src || '';
+                                const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, {
+                                    width: size, height: size, backgroundColor: url ? 'transparent' : '#222'
+                                });
+                                const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, {
+                                    width: size, height: size, backgroundColor: url ? 'transparent' : '#222'
+                                });
+                                setSafeBgUrl(activeDiv, url);
+                                setSafeBgUrl(inactiveDiv, url);
+                                row.appendChild(el('div', {}, { display: 'flex', gap: '2px' }, [activeDiv, inactiveDiv]));
+                            });
+                        }
+
+                        card.addEventListener('click', () => {
+                            targetItems.forEach((it, i) => {
+                                if (imgs[i]) State.extraAssignments[it.file] = idx;
+                            });
+                            onSelectCallback();
+                            close('select');
+                        });
+                        updateFilter();
+                    });
+                });
+            }, { root: grid, rootMargin: '120px' });
+
+            State.packs.forEach((pack, idx) => {
+                if (pack.slug === Config.CUSTOM_SLUG) return;
+                const isSelected = targetItems.every(it => State.extraAssignments[it.file] === idx);
+                const row = el('div', { className: 'tp-extra-row' }, {
+                    display: 'flex', gap: '6px', justifyContent: 'center', alignItems: 'center', minHeight: '48px'
+                });
+                const nameEl = el('div', { text: pack.name }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
+                });
+                const entryIdx = cardEntries.length;
+                const itemCard = el('div', {
+                    className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
+                    'data-pack-idx': String(idx),
+                    'data-entry-idx': String(entryIdx)
+                }, {}, [row, nameEl]);
+
+                grid.appendChild(itemCard);
+                observer.observe(itemCard);
+                cardEntries.push({ el: itemCard, nameLower: pack.name.toLowerCase(), available: false });
+            });
+
+            searchInput.addEventListener('input', updateFilter);
+            const legacyNote = targetItems.find(it => it.legacyNote)?.legacyNote;
+            if (legacyNote) {
+                dialog.append(el('div', { text: `ℹ️ ${legacyNote}` }, {
+                    fontSize: '11px', color: '#ffd166', backgroundColor: '#2b2414',
+                    border: '1px solid #6e5620', borderRadius: '4px', padding: '6px 9px', lineHeight: '1.35'
+                }));
+            }
+
+            dialog.append(grid, emptyMsg);
+            searchInput.focus();
+        }
+
+        return {
+            getResetCategoryStatus,
+            openResetDialog,
+            gatherExportableEntries,
+            executeDownload,
+            openDownloadDialog,
+            openCustomTilesUrlDialog,
+            openPresetsDialog,
+            openCellsPickerSubwindow,
+            openExtraPickerSubwindow,
+            openCustomAssetImportDialog
+        };
+    })();
+
+    // =========================================================================
+    // 12. PROFILE TAB SYNC (IMPORT & APPLY)
+    // =========================================================================
+    const ProfileSync = (() => {
+        async function openAndMapCustomInputs() {
+            const appRoot = document.querySelector('#root, main') || document.body;
+            const importTab = Array.from(appRoot.querySelectorAll('a, button, div, span, li'))
+            .filter(node => !node.closest('#tp-mixer-backdrop, #tp-rpg-mixer-btn') && node.textContent.trim() === 'Import Custom')
+            .pop();
+            if (importTab) {
+                importTab.click();
+                await new Promise(r => setTimeout(r, 150));
+            }
+
+            const knownLabels = new Set(['Tiles', ...Config.ALL_EXTRA_ITEMS.map(it => it.formLabel)]);
+            const labelToInput = {};
+            appRoot.querySelectorAll('input[type="text"], input:not([type])').forEach(inp => {
+                if (inp.closest('#tp-mixer-backdrop')) return;
+                let container = inp.parentElement;
+                for (let i = 0; i < 2 && container && container !== appRoot; i++) {
+                    const lines = (container.innerText || '').split('\n').map(l => l.trim()).filter(Boolean);
+                    const matched = lines.find(l => knownLabels.has(l));
+                    if (matched) {
+                        labelToInput[matched] = inp;
+                        break;
+                    }
+                    container = container.parentElement;
+                }
+            });
+
+            return { appRoot, labelToInput };
+        }
+
+        async function importFromProfile({ upsertCustomTilesPack, onSynced }) {
+            const { labelToInput } = await openAndMapCustomInputs();
+            const labelToUrl = Object.fromEntries(
+                Object.entries(labelToInput).map(([label, inp]) => [label, inp.value.trim()])
+            );
+
+            const parsePackSlug = url => (url || '').match(/\/textures\/([^/]+)\//i)?.[1]?.toLowerCase() || null;
+            const tilesUrl = labelToUrl.Tiles || '';
+            const tilesSlug = parsePackSlug(tilesUrl);
+            const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+            let targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
+
+            const matchedTileIdx = tilesSlug ? State.packs.findIndex(p => p.slug === tilesSlug) : -1;
+            if (matchedTileIdx >= 0) {
+                targetBaseIdx = matchedTileIdx;
+            } else if (tilesUrl) {
+                const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
+                if (!customImg) {
+                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://i.imgur.com/example.png');
+                    return;
+                }
+                targetBaseIdx = upsertCustomTilesPack({ name: 'Custom Tiles', url: tilesUrl, img: customImg });
+            }
+
+            State.basePackIndex = targetBaseIdx;
+            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            await ImageLoader.loadPackImage(State.basePack);
+
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+            }
+
+            const slugToIdx = new Map(State.packs.map((p, idx) => [p.slug, idx]));
+            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async item => {
+                const val = labelToUrl[item.formLabel] || '';
+                if (!val) { State.extraAssignments[item.file] = null; return; }
+                const slug = parsePackSlug(val);
+                if (slug && slugToIdx.has(slug)) {
+                    const pIdx = slugToIdx.get(slug);
+                    const img = await ImageLoader.loadExtraImage(State.packs[pIdx], item.file);
+                    State.extraAssignments[item.file] = img ? pIdx : null;
+                } else {
+                    const extImg = await ImageLoader.loadExternalCORS(val);
+                    State.extraAssignments[item.file] = extImg ? val : null;
+                }
+            }));
+
+            State.customBaselineExtras = { ...State.extraAssignments };
+            await onSynced();
+
+            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                Storage.saveCachedUrlForHash(hash, tilesUrl);
+            }
+        }
+
+        async function applyToProfile({ applyCustomTilesAsset, onDone }) {
+            const basePack = State.basePack;
+            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
+            const tilesNeedUpload = State.isTilesModified() || tilesIsLocal;
+            let tilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
+            ? basePack.url
+            : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
+
+            if (tilesNeedUpload) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const cachedUrl = Storage.getCachedUrlForHash(hash);
+
+                if (cachedUrl) {
+                    tilesUrl = cachedUrl;
+                } else {
+                    const customUrl = await Dialogs.openCustomTilesUrlDialog();
+                    if (customUrl === null) return;
+                    if (customUrl.trim()) {
+                        tilesUrl = customUrl.trim();
+                        Storage.saveCachedUrlForHash(hash, tilesUrl);
+                        const loadedImg = await ImageLoader.loadExternalCORS(tilesUrl);
+                        if (loadedImg) {
+                            await applyCustomTilesAsset({ url: tilesUrl, img: loadedImg, label: 'Hosted' });
+                        }
+                    }
+                }
+            }
+
+            const fieldValues = { 'Tiles': tilesUrl };
+            for (const item of Config.ALL_EXTRA_ITEMS) {
+                const val = State.extraAssignments[item.file] ?? null;
+                if (val === null || State.isLocalDataUrl(val)) {
+                    fieldValues[item.formLabel] = '';
+                } else if (State.isCustomUrlAssignment(val)) {
+                    fieldValues[item.formLabel] = val;
+                } else {
+                    const img = await ImageLoader.loadExtraImage(State.packs[val], item.file);
+                    fieldValues[item.formLabel] = img
+                        ? (img.src.startsWith(window.location.origin) ? new URL(img.src).pathname : img.src)
+                    : '';
+                }
+            }
+
+            const { appRoot, labelToInput } = await openAndMapCustomInputs();
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+
+            for (const [label, val] of Object.entries(fieldValues)) {
+                const inp = labelToInput[label];
+                if (!inp) continue;
+                nativeSetter.call(inp, val);
+                inp.dispatchEvent(new Event('input', { bubbles: true }));
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+
+            await new Promise(r => setTimeout(r, 80));
+
+            const submitBtn = Array.from(appRoot.querySelectorAll('button, input[type="submit"], a'))
+            .find(el => !el.closest('#tp-mixer-backdrop') && el.textContent.trim().toUpperCase() === 'IMPORT TEXTURES');
+            if (submitBtn && !submitBtn.disabled) {
+                submitBtn.click();
+            }
+
+            onDone();
+        }
+
+        return { importFromProfile, applyToProfile };
+    })();
+
+    // =========================================================================
+    // 13. MAIN MIXER MODAL & BOOTSTRAP
+    // =========================================================================
+    async function openMixerModal() {
+        if (document.getElementById('tp-mixer-backdrop')) return;
+        UIHelpers.injectStyles();
+
+        State.packs = ImageLoader.discoverPacksFromPage();
+        if (!State.packs.length) {
+            alert('No texture packs detected yet—wait a moment for the page to finish loading.');
+            return;
+        }
+
+        await Storage.loadSavedStateOrDefault();
+        await ImageLoader.loadPackImage(State.basePack);
+
+        const { el, setSafeBgUrl } = UIHelpers;
+        const backdrop = el('div', { id: 'tp-mixer-backdrop' }, {
+            position: 'fixed', inset: '0', backgroundColor: 'rgba(0, 0, 0, 0.82)', zIndex: '10000',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'sans-serif', color: '#e5e5e5'
+        });
+
+        const modal = el('div', {}, {
+            backgroundColor: '#1e1e1e', border: '2px solid #444', borderRadius: '8px', padding: '16px',
+            width: 'fit-content', maxWidth: '96vw', maxHeight: '95vh', overflowY: 'auto',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column', gap: '10px'
+        });
+
+        const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : Config.VERSION;
+        const title = el('div', {}, { display: 'flex', flexDirection: 'column', lineHeight: '1.15', flexShrink: '0' }, [
+            el('div', {}, { display: 'flex', alignItems: 'baseline', gap: '5px' }, [
+                el('strong', { text: 'Texture Workshop' }, { fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' }),
+                el('span', { text: `v${version}` }, { fontSize: '11px', color: '#777' })
+            ]),
+            el('div', { text: 'by Logicus' }, { fontSize: '11px', color: '#3c6e6b', textAlign: 'right' })
+        ]);
+
+        const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+        const baseBtn = el('button', { type: 'button' }, {
+            backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px',
+            padding: '5px 8px', fontSize: '12px', width: '165px', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', textAlign: 'left'
+        }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
+
+        const baseSearchInput = el('input', {
+            type: 'text',
+            className: 'tp-input',
+            placeholder: 'Filter base packs...'
+        }, {
+            width: '100%', padding: '5px 8px', fontSize: '12px'
+        });
+
+        const baseSearchWrap = el('div', {}, {
+            position: 'sticky', top: '0', backgroundColor: '#222',
+            padding: '6px 8px', borderBottom: '1px solid #444', zIndex: '2'
+        }, [baseSearchInput]);
+
+        const baseItemsContainer = el('div', {}, {
+            display: 'flex', flexDirection: 'column', padding: '4px 0'
+        });
+
+        const baseMenu = el('div', {}, {
+            position: 'absolute', top: 'calc(100% + 4px)', left: '0', minWidth: '235px', maxHeight: '300px',
+            overflowY: 'auto', backgroundColor: '#222', border: '1px solid #666', borderRadius: '5px',
+            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.8)', zIndex: '10003', display: 'none', flexDirection: 'column'
+        }, [baseSearchWrap, baseItemsContainer]);
+
+        let isBaseMenuOpen = false;
+        const setBaseMenuOpen = open => {
+            isBaseMenuOpen = open;
+            baseMenu.style.display = open ? 'flex' : 'none';
+            baseBtn.style.borderColor = open ? '#888' : '#555';
+            if (open) {
+                baseSearchInput.value = '';
+                filterBaseMenu('');
+                baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
+                requestAnimationFrame(() => baseSearchInput.focus());
+            }
+        };
+
+        baseSearchInput.addEventListener('click', e => e.stopPropagation());
+        baseSearchInput.addEventListener('input', () => filterBaseMenu(baseSearchInput.value));
+        baseSearchInput.addEventListener('keydown', e => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setBaseMenuOpen(false);
+                baseBtn.focus();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const firstMatch = baseItemsContainer.querySelector('[data-pack-opt="true"]:not([style*="display: none"])');
+                if (firstMatch) firstMatch.click();
+            }
+        });
+
+        let syncQueue = Promise.resolve();
+        function syncAllUI(pushHistory = false) {
+            syncQueue = syncQueue.then(async () => {
+                if (pushHistory) HistoryManager.push();
+                Storage.saveState();
+                syncUndoRedoButtons();
+                syncResetButtonState();
+                syncBaseDropdownOptions();
+                refreshBottomBars();
+                CanvasEngine.rebuildComposite();
+                redrawMainCanvas();
+                if (previewCb.checked) {
+                    await MapPreview.refreshExtras();
+                    MapPreview.render();
+                } else {
+                    MapPreview.invalidate();
+                }
+                await syncUploadStatusPill();
+            }).catch(() => {});
+            return syncQueue;
+        }
+
+        function upsertCustomTilesPack({ name, url, img }) {
+            let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+            const customPack = { name, slug: Config.CUSTOM_SLUG, url, img, extras: {} };
+
+            if (customIdx >= 0) {
+                State.packs[customIdx] = customPack;
+            } else {
+                State.packs.unshift(customPack);
+                customIdx = 0;
+                for (const k of Object.keys(State.cellAssignments)) State.cellAssignments[k] += 1;
+                for (const k of Object.keys(State.extraAssignments)) {
+                    if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                }
+            }
+            return customIdx;
+        }
+
+        const importFromCustomTab = () => {
+            setBaseMenuOpen(false);
+            return ProfileSync.importFromProfile({
+                upsertCustomTilesPack,
+                onSynced: () => syncAllUI(true)
+            });
+        };
+
+        async function selectBasePack(nextIdx) {
+            setBaseMenuOpen(false);
+            if (nextIdx === State.basePackIndex) return;
+            State.basePackIndex = nextIdx;
+            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            await ImageLoader.loadPackImage(State.basePack);
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+            }
+            await Storage.assignBaseExtras(State.basePackIndex);
+            syncAllUI(true);
+        }
+
+        async function applyCustomTilesAsset({ url, img, label }) {
+            const packName = label ? `Custom (${label})` : 'Custom Tiles';
+            const customIdx = upsertCustomTilesPack({ name: packName, url, img });
+
+            State.basePackIndex = customIdx;
+
+            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = customIdx;
+            }
+            State.customBaselineExtras = { ...State.extraAssignments };
+            syncAllUI(true);
+            if (url && !State.isLocalDataUrl(url)) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                Storage.saveCachedUrlForHash(hash, url);
+            }
+        }
+
+        function filterBaseMenu(rawQuery) {
+            const q = (rawQuery || '').trim().toLowerCase();
+            baseItemsContainer.querySelectorAll('[data-action-opt="true"]').forEach(node => {
+                node.style.display = q ? 'none' : 'block';
+            });
+            let visibleCount = 0;
+            baseItemsContainer.querySelectorAll('[data-pack-opt="true"]').forEach(node => {
+                const match = node.dataset.nameLower.includes(q);
+                node.style.display = match ? 'block' : 'none';
+                if (match) visibleCount++;
+            });
+            const emptyNote = baseItemsContainer.querySelector('[data-empty-note="true"]');
+            if (emptyNote) emptyNote.style.display = visibleCount === 0 ? 'block' : 'none';
+        }
+
+        function syncBaseDropdownOptions() {
+            baseBtnText.textContent = State.basePack?.name || '';
+            baseItemsContainer.innerHTML = '';
+
+            const importOpt = el('div', { text: '[Load from Profile]', 'data-action-opt': 'true' }, {
+                padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ecae6',
+                cursor: 'pointer', userSelect: 'none'
+            });
+            importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
+            importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
+            importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
+            baseItemsContainer.appendChild(importOpt);
+
+            const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]', 'data-action-opt': 'true' }, {
+                padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ce68c',
+                borderBottom: '1px solid #444', marginBottom: '4px', cursor: 'pointer', userSelect: 'none'
+            });
+            customAssetOpt.addEventListener('mouseenter', () => { customAssetOpt.style.backgroundColor = '#253525'; });
+            customAssetOpt.addEventListener('mouseleave', () => { customAssetOpt.style.backgroundColor = 'transparent'; });
+            customAssetOpt.addEventListener('click', async e => {
+                e.stopPropagation();
+                setBaseMenuOpen(false);
+                const res = await Dialogs.openCustomAssetImportDialog({
+                    title: 'Load Custom tiles.png',
+                    expectedFiles: ['tiles.png']
+                });
+                if (res) await applyCustomTilesAsset(res);
+            });
+            baseItemsContainer.appendChild(customAssetOpt);
+
+            State.packs.forEach((p, idx) => {
+                const isCurrent = idx === State.basePackIndex;
+                const opt = el('div', {
+                    text: isCurrent ? `${p.name} (Current)` : p.name,
+                    'data-current': String(isCurrent),
+                    'data-pack-opt': 'true',
+                    'data-name-lower': p.name.toLowerCase()
+                }, {
+                    padding: '6px 10px', fontSize: '12px', color: isCurrent ? '#777' : '#eee',
+                    backgroundColor: isCurrent ? '#1b1b1b' : 'transparent', cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
+                });
+                if (!isCurrent) {
+                    opt.addEventListener('mouseenter', () => { opt.style.backgroundColor = '#333'; });
+                    opt.addEventListener('mouseleave', () => { opt.style.backgroundColor = 'transparent'; });
+                    opt.addEventListener('click', e => { e.stopPropagation(); selectBasePack(idx); });
+                }
+                baseItemsContainer.appendChild(opt);
+            });
+
+            baseItemsContainer.appendChild(el('div', {
+                text: 'No matching packs',
+                'data-empty-note': 'true'
+            }, {
+                display: 'none', padding: '8px 10px', fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center'
+            }));
+        }
+
+        baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
+        const onDocClickCloseBase = e => { if (isBaseMenuOpen && !baseDropdownWrap.contains(e.target)) setBaseMenuOpen(false); };
+        const onWinBlurCloseBase = () => { if (isBaseMenuOpen) setBaseMenuOpen(false); };
+        document.addEventListener('click', onDocClickCloseBase);
+        window.addEventListener('blur', onWinBlurCloseBase);
+
+        const baseDropdownWrap = el('div', {}, { position: 'relative', display: 'inline-block' }, [baseBtn, baseMenu]);
+        const baseWrapper = el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
+            el('span', { text: 'Base:' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
+            baseDropdownWrap
+        ]);
+        syncBaseDropdownOptions();
+
+        const resetBtn = el('button', {
+            className: 'tp-btn tp-btn-danger',
+            text: 'Reset...',
+            title: 'Choose which categories to reset back to the current Base pack'
+        });
+        const undoBtn = el('button', { className: 'tp-btn', text: '↶', title: 'Undo (Ctrl+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
+        const redoBtn = el('button', { className: 'tp-btn', text: '↷', title: 'Redo (Ctrl+Y / Ctrl+Shift+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
+        const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save, load, or share mix codes' });
+        const downloadBtn = el('button', {
+            className: 'tp-btn tp-btn-primary',
+            text: 'Download...',
+            title: 'Click to choose files to export • Shift + Click to immediately download full pack as .zip'
+        });
+
+        const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
+        let matchedTilesUrl = null;
+        let hashCheckSeq = 0;
+
+        async function syncUploadStatusPill() {
+            const seq = ++hashCheckSeq;
+            const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
+            const tilesNeedCheck = State.isTilesModified() || tilesIsLocal;
+            const localExtras = State.getModifiedLocalExtras();
+
+            matchedTilesUrl = null;
+            if (tilesNeedCheck) {
+                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                if (seq !== hashCheckSeq) return;
+                matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+                if (matchedTilesUrl) {
+                    await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
+                }
+            }
+
+            if (localExtras.length > 0) {
+                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
+                uploadStatusPill.textContent = `⚠ ${localExtras.length} extra(s)\nneed upload`;
+                uploadStatusPill.title = 'One or more extra files (portals, boosts, splats, gravity well) use local files and need a hosted URL.';
+                return;
+            }
+
+            if (tilesNeedCheck && !matchedTilesUrl) {
+                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
+                uploadStatusPill.textContent = '⚠ tiles.png\nneeds upload';
+                uploadStatusPill.title = 'tiles.png has custom edits and must be uploaded (e.g., to Imgur) when applying to Profile.';
+                return;
+            }
+
+            uploadStatusPill.className = 'tp-status-pill tp-status-ready';
+            uploadStatusPill.textContent = '✓ No upload\nneeded';
+            uploadStatusPill.title = matchedTilesUrl
+                ? `Hosted URL linked (${matchedTilesUrl})—Apply to Profile works in 1 click.`
+                : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
+        }
+
+        const applyImportBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Profile' });
+        const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
+
+        function syncResetButtonState() {
+            const resetStatus = Dialogs.getResetCategoryStatus();
+            resetBtn.disabled = !Object.values(resetStatus).some(Boolean);
+        }
+
+        function syncUndoRedoButtons() {
+            undoBtn.disabled = !HistoryManager.canUndo;
+            redoBtn.disabled = !HistoryManager.canRedo;
+        }
+
+        resetBtn.addEventListener('click', () => {
+            if (State.isAnythingModified()) Dialogs.openResetDialog(() => syncAllUI(true));
+        });
+        undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
+        redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
+        presetsBtn.addEventListener('click', () => Dialogs.openPresetsDialog(() => syncAllUI(true)));
+        downloadBtn.addEventListener('click', async e => {
+            const entries = await Dialogs.gatherExportableEntries();
+            if (e.shiftKey) await Dialogs.executeDownload(entries, true, downloadBtn);
+            else Dialogs.openDownloadDialog(entries);
+        });
+
+        const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
+            display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
+        });
+        const mainCtx = mainCanvas.getContext('2d');
+        const canvasWrap = el('div', {}, {
+            position: 'relative', alignSelf: 'center', border: '2px solid #555', backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%'
+        }, [mainCanvas]);
+        attachFileDropZone(canvasWrap, ['tiles.png'], async res => {
+            await applyCustomTilesAsset({ url: res.dataUrl, img: res.img, label: res.fileName.replace(/\.png$/i, '') });
+        });
+
+        const tooltip = el('div', {}, {
+            all: 'initial', position: 'fixed', left: '-9999px', top: '-9999px', pointerEvents: 'none',
+            display: 'none', flexDirection: 'column', alignItems: 'center', gap: '6px', width: 'max-content',
+            fontFamily: 'sans-serif', color: '#e5e5e5', backgroundColor: '#16181d', border: '2px solid #d4af37',
+            borderRadius: '6px', padding: '10px', boxShadow: '0 6px 20px rgba(0,0,0,0.85)', zIndex: '10002'
+        });
+        document.body.appendChild(tooltip);
+
+        function positionTooltip(e) {
+            const pad = 16;
+            tooltip.style.left = '0px';
+            tooltip.style.top = '0px';
+            const { width: w, height: h } = tooltip.getBoundingClientRect();
+            let left = e.clientX + pad;
+            let top = e.clientY + pad;
+            if (left + w > window.innerWidth - 10) left = e.clientX - w - pad;
+            if (top + h > window.innerHeight - 10) top = e.clientY - h - pad;
+            tooltip.style.left = `${Math.max(8, left)}px`;
+            tooltip.style.top = `${Math.max(8, top)}px`;
+            tooltip.style.visibility = 'visible';
+        }
+
+        function getActiveSelection() {
+            if (!State.hoveredCell) return null;
+            const [col, row] = State.hoveredCell;
+            const group = cellToGroup.get(`${col},${row}`);
+            if (!group) return null;
+
+            if (State.isShiftHeld) {
+                const name = Config.SINGLE_TILE_NAMES[`${col},${row}`]
+                || (col < 12 ? `Wall Tile (Row ${row + 1}, Col ${col + 1})` : `Tile (Row ${row + 1}, Col ${col + 1})`);
+                return { id: `single_${col}_${row}`, title: name, cells: [[col, row]], isSingle: true };
+            }
+            return { id: group.id, title: group.name, cells: group.cells, isSingle: false };
+        }
+
+        function redrawMainCanvas() {
+            const ctx = mainCtx;
+            ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+            CanvasEngine.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
+
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x <= Config.COLS; x++) {
+                ctx.beginPath(); ctx.moveTo(x * Config.TILE_SIZE, 0); ctx.lineTo(x * Config.TILE_SIZE, mainCanvas.height); ctx.stroke();
+            }
+            for (let y = 0; y <= Config.ROWS; y++) {
+                ctx.beginPath(); ctx.moveTo(0, y * Config.TILE_SIZE); ctx.lineTo(mainCanvas.width, y * Config.TILE_SIZE); ctx.stroke();
+            }
+
+            ctx.drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+            const active = getActiveSelection();
+            if (active) {
+                ctx.fillStyle = active.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)';
+                active.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                ctx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
+                ctx.lineWidth = 2;
+                CanvasEngine.strokePerimeter(ctx, active.cells);
+            }
+        }
+
+        function updateTooltipContent() {
+            const active = getActiveSelection();
+            if (!active) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                return;
+            }
+
+            const uniquePacks = new Set(active.cells.map(([x, y]) => State.packs[State.cellAssignments[`${x},${y}`]].name));
+            const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
+
+            tooltip.style.borderColor = active.isSingle ? '#7ee87e' : '#d4af37';
+            tooltip.innerHTML = '';
+
+            tooltip.appendChild(el('div', {}, {}, [
+                el('div', { text: active.title }, { fontWeight: '700', color: active.isSingle ? '#7ee87e' : '#ffd700', fontSize: '13px', textAlign: 'center' }),
+                el('div', { text: `Source: ${sourceText}` }, { fontSize: '11px', color: '#bbb', textAlign: 'center' })
+            ]));
+
+            const maxDim = active.id === 'walls' ? 528 : (active.id === 'powerups' ? 320 : 260);
+            const zoomScale = CanvasEngine.getPreviewScale(active.cells, maxDim, 2);
+            const previewCanvas = CanvasEngine.renderCellsPreview(active.cells, CanvasEngine.compositeCanvas, zoomScale);
+            previewCanvas.style.border = '1px solid #444';
+            previewCanvas.style.backgroundColor = '#1e1e1e';
+            tooltip.appendChild(previewCanvas);
+
+            tooltip.style.visibility = 'hidden';
+            tooltip.style.display = 'flex';
+        }
+
+        const animBar = el('div', {}, {
+            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
+            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
+        });
+        const staticExtrasBar = el('div', {}, {
+            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
+            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
+        });
+
+        async function updateAnimTooltipContent() {
+            if (!State.hoveredAnimInfo) return;
+            const { group, item } = State.hoveredAnimInfo;
+            tooltip.innerHTML = '';
+
+            if (State.isShiftHeld) {
+                const resolved = await ImageLoader.resolveExtraAssignment(item.file);
+                tooltip.style.borderColor = '#7ee87e';
+                tooltip.append(
+                    el('div', { text: `${item.label} (${item.file})` }, { fontWeight: '700', color: '#7ee87e', fontSize: '13px', textAlign: 'center' }),
+                    el('div', { text: `Source: ${resolved.sourceName}` }, { fontSize: '11px', color: resolved.img ? '#bbb' : '#999', textAlign: 'center' })
+                );
+                if (resolved.img) {
+                    const active = el('div', { className: 'tp-mixer-anim-active' }, { width: '72px', height: '72px' });
+                    const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '72px', height: '72px' });
+                    setSafeBgUrl(active, resolved.url);
+                    setSafeBgUrl(inactive, resolved.url);
+                    tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, [active, inactive]));
+                }
+            } else {
+                const resolvedList = await Promise.all(group.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
+                tooltip.style.borderColor = '#d4af37';
+
+                const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
+                group.items.forEach((it, idx) => {
+                    const res = resolvedList[idx];
+                    const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                    if (!res.img) {
+                        col.appendChild(el('div', { text: 'Default' }, {
+                            width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                        }));
+                    } else {
+                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: '56px', height: '56px' });
+                        const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '56px', height: '56px' });
+                        setSafeBgUrl(a, res.url);
+                        setSafeBgUrl(b, res.url);
+                        col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
+                    }
+                    col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                    pairsRow.appendChild(col);
+                });
+
+                tooltip.append(
+                    el('div', { text: group.name }, { fontWeight: '700', color: '#ffd700', fontSize: '13px', textAlign: 'center' }),
+                    el('div', { text: `Source: ${sourceText}` }, { fontSize: '11px', color: '#bbb', textAlign: 'center' }),
+                    pairsRow
+                );
+            }
+            tooltip.style.display = 'flex';
+        }
+
+        function refreshAnimHighlights() {
+            document.querySelectorAll('.tp-anim-group-box').forEach(box => {
+                const isHovered = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !State.isShiftHeld;
+                box.style.borderColor = isHovered ? '#ffd700' : '#444';
+                box.style.backgroundColor = isHovered ? '#232015' : '#141414';
+            });
+            document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
+                const isHovered = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && State.isShiftHeld;
+                itemBox.style.borderColor = isHovered ? '#7ee87e' : '#333';
+                itemBox.style.backgroundColor = isHovered ? '#1a2a1a' : '#101010';
+            });
+        }
+
+        function attachFileDropZone(targetEl, expectedFiles, onDropSuccess) {
+            const file0 = expectedFiles[0];
+            const exp = Config.EXPECTED_DIMENSIONS?.[file0];
+            const dimStr = exp ? ` (${exp.w}×${exp.h})` : '';
+            const labelText = `Drop ${file0}${dimStr}`;
+
+            const overlay = el('div', { text: labelText }, {
+                position: 'absolute', inset: '0', backgroundColor: 'rgba(20, 28, 38, 0.88)',
+                border: '2px dashed #ffd700', borderRadius: '4px', color: '#ffd700',
+                fontSize: '11px', fontWeight: '700', display: 'none', alignItems: 'center',
+                justifyContent: 'center', textAlign: 'center', padding: '4px', pointerEvents: 'none', zIndex: '20'
+            });
+
+            if (!targetEl.style.position || targetEl.style.position === 'static') {
+                targetEl.style.position = 'relative';
+            }
+            targetEl.appendChild(overlay);
+
+            let dragDepth = 0;
+            targetEl.addEventListener('dragenter', e => {
+                if (!e.dataTransfer?.types?.includes('Files')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                dragDepth++;
+                overlay.style.display = 'flex';
+            });
+            targetEl.addEventListener('dragover', e => {
+                if (!e.dataTransfer?.types?.includes('Files')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'copy';
+            });
+            targetEl.addEventListener('dragleave', e => {
+                e.stopPropagation();
+                dragDepth = Math.max(0, dragDepth - 1);
+                if (dragDepth === 0) overlay.style.display = 'none';
+            });
+            targetEl.addEventListener('drop', async e => {
+                e.preventDefault();
+                e.stopPropagation();
+                dragDepth = 0;
+                overlay.style.display = 'none';
+
+                const file = e.dataTransfer?.files?.[0];
+                if (!file) return;
+                const res = await ImageLoader.loadLocalImageFile(file);
+                if (!res.ok) { alert(res.error); return; }
+
+                const dimCheck = ImageLoader.checkFileDimensions(expectedFiles[0], res.img);
+                if (!dimCheck.ok) { alert(dimCheck.message); return; }
+
+                await onDropSuccess(res);
+            });
+        }
+
+        function refreshBottomBars() {
+            animBar.innerHTML = '';
+
+            Config.ANIMATED_GROUPS.forEach(group => {
+                const isAllDefault = group.items.every(item => State.extraAssignments[item.file] === null);
+                const groupBox = el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id });
+
+                const getHoveredItem = e => {
+                    const hoveredCard = e.target.closest('.tp-anim-item-box');
+                    if (hoveredCard) {
+                        return group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0];
+                    }
+                    return group.items[0];
+                };
+
+                groupBox.addEventListener('mousemove', e => {
+                    const targetItem = getHoveredItem(e);
+                    const changed = !State.hoveredAnimInfo
+                    || State.hoveredAnimInfo.group.id !== group.id
+                    || State.hoveredAnimInfo.item.file !== targetItem.file
+                    || e.shiftKey !== State.isShiftHeld;
+
+                    State.isShiftHeld = e.shiftKey;
+                    State.hoveredAnimInfo = { group, item: targetItem };
+
+                    if (changed) {
+                        refreshAnimHighlights();
+                        updateAnimTooltipContent();
+                    }
+                    positionTooltip(e);
+                });
+
+                groupBox.addEventListener('mouseleave', () => {
+                    State.hoveredAnimInfo = null;
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    refreshAnimHighlights();
+                });
+
+                groupBox.addEventListener('click', e => {
+                    e.stopPropagation();
+                    State.isShiftHeld = e.shiftKey;
+                    const targetItem = getHoveredItem(e);
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    const targets = State.isShiftHeld ? [targetItem] : group.items;
+                    const label = State.isShiftHeld ? targetItem.label : group.name;
+                    Dialogs.openExtraPickerSubwindow(label, targets, false, () => syncAllUI(true));
+                });
+
+                if (isAllDefault) {
+                    Object.assign(groupBox.style, {
+                        backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
+                        padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
+                        justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
+                    });
+
+                    attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
+                        group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; });
+                        syncAllUI(true);
+                    });
+
+                    groupBox.append(
+                        el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                        el('div', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' })
+                    );
+                    animBar.appendChild(groupBox);
+                    return;
+                }
+
+                Object.assign(groupBox.style, {
+                    backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
+                    padding: '6px', display: 'flex', flexDirection: 'column', gap: '5px', cursor: 'pointer'
+                });
+
+                const itemsRow = el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' });
+                group.items.forEach(item => {
+                    const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, { aspectRatio: '1 / 1' });
+                    const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { aspectRatio: '1 / 1' });
+                    const caption = el('div', { text: item.short }, { fontSize: '10px', color: '#999' });
+                    const pair = el('div', {}, {
+                        display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2px', width: '100%', position: 'relative'
+                    }, [activeDiv, inactiveDiv]);
+
+                    const renderDefaultSlot = () => {
+                        activeDiv.style.backgroundColor = '#181818';
+                        inactiveDiv.style.backgroundColor = '#181818';
+                        caption.style.color = '#666';
+                        pair.appendChild(el('div', { text: 'Default' }, {
+                            position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            fontSize: '10px', color: '#666', pointerEvents: 'none'
+                        }));
+                    };
+
+                    ImageLoader.resolveExtraAssignment(item.file).then(res => {
+                        if (res.img) {
+                            setSafeBgUrl(activeDiv, res.url);
+                            setSafeBgUrl(inactiveDiv, res.url);
+                        } else {
+                            if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
+                            renderDefaultSlot();
+                        }
+                    });
+
+                    const itemBox = el('div', { className: 'tp-anim-item-box', 'data-file': item.file }, {
+                        backgroundColor: '#101010', border: '1px solid #333', borderRadius: '4px', padding: '3px',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '2px'
+                    }, [pair, caption]);
+
+                    attachFileDropZone(itemBox, [item.file], async res => {
+                        State.extraAssignments[item.file] = res.dataUrl;
+                        syncAllUI(true);
+                    });
+
+                    itemsRow.appendChild(itemBox);
+                });
+
+                groupBox.append(
+                    el('div', { text: group.name }, { fontSize: '11px', fontWeight: '600', color: '#ccc', textAlign: 'center' }),
+                    itemsRow
+                );
+                animBar.appendChild(groupBox);
+            });
+            staticExtrasBar.innerHTML = '';
+            Config.STATIC_EXTRAS.forEach(item => {
+                const thumbHolder = el('div', {}, {
+                    flex: '1', height: '46px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden'
+                });
+
+                ImageLoader.resolveExtraAssignment(item.file).then(res => {
+                    if (!res.img) {
+                        if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
+                        thumbHolder.appendChild(el('span', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' }));
+                        return;
+                    }
+                    const isSplats = item.file === 'splats.png';
+                    const thumb = el('div', {}, {
+                        height: '44px', width: isSplats ? '154px' : '44px',
+                        backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', imageRendering: 'pixelated',
+                        border: '1px solid #333', backgroundColor: '#1e1e1e', boxSizing: 'border-box', flexShrink: '0'
+                    });
+                    setSafeBgUrl(thumb, res.url);
+                    thumbHolder.appendChild(thumb);
+                });
+
+                const labelCol = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }, [
+                    el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                    item.badge ? el('span', { text: item.badge, title: item.legacyNote || '' }, {
+                        fontSize: '10px', fontWeight: '600', color: '#ffd166',
+                        backgroundColor: '#362b16', border: '1px solid #8a6d28',
+                        borderRadius: '3px', padding: '1px 5px'
+                    }) : null
+                ]);
+
+                const slotBox = el('div', {}, {
+                    backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
+                    padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
+                }, [
+                    labelCol,
+                    thumbHolder
+                ]);
+
+                slotBox.addEventListener('mouseenter', async e => {
+                    slotBox.style.borderColor = '#ffd700';
+                    slotBox.style.backgroundColor = '#232015';
+                    tooltip.style.borderColor = '#d4af37';
+                    tooltip.innerHTML = '';
+
+                    const res = await ImageLoader.resolveExtraAssignment(item.file);
+                    tooltip.append(
+                        el('div', { text: `${item.label} (${item.file})` }, { fontWeight: '700', color: '#ffd700', fontSize: '13px', textAlign: 'center' }),
+                        el('div', { text: `Source: ${res.sourceName}` }, { fontSize: '11px', color: res.img ? '#bbb' : '#999', textAlign: 'center' })
+                    );
+                    if (res.img) {
+                        const isSplats = item.file === 'splats.png';
+                        tooltip.appendChild(el('img', { src: res.url }, {
+                            width: isSplats ? '336px' : '96px', height: '96px', imageRendering: 'pixelated',
+                            border: '1px solid #444', background: '#1e1e1e'
+                        }));
+                    }
+                    tooltip.style.display = 'flex';
+                    positionTooltip(e);
+                });
+
+                slotBox.addEventListener('mousemove', positionTooltip);
+                slotBox.addEventListener('mouseleave', () => {
+                    slotBox.style.borderColor = '#444';
+                    slotBox.style.backgroundColor = '#141414';
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                });
+                slotBox.addEventListener('click', () => {
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    Dialogs.openExtraPickerSubwindow(item.label, [item], true, () => syncAllUI(true));
+                });
+                attachFileDropZone(slotBox, [item.file], async res => {
+                    State.extraAssignments[item.file] = res.dataUrl;
+                    syncAllUI(true);
+                });
+
+                staticExtrasBar.appendChild(slotBox);
+            });
+        }
+
+        applyImportBtn.addEventListener('click', () => ProfileSync.applyToProfile({
+            applyCustomTilesAsset,
+            onDone: cleanupModal
+        }));
+
+        const onKeyChange = e => {
+            if (e.shiftKey !== State.isShiftHeld) {
+                State.isShiftHeld = e.shiftKey;
+                if (State.hoveredCell) {
+                    redrawMainCanvas();
+                    updateTooltipContent();
+                    tooltip.style.visibility = 'visible';
+                }
+                if (State.hoveredAnimInfo) {
+                    refreshAnimHighlights();
+                    updateAnimTooltipContent();
+                }
+            }
+            if (e.type === 'keydown' && e.key === 'Escape') {
+                if (isBaseMenuOpen) {
+                    setBaseMenuOpen(false);
+                    return;
+                }
+                const subModals = document.querySelectorAll('[data-tp-submodal="true"]');
+                if (subModals.length > 0) {
+                    const topModal = subModals[subModals.length - 1];
+                    if (typeof topModal._tpClose === 'function') topModal._tpClose('escape');
+                    else topModal.remove();
+                } else {
+                    cleanupModal();
+                }
+                return;
+            }
+            if (e.type === 'keydown' && (e.ctrlKey || e.metaKey)) {
+                const tag = document.activeElement?.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+                const key = e.key.toLowerCase();
+                if (key === 'z' && !e.shiftKey) {
+                    e.preventDefault();
+                    HistoryManager.undo(() => syncAllUI(false));
+                } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+                    e.preventDefault();
+                    HistoryManager.redo(() => syncAllUI(false));
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyChange);
+        window.addEventListener('keyup', onKeyChange);
+
+        mainCanvas.addEventListener('mousemove', e => {
+            State.isShiftHeld = e.shiftKey;
+            const rect = mainCanvas.getBoundingClientRect();
+            const scaleX = mainCanvas.width / rect.width;
+            const scaleY = mainCanvas.height / rect.height;
+            const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
+            const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
+
+            const changed = !State.hoveredCell || State.hoveredCell[0] !== col || State.hoveredCell[1] !== row;
+            State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? [col, row] : null;
+
+            if (changed) {
+                redrawMainCanvas();
+                updateTooltipContent();
+            }
+            if (State.hoveredCell) positionTooltip(e);
+        });
+
+        mainCanvas.addEventListener('mouseleave', () => {
+            State.hoveredCell = null;
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            redrawMainCanvas();
+        });
+
+        mainCanvas.addEventListener('click', e => {
+            State.isShiftHeld = e.shiftKey;
+            const active = getActiveSelection();
+            if (!active) return;
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
+        });
+
+        mainCanvas.addEventListener('click', e => {
+            State.isShiftHeld = e.shiftKey;
+            const active = getActiveSelection();
+            if (!active) return;
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
+        });
+
+        mainCanvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            tooltip.style.borderColor = '#ffd166';
+            tooltip.innerHTML = '';
+            tooltip.append(
+                el('div', { text: 'Direct canvas copy includes the BG backdrop' }, { fontWeight: '700', color: '#ffd166', fontSize: '12px' }),
+                el('div', { text: 'Use "Download..." or "Apply to Profile" to export with transparency.' }, { fontSize: '11px', color: '#ddd' })
+            );
+            tooltip.style.visibility = 'visible';
+            tooltip.style.display = 'flex';
+            positionTooltip(e);
+        });
+
+        function cleanupModal() {
+            MapPreview.stopLoop();
+            MapPreview._tintedCache?.clear();
+            window.removeEventListener('keydown', onKeyChange);
+            window.removeEventListener('keyup', onKeyChange);
+            document.removeEventListener('click', onDocClickCloseBase);
+            window.removeEventListener('blur', onWinBlurCloseBase);
+            tooltip.remove();
+            backdrop.remove();
+        }
+
+        closeBtn.addEventListener('click', cleanupModal);
+        backdrop.addEventListener('click', e => { if (e.target === backdrop) cleanupModal(); });
+        backdrop.addEventListener('dragover', e => e.preventDefault());
+        backdrop.addEventListener('drop', e => e.preventDefault());
+
+        const isPreviewOpenInit = (() => {
+            try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
+        })();
+
+        const bgModes = [
+            { id: 'dark', label: 'Dark' },
+            { id: 'floor', label: 'Floor' },
+            { id: 'light', label: 'Light' }
+        ];
+        const bgButtons = bgModes.map(m => {
+            const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 7px', fontSize: '11px' });
+            b.addEventListener('click', () => {
+                CanvasEngine.setBgMode(m.id);
+                syncBgButtons();
+                redrawMainCanvas();
+            });
+            return { id: m.id, btn: b };
+        });
+
+        function syncBgButtons() {
+            bgButtons.forEach(({ id, btn }) => {
+                const active = CanvasEngine.bgMode === id;
+                btn.style.borderColor = active ? '#ffd700' : '#555';
+                btn.style.color = active ? '#ffd700' : '#ccc';
+                btn.style.backgroundColor = active ? '#2b2616' : '#2a2a2a';
+            });
+        }
+        syncBgButtons();
+
+        const bgGroup = el('div', {}, {
+            display: 'flex', alignItems: 'center', gap: '3px', marginLeft: 'auto'
+        }, [
+            el('span', { text: 'BG:' }, { fontSize: '11px', color: '#888', marginRight: '2px' }),
+            ...bgButtons.map(x => x.btn)
+        ]);
+
+        const previewCb = el('input', { type: 'checkbox', checked: isPreviewOpenInit }, {
+            accentColor: '#3a7bd5', cursor: 'pointer', margin: '0'
+        });
+        const previewToggleLabel = el('label', {}, {
+            display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600',
+            color: '#ccc', cursor: 'pointer', userSelect: 'none',
+            padding: '4px 8px', backgroundColor: '#252525', border: '1px solid #444', borderRadius: '4px'
+        }, [previewCb, el('span', { text: 'Map Preview' })]);
+
+        const topBarWidth = `${Config.COLS * Config.TILE_SIZE}px`;
+        const centerControls = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', margin: '0 auto' }, [baseWrapper, presetsBtn]);
+        const headerRightCluster = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [uploadStatusPill, closeBtn]);
+        const headerTopRow = el('div', {}, { display: 'flex', alignItems: 'center', width: '100%' }, [title, centerControls, headerRightCluster]);
+        const controls = el('div', {}, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', width: '100%' }, [
+            resetBtn, undoBtn, redoBtn, bgGroup, previewToggleLabel, downloadBtn, applyImportBtn
+        ]);
+        const topBar = el('div', {}, {
+            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            width: topBarWidth, maxWidth: '100%', borderBottom: '1px solid #333', paddingBottom: '10px'
+        }, [headerTopRow, controls]);
+
+        const footerLegend = el('div', {}, {
+            display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '18px', fontSize: '11px',
+            color: '#999', borderTop: '1px solid #333', paddingTop: '8px', width: topBarWidth, maxWidth: '100%'
+        }, [
+            el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700' }), ' Swap Group']),
+            el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Swap Single Tile']),
+            el('span', {}, {}, [el('b', { text: 'Shift + Download:' }, { color: '#7ab8ff' }), ' Instant Full .zip'])
+        ]);
+
+        const leftPane = el('div', {}, {
+            display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: '0'
+        }, [topBar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
+
+        const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
+            padding: '3px 7px', fontSize: '11px'
+        });
+        animToggleBtn.addEventListener('click', () => {
+            MapPreview.setAnimating(!MapPreview.isAnimating);
+            animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
+        });
+
+        const cleanBtn = el('button', { className: 'tp-btn', text: 'Clean' }, { padding: '3px 7px', fontSize: '11px' });
+        const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
+
+        const previewCaption = el('div', {
+            text: 'Switch to Cluttered to inspect taken flags, cooldown team portals/boosts, Mars Ball, potatoes, gravity well, & unused slots.'
+        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
+
+        function syncClutterButtons() {
+            const c = MapPreview.isCluttered;
+            cleanBtn.style.borderColor = !c ? '#ffd700' : '#555';
+            cleanBtn.style.color = !c ? '#ffd700' : '#ccc';
+            cleanBtn.style.backgroundColor = !c ? '#2b2616' : '#2a2a2a';
+            clutteredBtn.style.borderColor = c ? '#ffd700' : '#555';
+            clutteredBtn.style.color = c ? '#ffd700' : '#ccc';
+            clutteredBtn.style.backgroundColor = c ? '#2b2616' : '#2a2a2a';
+            previewCaption.style.visibility = c ? 'hidden' : 'visible';
+        }
+        cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
+        clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
+        syncClutterButtons();
+
+        const previewHeader = el('div', {}, {
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+            borderBottom: '1px solid #333', paddingBottom: '8px'
+        }, [
+            el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [cleanBtn, clutteredBtn, animToggleBtn])
+        ]);
+
+        const previewCanvasWrap = el('div', {}, {
+            border: '2px solid #555', backgroundColor: '#121212', alignSelf: 'center', lineHeight: '0'
+        }, [MapPreview.canvas]);
+
+        const rightPreviewPane = el('div', {}, {
+            display: isPreviewOpenInit ? 'flex' : 'none',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: '10px',
+            borderLeft: '1px solid #383838',
+            paddingLeft: '14px',
+            flexShrink: '0'
+        }, [previewHeader, previewCanvasWrap, previewCaption]);
+
+        const syncPreviewVisibility = async open => {
+            rightPreviewPane.style.display = open ? 'flex' : 'none';
+            try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
+            if (open) {
+                await MapPreview.refreshExtras();
+                MapPreview.render();
+                MapPreview.startLoop();
+            } else {
+                MapPreview.stopLoop();
+            }
+        };
+
+        previewCb.addEventListener('change', () => syncPreviewVisibility(previewCb.checked));
+
+        modal.style.flexDirection = 'row';
+        modal.style.alignItems = 'stretch';
+        modal.style.gap = '14px';
+        modal.append(leftPane, rightPreviewPane);
+        backdrop.appendChild(modal);
+        document.body.appendChild(backdrop);
+
+        await syncAllUI(true);
+        if (previewCb.checked) MapPreview.startLoop();
+        Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
+    }
+
+    function injectLauncherButton() {
+        if (document.getElementById('tp-rpg-mixer-btn')) return;
+
+        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn', text: 'Texture Workshop' }, {
+            backgroundColor: '#2d5a27',
+            color: '#f0f0f0',
+            border: '1px solid #4c8c44',
+            borderRadius: '4px',
+            padding: '7px 14px',
+            fontFamily: 'sans-serif',
+            fontSize: '14px',
+            fontWeight: '600',
+            cursor: 'pointer',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
+            whiteSpace: 'nowrap'
+        });
+        btn.addEventListener('click', openMixerModal);
+
+        const appRoot = document.querySelector('#root, main') || document.body;
+        const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+        .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+
+        if (heading && heading.parentElement) {
+            const headerRow = UIHelpers.el('div', {}, {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                width: '100%'
+            });
+            heading.parentElement.insertBefore(headerRow, heading);
+            headerRow.append(heading, btn);
+        } else {
+            Object.assign(btn.style, {
+                position: 'fixed',
+                bottom: '18px',
+                right: '18px',
+                zIndex: '9999'
+            });
+            document.body.appendChild(btn);
+        }
+    }
+
+    function hasTargetHeading() {
+        const appRoot = document.querySelector('#root, main') || document.body;
+        return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+            .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+    }
+
+    function tryBoot() {
+        if (document.getElementById('tp-rpg-mixer-btn')) return true;
+        if (hasTargetHeading()) {
+            injectLauncherButton();
+            return Boolean(document.getElementById('tp-rpg-mixer-btn'));
+        }
+        return false;
+    }
+
+    const bootObserver = new MutationObserver(() => {
+        if (tryBoot()) bootObserver.disconnect();
+    });
+
+    if (!tryBoot()) {
+        bootObserver.observe(document.body, { childList: true, subtree: true });
+        setTimeout(() => {
+            if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
+                injectLauncherButton();
+                bootObserver.disconnect();
+            }
+        }, 2500);
+    }
+})();
