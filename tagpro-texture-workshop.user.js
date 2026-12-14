@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.10
+// @version      1.2.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.1.10',
+        VERSION: '1.2.0',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -138,6 +138,7 @@
         customBaselineExtras: {},
         hoveredCell: null,
         hoveredAnimInfo: null,
+        previewHoveredTarget: null,
         isShiftHeld: false,
 
         get basePack() {
@@ -1141,22 +1142,22 @@
             // Row 10 (Below Center Island): TagPro left (Neutral Portal at (4,10)), Clutter Potato & Power-Up Cooldown right
             { x: 1, y: 10, tx: 12, ty: 6 },
             { x: 10, y: 10, tx: 15, ty: 6, clutter: true }, { x: 11, y: 10, tx: 12, ty: 8 },
-            // Row 12 (Lower Peninsula Notch): Corner Cooldown Bomb left
+            // Row 12 (Lower Peninsula Notch): Corner Cooldown Bomb + Unused slots
             { x: 2, y: 12, tx: 12, ty: 2 },
-            // Row 13 (Lower Lane): Corner Spike left, Attached Control Button at (8,13) + Functional 3-tile Blue Gate right
+            { x: 3, y: 12, tx: 13, ty: 7, clutter: true }, { x: 4, y: 12, tx: 13, ty: 8, clutter: true },
+            // Row 13 (Lower Lane): Corner Spike left, Unused slots, Attached Control Button at (8,13) + Functional 3-tile Blue Gate right
             { x: 1, y: 13, tx: 12, ty: 0 }, { x: 2, y: 13, tx: 12, ty: 0, clutter: true },
+            { x: 3, y: 13, tx: 14, ty: 9, clutter: true }, { x: 4, y: 13, tx: 15, ty: 9, clutter: true },
+            { x: 5, y: 13, tx: 14, ty: 10, clutter: true }, { x: 6, y: 13, tx: 15, ty: 10, clutter: true },
             { x: 8, y: 13, tx: 13, ty: 6 },
             { x: 9, y: 13, tx: 15, ty: 3 }, { x: 10, y: 13, tx: 15, ty: 3 }, { x: 11, y: 13, tx: 15, ty: 3 },
-            // Row 14 (Bottom Blue Base): Corner Spike & Clutter Mars Ball left, Clutter Bomb & Unused slots right
+            // Row 14 (Bottom Blue Base): Corner Spike, Clutter Mars Ball & Clutter Bomb
             { x: 2, y: 14, tx: 12, ty: 0 },
             { x: 3, y: 14, tx: 12, ty: 9, clutter: true }, { x: 4, y: 14, tx: 13, ty: 9, clutter: true },
             { x: 3, y: 15, tx: 12, ty: 10, clutter: true }, { x: 4, y: 15, tx: 13, ty: 10, clutter: true },
             { x: 5, y: 14, tx: 12, ty: 1, clutter: true },
-            { x: 7, y: 14, tx: 14, ty: 9, clutter: true }, { x: 8, y: 14, tx: 15, ty: 9, clutter: true },
-            { x: 9, y: 14, tx: 13, ty: 7, clutter: true }, { x: 10, y: 14, tx: 13, ty: 8, clutter: true },
-            // Row 15 (Bottom Blue Base): Blue potatoes + Unused slots + Blue flags + Red endzone
+            // Row 15 (Bottom Blue Base): Blue potatoes + Blue flags + Red endzone
             { x: 5, y: 15, tx: 14, ty: 8, clutter: true }, { x: 6, y: 15, tx: 15, ty: 8, clutter: true },
-            { x: 5, y: 12, tx: 14, ty: 10, clutter: true }, { x: 6, y: 12, tx: 15, ty: 10, clutter: true },
             { x: 7, y: 15, tx: 15, ty: 1 }, { x: 8, y: 15, tx: 15, ty: 2, clutter: true },
             { x: 9, y: 15, tx: 14, ty: 5 }, { x: 10, y: 15, tx: 14, ty: 5 }
         ];
@@ -1200,7 +1201,235 @@
         let isAnimating = true;
         let isCluttered = false;
         let staticDirty = true;
+        let hoveredTile = null; // { gx, gy, px, py, w, h, isSingle }
+        let externalHighlight = null; // { cellKeys: Set<'tx,ty'>, files: Set<string>, isSingle: boolean }
 
+        const DEFAULT_BALLS = [
+            { id: 'clean_red', tx: 14, ty: 0, x: 4.35 * T, y: 3.75 * T, clutter: false },
+            { id: 'clean_blue', tx: 15, ty: 0, x: 7.45 * T, y: 11.65 * T, clutter: false },
+            { id: 'clutter_red', tx: 14, ty: 0, x: 2.65 * T, y: 7.35 * T, clutter: true },
+            { id: 'clutter_blue', tx: 15, ty: 0, x: 8.85 * T, y: 9.45 * T, clutter: true }
+        ];
+        const balls = DEFAULT_BALLS.map(b => ({ ...b }));
+        let activeDragBall = null; // { ball, offsetX, offsetY }
+
+        function isBallMoved() {
+            return ballWakes.some((w, idx) => w.mode !== (idx === 2 ? 'preset' : 'none'))
+            || balls.some((b, i) => Math.abs(b.x - DEFAULT_BALLS[i].x) > 0.5 || Math.abs(b.y - DEFAULT_BALLS[i].y) > 0.5);
+        }
+
+        const SPEED_THRESHOLD = 140; // px/s threshold to emit TagPro speed trail
+        const MAX_TRAIL_SPEED = 240; // px/s max ball speed clamp (prevents unnatural laser streaks on fast mouse flicks)
+
+        const hash01 = (seedA, seedB) => {
+            const x = Math.sin(seedA * 127.1 + seedB * 311.7) * 43758.5453123;
+            return x - Math.floor(x);
+        };
+
+        const ballWakes = DEFAULT_BALLS.map((b, idx) => ({
+            mode: idx === 2 ? 'preset' : 'none',
+            dirX: -0.58,
+            dirY: 0.81,
+            speed: idx === 2 ? 105 : 0,
+            count: idx === 2 ? 52 : 0,
+            liveVx: 0,
+            liveVy: 0,
+            prevX: b.x,
+            prevY: b.y,
+            spawnAccum: 0,
+            particles: []
+        }));
+
+        function resetSpeedWake() {
+            ballWakes.forEach((w, idx) => {
+                w.mode = idx === 2 ? 'preset' : 'none';
+                w.dirX = -0.58;
+                w.dirY = 0.81;
+                w.speed = idx === 2 ? 105 : 0;
+                w.count = idx === 2 ? 52 : 0;
+                w.liveVx = 0;
+                w.liveVy = 0;
+                w.prevX = DEFAULT_BALLS[idx].x;
+                w.prevY = DEFAULT_BALLS[idx].y;
+                w.spawnAccum = 0;
+                w.particles.length = 0;
+            });
+        }
+
+        function resetBalls() {
+            balls.forEach((b, i) => { b.x = DEFAULT_BALLS[i].x; b.y = DEFAULT_BALLS[i].y; });
+            resetSpeedWake();
+            if (!isAnimating) render(false);
+        }
+
+        function seedLiveParticlesFromCyclic(ballIdx) {
+            const w = ballWakes[ballIdx];
+            w.particles.length = 0;
+            if (w.mode !== 'preset' && w.mode !== 'locked') return;
+
+            const nowSec = elapsedMs / 1000;
+            const cx = balls[ballIdx].x + 20;
+            const cy = balls[ballIdx].y + 20;
+            const vx = w.dirX;
+            const vy = w.dirY;
+            const wakeSpeed = Math.min(MAX_TRAIL_SPEED, w.speed);
+            const count = w.mode === 'preset' ? 52 : w.count;
+
+            for (let i = 0; i < count; i++) {
+                const life = 0.1 + hash01(i, 3.7) * 0.65;
+                const raw = nowSec / life + i * 0.381966;
+                const cycle = Math.floor(raw);
+                const age = raw - cycle;
+                const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
+                const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
+                const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
+                const wakeDist = age * life * wakeSpeed;
+
+                w.particles.push({
+                    x: cx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age,
+                    y: cy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age,
+                    vx: Math.cos(moveAng) * 20,
+                    vy: Math.sin(moveAng) * 20,
+                    rot: moveAng + (50 * Math.PI / 180) * life * age,
+                    ageSec: age * life,
+                    life,
+                    isFire: i % 2 !== 0
+                });
+            }
+        }
+
+        function stepLiveSpeedWake(dtSec) {
+            if (!activeDragBall || dtSec <= 0) return;
+            const ballIdx = balls.indexOf(activeDragBall.ball);
+            if (ballIdx < 0) return;
+            const w = ballWakes[ballIdx];
+            if (w.mode !== 'live') return;
+
+            const b = balls[ballIdx];
+            const instVx = (b.x - w.prevX) / dtSec;
+            const instVy = (b.y - w.prevY) / dtSec;
+            w.prevX = b.x;
+            w.prevY = b.y;
+
+            const blend = 1 - Math.exp(-dtSec * 20);
+            w.liveVx += (instVx - w.liveVx) * blend;
+            w.liveVy += (instVy - w.liveVy) * blend;
+
+            const curSpeed = Math.hypot(w.liveVx, w.liveVy);
+            if (curSpeed >= SPEED_THRESHOLD && w.particles.length < 150) {
+                const spawnInterval = 0.0025; // Dense TagPro emitter rate (~150 particles across 0.42s avg lifetime)
+                w.spawnAccum = Math.min(w.spawnAccum + dtSec, 0.05);
+                while (w.spawnAccum >= spawnInterval && w.particles.length < 150) {
+                    w.spawnAccum -= spawnInterval;
+                    const spawnAng = Math.random() * Math.PI * 2;
+                    const spawnRad = Math.sqrt(Math.random()) * 10;
+                    const moveAng = Math.random() * Math.PI * 2;
+                    w.particles.push({
+                        x: b.x + 20 + Math.cos(spawnAng) * spawnRad,
+                        y: b.y + 20 + Math.sin(spawnAng) * spawnRad,
+                        vx: Math.cos(moveAng) * 20,
+                        vy: Math.sin(moveAng) * 20,
+                        rot: moveAng,
+                        ageSec: 0,
+                        life: 0.1 + Math.random() * 0.65,
+                        isFire: Math.random() < 0.5
+                    });
+                }
+            } else {
+                w.spawnAccum = 0;
+            }
+
+            for (let i = w.particles.length - 1; i >= 0; i--) {
+                const p = w.particles[i];
+                p.ageSec += dtSec;
+                if (p.ageSec >= p.life) {
+                    w.particles.splice(i, 1);
+                    continue;
+                }
+                p.x += p.vx * dtSec;
+                p.y += p.vy * dtSec;
+                p.rot += (50 * Math.PI / 180) * dtSec;
+            }
+        }
+
+        function closestPointOnSegment(px, py, ax, ay, bx, by) {
+            const abx = bx - ax, aby = by - ay;
+            const lenSq = abx * abx + aby * aby;
+            const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq)) : 0;
+            return { x: ax + t * abx, y: ay + t * aby };
+        }
+
+        function pointInTriangle(px, py, ax, ay, bx, by, cx, cy) {
+            const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+            const d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+            const d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+            const hasNeg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+            const hasPos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+            return !(hasNeg && hasPos);
+        }
+
+        function resolveWallCollisions(px, py) {
+            const R = 19; // TagPro ball radius
+            let cx = Math.min((GRID_W - 1) * T - R, Math.max(T + R, px + 20));
+            let cy = Math.min((GRID_H - 1) * T - R, Math.max(T + R, py + 20));
+
+            for (let pass = 0; pass < 4; pass++) {
+                const minGx = Math.max(0, Math.floor((cx - R) / T));
+                const maxGx = Math.min(GRID_W - 1, Math.floor((cx + R) / T));
+                const minGy = Math.max(0, Math.floor((cy - R) / T));
+                const maxGy = Math.min(GRID_H - 1, Math.floor((cy + R) / T));
+
+                for (let gy = minGy; gy <= maxGy; gy++) {
+                    for (let gx = minGx; gx <= maxGx; gx++) {
+                        const ch = ARENA_MAP[gy][gx];
+                        if (typeof ch !== 'number') continue;
+                        const l = gx * T, t = gy * T, r = l + T, b = t + T;
+
+                        if (ch === 1) {
+                            const nearX = Math.max(l, Math.min(cx, r));
+                            const nearY = Math.max(t, Math.min(cy, b));
+                            const dx = cx - nearX, dy = cy - nearY;
+                            const dist = Math.hypot(dx, dy);
+                            if (dist < R && dist > 0.0001) {
+                                cx += (dx / dist) * (R - dist);
+                                cy += (dy / dist) * (R - dist);
+                            }
+                        } else {
+                            // Exact right-triangle vertices for 1.1 (BL), 1.2 (TL), 1.3 (TR), 1.4 (BR)
+                            let v0, v1, v2;
+                            if (ch === 1.1) { v0 = [l, t]; v1 = [r, b]; v2 = [l, b]; }
+                            else if (ch === 1.2) { v0 = [l, t]; v1 = [r, t]; v2 = [l, b]; }
+                            else if (ch === 1.3) { v0 = [l, t]; v1 = [r, t]; v2 = [r, b]; }
+                            else { v0 = [r, t]; v1 = [r, b]; v2 = [l, b]; } // 1.4
+
+                            const edges = [[v0, v1], [v1, v2], [v2, v0]];
+                            let bestPt = null, bestDistSq = Infinity;
+                            for (const [a, e] of edges) {
+                                const pt = closestPointOnSegment(cx, cy, a[0], a[1], e[0], e[1]);
+                                const dSq = (cx - pt.x) ** 2 + (cy - pt.y) ** 2;
+                                if (dSq < bestDistSq) { bestDistSq = dSq; bestPt = pt; }
+                            }
+
+                            const dx = cx - bestPt.x, dy = cy - bestPt.y;
+                            const dist = Math.sqrt(bestDistSq);
+                            const inside = pointInTriangle(cx, cy, v0[0], v0[1], v1[0], v1[1], v2[0], v2[1]);
+                            if (inside) {
+                                const len = dist || 1;
+                                cx += (-dx / len) * (R + dist);
+                                cy += (-dy / len) * (R + dist);
+                            } else if (dist < R && dist > 0.0001) {
+                                cx += (dx / dist) * (R - dist);
+                                cy += (dy / dist) * (R - dist);
+                            }
+                        }
+                    }
+                }
+                cx = Math.min((GRID_W - 1) * T - R, Math.max(T + R, cx));
+                cy = Math.min((GRID_H - 1) * T - R, Math.max(T + R, cy));
+            }
+
+            return { x: cx - 20, y: cy - 20 };
+        }
         const extraImgCache = {};
         const fallbackImgCache = {};
 
@@ -1273,6 +1502,47 @@
             return extraImgCache[file] || fallbackImgCache[file] || null;
         }
 
+        const tintedCache = new Map();
+
+        function lerpHex(c1, c2, t) {
+            const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
+            const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
+            const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
+            return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
+        }
+
+        function getTintedSprite(tex, typeKey, hexColor) {
+            const cacheKey = `${typeKey}:${hexColor}`;
+            let cached = tintedCache.get(cacheKey);
+            if (!cached) {
+                cached = document.createElement('canvas');
+                cached.width = tex.width;
+                cached.height = tex.height;
+                const tCtx = cached.getContext('2d');
+                tCtx.drawImage(tex, 0, 0);
+                tCtx.globalCompositeOperation = 'source-in';
+                tCtx.fillStyle = hexColor;
+                tCtx.fillRect(0, 0, cached.width, cached.height);
+                if (tintedCache.size > 256) tintedCache.clear();
+                tintedCache.set(cacheKey, cached);
+            }
+            return cached;
+        }
+
+        function drawTintedSprite(tex, hexColor, x, y, scale, rotRad, alpha) {
+            if (!tex?.width || !tex?.height || alpha <= 0.01 || scale <= 0.005) return;
+            const typeKey = tex === MapPreview._particleSprites?.fire ? 'f' : 'p';
+            const sprite = getTintedSprite(tex, typeKey, hexColor);
+            const w = sprite.width * scale;
+            const h = sprite.height * scale;
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+            ctx.translate(x, y);
+            if (rotRad) ctx.rotate(rotRad);
+            ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+            ctx.restore();
+        }
+
         function render(forceStatic = false) {
             if (forceStatic || staticDirty) rebuildStaticLayer();
 
@@ -1309,7 +1579,108 @@
                 ctx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 8 * T, 8 * T, T, T);
             }
 
+            if (!MapPreview._particleSprites) {
+                const pImg = new Image();
+                pImg.src = 'data:image/png;base64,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';
+
+                const fImg = new Image();
+                fImg.src = 'data:image/png;base64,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';
+
+                MapPreview._particleSprites = { particle: pImg, fire: fImg };
+            }
+
+            const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
+
+            const lerpHex = (c1, c2, t) => {
+                const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
+                const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
+                const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
+                return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
+            };
+
+            const tintedCache = MapPreview._tintedCache || (MapPreview._tintedCache = new Map());
+            const getTintedSprite = (tex, typeKey, hexColor) => {
+                const cacheKey = `${typeKey}:${hexColor}`;
+                let cached = tintedCache.get(cacheKey);
+                if (!cached) {
+                    cached = document.createElement('canvas');
+                    cached.width = tex.width;
+                    cached.height = tex.height;
+                    const tCtx = cached.getContext('2d');
+                    tCtx.drawImage(tex, 0, 0);
+                    tCtx.globalCompositeOperation = 'source-in';
+                    tCtx.fillStyle = hexColor;
+                    tCtx.fillRect(0, 0, cached.width, cached.height);
+                    if (tintedCache.size > 256) tintedCache.clear();
+                    tintedCache.set(cacheKey, cached);
+                }
+                return cached;
+            };
+
+            const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
+                if (!tex.width || !tex.height || alpha <= 0.01 || scale <= 0.005) return;
+                if (alpha <= 0.01 || scale <= 0.005) return;
+                const typeKey = tex === fTex ? 'f' : 'p';
+                const sprite = getTintedSprite(tex, typeKey, hexColor);
+                const w = sprite.width * scale;
+                const h = sprite.height * scale;
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+                ctx.translate(x, y);
+                if (rotRad) ctx.rotate(rotRad);
+                ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+                ctx.restore();
+            };
+
             // Layer 5: Balls & Power-Up Effects
+            const nowMs = elapsedMs;
+            const nowSec = nowMs / 1000;
+
+            const drawBallSpeedWake = ballIdx => {
+                const w = ballWakes.at(ballIdx);
+                if (!w || w.mode === 'none') return;
+                const cx = balls.at(ballIdx).x + 20;
+                const cy = balls.at(ballIdx).y + 20;
+
+                if (w.mode === 'live') {
+                    for (const p of w.particles) {
+                        const age = p.ageSec / p.life;
+                        const scale = 0.01 + (0.2 - 0.01) * age;
+                        drawTintedSprite(
+                            p.isFire ? fTex : pTex,
+                            lerpHex('#fff191', '#ff622c', age),
+                            p.x, p.y, scale, p.rot,
+                            0.85 * (1 - age)
+                        );
+                    }
+                } else if (w.mode === 'preset' || w.mode === 'locked') {
+                    const vx = w.dirX;
+                    const vy = w.dirY;
+                    const wakeSpeed = Math.min(MAX_TRAIL_SPEED, w.speed);
+                    const count = w.mode === 'preset' ? 52 : w.count;
+                    for (let i = 0; i < count; i++) {
+                        const life = 0.1 + hash01(i, 3.7) * 0.65;
+                        const raw = nowSec / life + i * 0.381966;
+                        const cycle = Math.floor(raw);
+                        const age = raw - cycle;
+                        const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
+                        const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
+                        const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
+                        const wakeDist = age * life * wakeSpeed;
+                        const px = cx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age;
+                        const py = cy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age;
+                        const rot = moveAng + (50 * Math.PI / 180) * life * age;
+                        const scale = 0.01 + (0.2 - 0.01) * age;
+                        drawTintedSprite(
+                            i % 2 === 0 ? pTex : fTex,
+                            lerpHex('#fff191', '#ff622c', age),
+                            px, py, scale, rot,
+                            0.85 * (1 - age)
+                        );
+                    }
+                }
+            };
+
             const drawMotionTrail = (x, y, vx, vy) => {
                 const cx = x + T / 2, cy = y + T / 2;
                 ctx.save();
@@ -1324,75 +1695,17 @@
             };
 
             // Clean + Cluttered Red & Blue balls
-            drawMotionTrail(4.35 * T, 3.75 * T, 0.75, 0.65);
-            ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, 4.35 * T, 3.75 * T, T, T);
+            drawBallSpeedWake(0);
+            drawMotionTrail(balls.at(0).x, balls.at(0).y, 0.75, 0.65);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, balls.at(0).x, balls.at(0).y, T, T);
 
-            drawMotionTrail(7.45 * T, 11.65 * T, 0.8, -0.45);
-            ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, 7.45 * T, 11.65 * T, T, T);
+            drawBallSpeedWake(1);
+            drawMotionTrail(balls.at(1).x, balls.at(1).y, 0.8, -0.45);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, balls.at(1).x, balls.at(1).y, T, T);
 
             if (isCluttered) {
-                const nowMs = elapsedMs;
-                const nowSec = nowMs / 1000;
-
-                if (!MapPreview._particleSprites) {
-                    const pImg = new Image();
-                    pImg.src = 'data:image/png;base64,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';
-
-                    const fImg = new Image();
-                    fImg.src = 'data:image/png;base64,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';
-
-                    MapPreview._particleSprites = { particle: pImg, fire: fImg };
-                }
-                const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
-
-                const hash01 = (seedA, seedB) => {
-                    const x = Math.sin(seedA * 127.1 + seedB * 311.7) * 43758.5453123;
-                    return x - Math.floor(x);
-                };
-
-                const lerpHex = (c1, c2, t) => {
-                    const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
-                    const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
-                    const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
-                    return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
-                };
-
-                const tintedCache = MapPreview._tintedCache || (MapPreview._tintedCache = new Map());
-                const getTintedSprite = (tex, typeKey, hexColor) => {
-                    const cacheKey = `${typeKey}:${hexColor}`;
-                    let cached = tintedCache.get(cacheKey);
-                    if (!cached) {
-                        cached = document.createElement('canvas');
-                        cached.width = tex.width;
-                        cached.height = tex.height;
-                        const tCtx = cached.getContext('2d');
-                        tCtx.drawImage(tex, 0, 0);
-                        tCtx.globalCompositeOperation = 'source-in';
-                        tCtx.fillStyle = hexColor;
-                        tCtx.fillRect(0, 0, cached.width, cached.height);
-                        if (tintedCache.size > 256) tintedCache.clear();
-                        tintedCache.set(cacheKey, cached);
-                    }
-                    return cached;
-                };
-
-                const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
-                    if (!tex.width || !tex.height || alpha <= 0.01 || scale <= 0.005) return;
-                    if (alpha <= 0.01 || scale <= 0.005) return;
-                    const typeKey = tex === fTex ? 'f' : 'p';
-                    const sprite = getTintedSprite(tex, typeKey, hexColor);
-                    const w = sprite.width * scale;
-                    const h = sprite.height * scale;
-                    ctx.save();
-                    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
-                    ctx.translate(x, y);
-                    if (rotRad) ctx.rotate(rotRad);
-                    ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
-                    ctx.restore();
-                };
-
                 // Red Ball with TagPro + Juke Juice + Speed Trail
-                const tpBallX = 2.65 * T, tpBallY = 7.35 * T;
+                const tpBallX = balls.at(2).x, tpBallY = balls.at(2).y;
                 const tpCx = tpBallX + 20, tpCy = tpBallY + 20;
 
                 for (let i = 0; i < 32; i++) {
@@ -1430,32 +1743,13 @@
                 // Draw Juke Juice Badge
                 ctx.drawImage(CanvasEngine.compositeCanvas, 12 * T, 4 * T, T, T, tpBallX, tpBallY + 23, 17, 17);
 
-                // Draw Speed Trail (exact 1.0x TagPro scale against 44x44 particle & 258x51 fire, 105px high-speed wake)
-                const vx = -0.58, vy = 0.81;
-                for (let i = 0; i < 52; i++) {
-                    const life = 0.1 + hash01(i, 3.7) * 0.65;
-                    const raw = nowSec / life + i * 0.381966;
-                    const cycle = Math.floor(raw);
-                    const age = raw - cycle;
-                    const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
-                    const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
-                    const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
-                    const wakeDist = age * 105;
-                    const px = tpCx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age;
-                    const py = tpCy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age;
-                    const rot = moveAng + (50 * Math.PI / 180) * life * age;
-                    const scale = 0.01 + (0.2 - 0.01) * age;
-                    drawTintedSprite(
-                        i % 2 === 0 ? pTex : fTex,
-                        lerpHex('#fff191', '#ff622c', age),
-                        px, py, scale, rot,
-                        0.85 * (1 - age)
-                    );
-                }
+                // Draw Speed Trail
+                drawBallSpeedWake(2);
 
                 // Blue Ball with Rolling Bomb Effects
-                const rbBallX = 8.85 * T, rbBallY = 9.45 * T;
+                const rbBallX = balls.at(3).x, rbBallY = balls.at(3).y;
                 const rbCx = rbBallX + 20, rbCy = rbBallY + 20;
+                drawBallSpeedWake(3);
                 drawMotionTrail(rbBallX, rbBallY, -0.45, -0.75);
                 ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, rbBallX, rbBallY, T, T);
 
@@ -1511,7 +1805,291 @@
                         1.0 * age
                     );
                 }
+            } // <-- closes if (isCluttered)
+
+            // Layer 6: Interactive Hover Highlight
+            if (hoveredTile) {
+                ctx.save();
+                ctx.fillStyle = hoveredTile.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)';
+                ctx.fillRect(hoveredTile.px, hoveredTile.py, hoveredTile.w, hoveredTile.h);
+                ctx.strokeStyle = hoveredTile.isSingle ? '#7ee87e' : '#ffd700';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(hoveredTile.px + 1, hoveredTile.py + 1, hoveredTile.w - 2, hoveredTile.h - 2);
+                ctx.restore();
             }
+
+            // Layer 7: Reverse Hover Highlight (outside if (isCluttered) so it works in BOTH Clean and Cluttered!)
+            if (!hoveredTile && externalHighlight) {
+                const { cellKeys, files, isSingle } = externalHighlight;
+                const fill = isSingle ? 'rgba(0, 229, 255, 0.28)' : 'rgba(255, 215, 0, 0.24)';
+                const stroke = isSingle ? '#00e5ff' : '#ffd700';
+
+                const drawBox = (bx, by, bw = T, bh = T, isGhost = false) => {
+                    ctx.save();
+                    if (isGhost) {
+                        ctx.setLineDash([4, 3]);
+                        ctx.fillStyle = 'rgba(255, 209, 102, 0.10)';
+                        ctx.strokeStyle = '#ffd166';
+                    } else {
+                        ctx.fillStyle = fill;
+                        ctx.strokeStyle = stroke;
+                    }
+                    ctx.fillRect(bx, by, bw, bh);
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+                    ctx.restore();
+                };
+
+                const visibleBoxes = [];
+                const ghostBoxes = [];
+
+                if (cellKeys && cellKeys.size > 0) {
+                    if (['13,4', '14,4', '15,4', '13,5'].some(k => cellKeys.has(k))) {
+                        for (let gy = 0; gy < GRID_H; gy++) {
+                            for (let gx = 0; gx < GRID_W; gx++) {
+                                const ch = ARENA_MAP[gy][gx];
+                                if (typeof ch === 'number') continue;
+                                let sx = 13, sy = 4;
+                                if (ch === 'r') { sx = 14; sy = 4; }
+                                else if (ch === 'b') { sx = 15; sy = 4; }
+                                else if (ch === 's') { sx = 13; sy = 5; }
+                                if (cellKeys.has(`${sx},${sy}`)) visibleBoxes.push([gx * T, gy * T, T, T]);
+                            }
+                        }
+                    }
+
+                    let visMars = false, ghostMars = false;
+                    for (const item of TILE_OVERLAYS) {
+                        if (!cellKeys.has(`${item.tx},${item.ty}`)) continue;
+                        const isHiddenClutter = Boolean(item.clutter && !isCluttered);
+                        const isMars = (item.tx === 12 || item.tx === 13) && (item.ty === 9 || item.ty === 10);
+                        if (isMars && !isSingle) {
+                            if (isHiddenClutter) {
+                                if (!ghostMars) { ghostBoxes.push([3 * T, 14 * T, 2 * T, 2 * T]); ghostMars = true; }
+                            } else if (!visMars) {
+                                visibleBoxes.push([3 * T, 14 * T, 2 * T, 2 * T]);
+                                visMars = true;
+                            }
+                        } else {
+                            (isHiddenClutter ? ghostBoxes : visibleBoxes).push([item.x * T, item.y * T, T, T]);
+                        }
+                    }
+
+                    if (cellKeys.has('13,0')) {
+                        (isCluttered ? visibleBoxes : ghostBoxes).push([8 * T, 8 * T, T, T]);
+                    }
+
+                    const ballSpots = balls.map(b => ({ key: b.tx + ',' + b.ty, x: b.x, y: b.y, clutter: b.clutter }));
+
+                    for (const b of ballSpots) {
+                        if (!cellKeys.has(b.key)) continue;
+                        (b.clutter && !isCluttered ? ghostBoxes : visibleBoxes).push([b.x, b.y, T, T]);
+                    }
+                }
+
+                if (files && files.size > 0) {
+                    for (const ap of ANIM_PLACEMENTS) {
+                        if (!files.has(ap.file)) continue;
+                        (ap.clutter && !isCluttered ? ghostBoxes : visibleBoxes).push([ap.x * T, ap.y * T, T, T]);
+                    }
+                    if (files.has('splats.png')) {
+                        visibleBoxes.push([2.2 * T, 1 * T, 60, 60], [9 * T + 6, 14 * T + 6, 60, 60]);
+                    }
+                }
+
+                if (visibleBoxes.length > 0) {
+                    visibleBoxes.forEach(([bx, by, bw, bh]) => drawBox(bx, by, bw, bh, false));
+                } else if (ghostBoxes.length > 0) {
+                    ghostBoxes.forEach(([bx, by, bw, bh]) => drawBox(bx, by, bw, bh, true));
+                    ctx.save();
+                    ctx.font = '600 11px sans-serif';
+                    const label = 'Hidden in Clean mode — switch to Cluttered to view';
+                    const padX = 10;
+                    const pillW = ctx.measureText(label).width + padX * 2;
+                    const pillH = 22;
+                    const pillX = (canvas.width - pillW) / 2;
+                    const pillY = canvas.height - pillH - 8;
+                    ctx.fillStyle = 'rgba(22, 24, 29, 0.92)';
+                    ctx.strokeStyle = '#ffd166';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.roundRect(pillX, pillY, pillW, pillH, 4);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = '#ffd166';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(label, canvas.width / 2, pillY + pillH / 2);
+                    ctx.restore();
+                }
+            }
+        }
+
+        const alphaSampleCanvas = document.createElement('canvas');
+        alphaSampleCanvas.width = 1;
+        alphaSampleCanvas.height = 1;
+        const alphaSampleCtx = alphaSampleCanvas.getContext('2d', { willReadFrequently: true });
+
+        function isSpritePixelOpaque(source, sx, sy, sw, sh, localX, localY, destW, destH) {
+            if (!source || localX < 0 || localY < 0 || localX >= destW || localY >= destH) return false;
+            const srcX = Math.floor(sx + (localX / destW) * sw);
+            const srcY = Math.floor(sy + (localY / destH) * sh);
+            alphaSampleCtx.clearRect(0, 0, 1, 1);
+            try {
+                alphaSampleCtx.drawImage(source, srcX, srcY, 1, 1, 0, 0, 1, 1);
+                return alphaSampleCtx.getImageData(0, 0, 1, 1).data[3] > 20;
+            } catch (_) {
+                return true;
+            }
+        }
+
+        function getHitTarget(px, py, isShift) {
+            const gx = Math.floor(px / T);
+            const gy = Math.floor(py / T);
+            if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return null;
+
+            const makeCellTarget = (tx, ty, boxPx, boxPy, boxW = T, boxH = T) => {
+                const group = cellToGroup.get(`${tx},${ty}`);
+                if (!group) return null;
+                if (isShift) {
+                    const name = Config.SINGLE_TILE_NAMES[`${tx},${ty}`]
+                    || (tx < 12 ? `Wall Tile (Row ${ty + 1}, Col ${tx + 1})` : `Tile (Row ${ty + 1}, Col ${tx + 1})`);
+                    return {
+                        kind: 'cells',
+                        id: `single_${tx}_${ty}`,
+                        title: name,
+                        tx,
+                        ty,
+                        cells: [Array.of(tx, ty)],
+                        isSingle: true,
+                        highlight: { gx, gy, px: boxPx, py: boxPy, w: boxW, h: boxH, isSingle: true }
+                    };
+                }
+                return {
+                    kind: 'cells',
+                    id: group.id,
+                    title: group.name,
+                    tx,
+                    ty,
+                    cells: group.cells,
+                    isSingle: false,
+                    highlight: { gx, gy, px: boxPx, py: boxPy, w: boxW, h: boxH, isSingle: false }
+                };
+            };
+
+            // 1. Balls (pixel-accurate alpha check so transparent corners fall through)
+            for (const b of balls) {
+                if (b.clutter && !isCluttered) continue;
+                if (isSpritePixelOpaque(CanvasEngine.compositeCanvas, b.tx * T, b.ty * T, T, T, px - b.x, py - b.y, T, T)) {
+                    return makeCellTarget(b.tx, b.ty, b.x, b.y);
+                }
+            }
+
+            // 2. Cluttered Gravity Well center tile at (8, 8)
+            if (isCluttered && gx === 8 && gy === 8) {
+                if (isSpritePixelOpaque(CanvasEngine.compositeCanvas, 13 * T, 0, T, T, px - 8 * T, py - 8 * T, T, T)) {
+                    return makeCellTarget(13, 0, 8 * T, 8 * T);
+                }
+            }
+
+            // 3. Map Objects (flags, gates, bombs, spikes, power-ups, buttons, Mars Ball)
+            for (let i = TILE_OVERLAYS.length - 1; i >= 0; i--) {
+                const item = TILE_OVERLAYS[i];
+                if (item.clutter && !isCluttered) continue;
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15)) continue;
+                if (item.x === gx && item.y === gy) {
+                    if (isSpritePixelOpaque(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, px - gx * T, py - gy * T, T, T)) {
+                        const isMarsBall = (item.tx === 12 || item.tx === 13) && (item.ty === 9 || item.ty === 10);
+                        if (isMarsBall && !isShift) {
+                            return makeCellTarget(item.tx, item.ty, 3 * T, 14 * T, 2 * T, 2 * T);
+                        }
+                        return makeCellTarget(item.tx, item.ty, gx * T, gy * T);
+                    }
+                }
+            }
+
+            // 4. Splats (above portals/boosts, alpha-checked)
+            const splatImg = getExtraImg('splats.png');
+            const splatBoxes = [
+                { x: 2.2 * T, y: 1 * T, w: 60, h: 60, sy: 0 },
+                { x: 9 * T + 6, y: 14 * T + 6, w: 60, h: 60, sy: 120 }
+            ];
+            for (const sb of splatBoxes) {
+                if (splatImg && isSpritePixelOpaque(splatImg, 0, sb.sy, 120, 120, px - sb.x, py - sb.y, sb.w, sb.h)) {
+                    const splatItem = Config.STATIC_EXTRAS.find(it => it.file === 'splats.png');
+                    if (splatItem) {
+                        return {
+                            kind: 'extra',
+                            file: 'splats.png',
+                            isStatic: true,
+                            title: splatItem.label,
+                            items: [splatItem],
+                            isSingle: false,
+                            highlight: { gx, gy, px: sb.x, py: sb.y, w: sb.w, h: sb.h, isSingle: false }
+                        };
+                    }
+                }
+            }
+
+            // 5. Portals & Boosts (alpha-checked against current animation frame)
+            const frameIdx = animFrame % 4;
+            for (let i = ANIM_PLACEMENTS.length - 1; i >= 0; i--) {
+                const ap = ANIM_PLACEMENTS[i];
+                if (ap.clutter && !isCluttered) continue;
+                if (ap.x === gx && ap.y === gy) {
+                    const img = getExtraImg(ap.file);
+                    const sx = ap.cooldown ? 4 * T : frameIdx * T;
+                    if (img && isSpritePixelOpaque(img, sx, 0, T, T, px - gx * T, py - gy * T, T, T)) {
+                        const group = Config.ANIMATED_GROUPS.find(g => g.items.some(it => it.file === ap.file));
+                        const item = group?.items.find(it => it.file === ap.file);
+                        if (group && item) {
+                            return {
+                                kind: 'extra',
+                                file: ap.file,
+                                isStatic: false,
+                                title: isShift ? item.label : group.name,
+                                items: isShift ? [item] : group.items,
+                                isSingle: isShift,
+                                highlight: { gx, gy, px: gx * T, py: gy * T, w: T, h: T, isSingle: isShift }
+                            };
+                        }
+                    }
+                }
+            }
+
+            // 6. Endzones (sit on floor)
+            for (const item of TILE_OVERLAYS) {
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15) && item.x === gx && item.y === gy) {
+                    return makeCellTarget(item.tx, item.ty, gx * T, gy * T);
+                }
+            }
+
+            // 7. Base Walls & Floor Tiles (sample the wall quadrant directly on compositeCanvas so transparent 45° halves fall through to floor)
+            const ch = ARENA_MAP[gy][gx];
+            if (typeof ch === 'number') {
+                const localX = px - gx * T;
+                const localY = py - gy * T;
+                const subCol = localX >= Q ? 1 : 0;
+                const subRow = localY >= Q ? 1 : 0;
+                const quadIdx = subRow === 0 ? subCol : (subCol === 1 ? 2 : 3);
+                const quadCode = COMPUTED_WALL_MAP[gx]?.[gy]?.[quadIdx];
+                const coords = quadCode ? WALL_QUADS[quadCode] : null;
+                const isWallOpaque = ch === 1 || (coords && isSpritePixelOpaque(
+                    CanvasEngine.compositeCanvas,
+                    coords[0] * T, coords[1] * T, Q, Q,
+                    localX - subCol * Q, localY - subRow * Q, Q, Q
+                ));
+                if (isWallOpaque) {
+                    const wx = coords ? Math.floor(coords[0]) : 5;
+                    const wy = coords ? Math.floor(coords[1]) : 5;
+                    return makeCellTarget(wx, wy, gx * T, gy * T);
+                }
+            }
+            let sx = 13, sy = 4;
+            if (ch === 'r') { sx = 14; sy = 4; }
+            else if (ch === 'b') { sx = 15; sy = 4; }
+            else if (ch === 's') { sx = 13; sy = 5; }
+            return makeCellTarget(sx, sy, gx * T, gy * T);
         }
 
         function startLoop() {
@@ -1523,6 +2101,7 @@
                 lastTickTime = now;
                 if (!isAnimating || document.hidden) return;
                 elapsedMs += dt;
+                stepLiveSpeedWake(dt / 1000);
                 if (elapsedMs - lastStepElapsed >= 165) {
                     animFrame = (animFrame + 1) % 64;
                     lastStepElapsed = elapsedMs;
@@ -1550,10 +2129,116 @@
             },
             get isCluttered() { return isCluttered; },
             setCluttered(val) { isCluttered = Boolean(val); staticDirty = true; render(true); },
+            getHitTarget,
+            setHoveredTile(tile) {
+                const prev = hoveredTile;
+                hoveredTile = tile;
+                if ((prev !== null) !== (tile !== null) || prev?.px !== tile?.px || prev?.py !== tile?.py || prev?.w !== tile?.w || prev?.h !== tile?.h || prev?.isSingle !== tile?.isSingle) {
+                    if (!isAnimating) render(false);
+                }
+            },
+            setExternalHighlight(ext) {
+                externalHighlight = ext;
+                if (!isAnimating) render(false);
+            },
             refreshExtras,
             render: () => render(true),
             startLoop,
             stopLoop,
+            findBallAt(px, py) {
+                for (let i = balls.length - 1; i >= 0; i--) {
+                    const b = balls[i];
+                    if (b.clutter && !isCluttered) continue;
+                    if (isSpritePixelOpaque(CanvasEngine.compositeCanvas, b.tx * T, b.ty * T, T, T, px - b.x, py - b.y, T, T)) {
+                        return b;
+                    }
+                }
+                return null;
+            },
+            beginBallDrag(ball, px, py) {
+                activeDragBall = { ball, offsetX: px - ball.x, offsetY: py - ball.y };
+                const ballIdx = balls.indexOf(ball);
+                if (ballIdx >= 0) {
+                    seedLiveParticlesFromCyclic(ballIdx);
+                    const w = ballWakes[ballIdx];
+                    w.mode = 'live';
+                    w.liveVx = 0;
+                    w.liveVy = 0;
+                    w.prevX = ball.x;
+                    w.prevY = ball.y;
+                    w.spawnAccum = 0;
+                }
+            },
+            updateBallDrag(px, py) {
+                if (!activeDragBall) return false;
+                const targetX = px - activeDragBall.offsetX;
+                const targetY = py - activeDragBall.offsetY;
+                let curX = activeDragBall.ball.x;
+                let curY = activeDragBall.ball.y;
+
+                const totalDist = Math.hypot(targetX - curX, targetY - curY);
+                const steps = Math.max(1, Math.ceil(totalDist / 4));
+                const stepX = (targetX - curX) / steps;
+                const stepY = (targetY - curY) / steps;
+
+                for (let s = 0; s < steps; s++) {
+                    const next = resolveWallCollisions(curX + stepX, curY + stepY);
+                    curX = next.x;
+                    curY = next.y;
+                }
+                activeDragBall.ball.x = curX;
+                activeDragBall.ball.y = curY;
+                if (!isAnimating) render(false);
+                return true;
+            },
+            endBallDrag() {
+                if (activeDragBall) {
+                    const ballIdx = balls.indexOf(activeDragBall.ball);
+                    if (ballIdx >= 0) {
+                        const w = ballWakes[ballIdx];
+                        const rawSpeed = Math.hypot(w.liveVx, w.liveVy);
+                        if (rawSpeed >= SPEED_THRESHOLD && w.particles.length > 0) {
+                            const dirX = w.liveVx / rawSpeed;
+                            const dirY = w.liveVy / rawSpeed;
+                            const cx = activeDragBall.ball.x + 20;
+                            const cy = activeDragBall.ball.y + 20;
+
+                            let sumAlong = 0;
+                            let sumAge = 0;
+                            for (const p of w.particles) {
+                                const along = -((p.x - cx) * dirX + (p.y - cy) * dirY);
+                                if (along > 0 && p.ageSec > 0) {
+                                    sumAlong += along;
+                                    sumAge += p.ageSec;
+                                }
+                            }
+
+                            const exactWakeSpeed = sumAge > 0.05 ? (sumAlong / sumAge) : 0;
+                            if (exactWakeSpeed > 5) {
+                                w.mode = 'locked';
+                                w.dirX = dirX;
+                                w.dirY = dirY;
+                                w.speed = Math.min(MAX_TRAIL_SPEED, exactWakeSpeed);
+                                w.count = w.particles.length;
+                            } else {
+                                w.mode = 'none';
+                                w.speed = 0;
+                                w.count = 0;
+                            }
+                        } else {
+                            w.mode = 'none';
+                            w.speed = 0;
+                            w.count = 0;
+                        }
+                        w.particles.length = 0;
+                    }
+                }
+                activeDragBall = null;
+            },
+            get isDraggingBall() { return activeDragBall !== null; },
+            isBallMoved,
+            resetBalls,
+            clearCache() { tintedCache.clear(); },
             invalidate() { staticDirty = true; }
         };
     })();
@@ -1881,7 +2566,29 @@
             setTimeout(() => URL.revokeObjectURL(url), 10000);
         }
 
-        return { injectStyles, el, setSafeBgUrl, createSubDialog, triggerDownloadBlob };
+        async function copyCanvasToClipboard(canvas, statusEl, successText, failSuffix = '') {
+            try {
+                const blob = await CanvasEngine.canvasToBlob(canvas);
+                if (!blob) {
+                    statusEl.textContent = `Blocked by image host${failSuffix}`;
+                    statusEl.style.color = '#f0ad4e';
+                    return;
+                }
+                if (navigator.clipboard && window.ClipboardItem) {
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                    statusEl.textContent = successText;
+                    statusEl.style.color = '#8ce68c';
+                } else {
+                    statusEl.textContent = `Clipboard unavailable${failSuffix}`;
+                    statusEl.style.color = '#f0ad4e';
+                }
+            } catch (_) {
+                statusEl.textContent = `Copy failed${failSuffix}`;
+                statusEl.style.color = '#f0ad4e';
+            }
+        }
+
+        return { injectStyles, el, setSafeBgUrl, createSubDialog, triggerDownloadBlob, copyCanvasToClipboard };
     })();
 
     // =========================================================================
@@ -2154,10 +2861,41 @@
                 display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '6px 4px', borderTop: '1px solid #333', userSelect: 'none'
             }, [zipCb, el('span', { text: 'Bundle selected files into a single .zip archive' })]);
 
-            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+            const copyStatus = el('span', {}, {
+                fontSize: '11px',
+                color: '#8ce68c',
+                marginRight: 'auto',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+            });
+            const copyTilesBtn = el('button', {
+                className: 'tp-btn',
+                text: 'Copy tiles.png',
+                title: 'Copy transparent tiles.png directly to your clipboard'
+            }, {
+                backgroundColor: '#2d5a27',
+                color: '#fff',
+                border: '1px solid #4c8c44',
+                fontWeight: '600',
+                whiteSpace: 'nowrap',
+                flexShrink: '0'
+            });
+
+            copyTilesBtn.addEventListener('click', () => {
+                UIHelpers.copyCanvasToClipboard(CanvasEngine.compositeCanvas, copyStatus, '✓ Copied!');
+            });
+
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, {
+                whiteSpace: 'nowrap',
+                flexShrink: '0'
+            });
             cancelBtn.addEventListener('click', () => close('cancel'));
 
-            const confirmBtn = el('button', { className: 'tp-btn tp-btn-primary' });
+            const confirmBtn = el('button', { className: 'tp-btn tp-btn-primary' }, {
+                whiteSpace: 'nowrap',
+                flexShrink: '0'
+            });
             const syncDialogState = () => {
                 const count = checkboxes.filter(x => x.cb.checked).length;
                 const multi = count > 1;
@@ -2192,8 +2930,18 @@
             });
 
             syncDialogState();
-            dialog.append(listContainer, zipRow, el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, [cancelBtn, confirmBtn]));
+            dialog.append(
+                listContainer,
+                zipRow,
+                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }, [
+                    copyTilesBtn,
+                    copyStatus,
+                    cancelBtn,
+                    confirmBtn
+                ])
+            );
         }
+
         function openCustomAssetImportDialog({ title, expectedFiles }) {
             return new Promise(resolve => {
                 let settled = false;
@@ -2337,26 +3085,13 @@
                 });
                 const copyStatus = el('span', {}, { fontSize: '11px', color: '#8ce68c' });
 
-                copyBtn.addEventListener('click', async () => {
-                    try {
-                        const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
-                        if (!blob) {
-                            copyStatus.textContent = 'Blocked by image host—use Download instead.';
-                            copyStatus.style.color = '#f0ad4e';
-                            return;
-                        }
-                        if (navigator.clipboard && window.ClipboardItem) {
-                            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                            copyStatus.textContent = 'Copied! Ready to Ctrl+V on Imgur.';
-                            copyStatus.style.color = '#8ce68c';
-                        } else {
-                            copyStatus.textContent = 'Clipboard API unavailable—use Download instead.';
-                            copyStatus.style.color = '#f0ad4e';
-                        }
-                    } catch (_) {
-                        copyStatus.textContent = 'Copy failed—use Download instead.';
-                        copyStatus.style.color = '#f0ad4e';
-                    }
+                copyBtn.addEventListener('click', () => {
+                    UIHelpers.copyCanvasToClipboard(
+                        CanvasEngine.compositeCanvas,
+                        copyStatus,
+                        'Copied! Ready to Ctrl+V on Imgur.',
+                        '—use Download instead.'
+                    );
                 });
 
                 const urlInput = el('input', {
@@ -3724,23 +4459,46 @@
 
         function getActiveSelection() {
             if (!State.hoveredCell) return null;
-            const [col, row] = State.hoveredCell;
+            const col = State.hoveredCell.at(0);
+            const row = State.hoveredCell.at(1);
             const group = cellToGroup.get(`${col},${row}`);
             if (!group) return null;
 
             if (State.isShiftHeld) {
                 const name = Config.SINGLE_TILE_NAMES[`${col},${row}`]
                 || (col < 12 ? `Wall Tile (Row ${row + 1}, Col ${col + 1})` : `Tile (Row ${row + 1}, Col ${col + 1})`);
-                return { id: `single_${col}_${row}`, title: name, cells: [[col, row]], isSingle: true };
+                return { id: `single_${col}_${row}`, title: name, cells: [Array.of(col, row)], isSingle: true };
             }
             return { id: group.id, title: group.name, cells: group.cells, isSingle: false };
+        }
+
+        function syncPreviewExternalHighlight() {
+            const active = getActiveSelection();
+            if (active && active.id !== 'walls') {
+                MapPreview.setExternalHighlight({
+                    cellKeys: new Set(active.cells.map(([x, y]) => `${x},${y}`)),
+                    files: null,
+                    isSingle: active.isSingle
+                });
+                return;
+            }
+            if (State.hoveredAnimInfo) {
+                const { group, item } = State.hoveredAnimInfo;
+                const targetFiles = State.isShiftHeld ? [item.file] : group.items.map(it => it.file);
+                MapPreview.setExternalHighlight({
+                    cellKeys: null,
+                    files: new Set(targetFiles),
+                    isSingle: State.isShiftHeld
+                });
+                return;
+            }
+            MapPreview.setExternalHighlight(null);
         }
 
         function redrawMainCanvas() {
             const ctx = mainCtx;
             ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
             CanvasEngine.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
-
 
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
             ctx.lineWidth = 1;
@@ -3760,6 +4518,25 @@
                 ctx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
                 ctx.lineWidth = 2;
                 CanvasEngine.strokePerimeter(ctx, active.cells);
+            }
+
+            const previewHit = State.previewHoveredTarget;
+            if (!active && previewHit?.kind === 'cells') {
+                ctx.fillStyle = previewHit.isSingle ? 'rgba(92, 184, 92, 0.22)' : 'rgba(212, 175, 55, 0.18)';
+                previewHit.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                ctx.strokeStyle = previewHit.isSingle ? '#7ee87e' : '#ffd700';
+                ctx.lineWidth = 2;
+                CanvasEngine.strokePerimeter(ctx, previewHit.cells);
+
+                if (typeof previewHit.tx === 'number' && typeof previewHit.ty === 'number') {
+                    const hx = previewHit.tx * Config.TILE_SIZE;
+                    const hy = previewHit.ty * Config.TILE_SIZE;
+                    ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
+                    ctx.fillRect(hx, hy, Config.TILE_SIZE, Config.TILE_SIZE);
+                    ctx.strokeStyle = '#00e5ff';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(hx + 2, hy + 2, Config.TILE_SIZE - 4, Config.TILE_SIZE - 4);
+                }
             }
         }
 
@@ -3857,15 +4634,21 @@
         }
 
         function refreshAnimHighlights() {
+            const pHit = State.previewHoveredTarget;
+            const pExtraFile = pHit?.kind === 'extra' ? pHit.file : null;
+            const pExtraGroup = pExtraFile ? Config.ANIMATED_GROUPS.find(g => g.items.some(it => it.file === pExtraFile)) : null;
+
             document.querySelectorAll('.tp-anim-group-box').forEach(box => {
-                const isHovered = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !State.isShiftHeld;
-                box.style.borderColor = isHovered ? '#ffd700' : '#444';
-                box.style.backgroundColor = isHovered ? '#232015' : '#141414';
+                const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !State.isShiftHeld;
+                const isPreviewGroup = pExtraGroup && pExtraGroup.id === box.dataset.groupId && !State.isShiftHeld;
+                box.style.borderColor = (isDirect || isPreviewGroup) ? '#ffd700' : '#444';
+                box.style.backgroundColor = (isDirect || isPreviewGroup) ? '#232015' : '#141414';
             });
             document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
-                const isHovered = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && State.isShiftHeld;
-                itemBox.style.borderColor = isHovered ? '#7ee87e' : '#333';
-                itemBox.style.backgroundColor = isHovered ? '#1a2a1a' : '#101010';
+                const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && State.isShiftHeld;
+                const isPreviewItem = pExtraFile === itemBox.dataset.file;
+                itemBox.style.borderColor = isDirect ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333');
+                itemBox.style.backgroundColor = isDirect ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010');
             });
         }
 
@@ -3952,6 +4735,7 @@
                     if (changed) {
                         refreshAnimHighlights();
                         updateAnimTooltipContent();
+                        syncPreviewExternalHighlight();
                     }
                     positionTooltip(e);
                 });
@@ -3961,6 +4745,7 @@
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     refreshAnimHighlights();
+                    syncPreviewExternalHighlight();
                 });
 
                 groupBox.addEventListener('click', e => {
@@ -4047,6 +4832,7 @@
                 );
                 animBar.appendChild(groupBox);
             });
+
             staticExtrasBar.innerHTML = '';
             Config.STATIC_EXTRAS.forEach(item => {
                 const thumbHolder = el('div', {}, {
@@ -4091,6 +4877,7 @@
                     slotBox.style.backgroundColor = '#232015';
                     tooltip.style.borderColor = '#d4af37';
                     tooltip.innerHTML = '';
+                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: false });
 
                     const res = await ImageLoader.resolveExtraAssignment(item.file);
                     tooltip.append(
@@ -4114,10 +4901,12 @@
                     slotBox.style.backgroundColor = '#141414';
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
+                    MapPreview.setExternalHighlight(null);
                 });
                 slotBox.addEventListener('click', () => {
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
+                    MapPreview.setExternalHighlight(null);
                     Dialogs.openExtraPickerSubwindow(item.label, [item], true, () => syncAllUI(true));
                 });
                 attachFileDropZone(slotBox, [item.file], async res => {
@@ -4141,10 +4930,15 @@
                     redrawMainCanvas();
                     updateTooltipContent();
                     tooltip.style.visibility = 'visible';
+                    syncPreviewExternalHighlight();
                 }
                 if (State.hoveredAnimInfo) {
                     refreshAnimHighlights();
                     updateAnimTooltipContent();
+                    syncPreviewExternalHighlight();
+                }
+                if (lastPreviewPointer) {
+                    updatePreviewHover({ ...lastPreviewPointer, shiftKey: e.shiftKey });
                 }
             }
             if (e.type === 'keydown' && e.key === 'Escape') {
@@ -4187,12 +4981,13 @@
             const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
             const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
 
-            const changed = !State.hoveredCell || State.hoveredCell[0] !== col || State.hoveredCell[1] !== row;
-            State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? [col, row] : null;
+            const changed = !State.hoveredCell || State.hoveredCell.at(0) !== col || State.hoveredCell.at(1) !== row;
+            State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
 
             if (changed) {
                 redrawMainCanvas();
                 updateTooltipContent();
+                syncPreviewExternalHighlight();
             }
             if (State.hoveredCell) positionTooltip(e);
         });
@@ -4202,6 +4997,7 @@
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             redrawMainCanvas();
+            syncPreviewExternalHighlight();
         });
 
         mainCanvas.addEventListener('click', e => {
@@ -4210,34 +5006,27 @@
             if (!active) return;
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
+            MapPreview.setExternalHighlight(null);
             Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
         });
 
-        mainCanvas.addEventListener('click', e => {
-            State.isShiftHeld = e.shiftKey;
-            const active = getActiveSelection();
-            if (!active) return;
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-            Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
-        });
-
-        mainCanvas.addEventListener('contextmenu', e => {
+        mainCanvas.addEventListener('contextmenu', async e => {
             e.preventDefault();
-            tooltip.style.borderColor = '#ffd166';
-            tooltip.innerHTML = '';
-            tooltip.append(
-                el('div', { text: 'Direct canvas copy includes the BG backdrop' }, { fontWeight: '700', color: '#ffd166', fontSize: '12px' }),
-                el('div', { text: 'Use "Download..." or "Apply to Profile" to export with transparency.' }, { fontSize: '11px', color: '#ddd' })
-            );
-            tooltip.style.visibility = 'visible';
-            tooltip.style.display = 'flex';
-            positionTooltip(e);
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            MapPreview.setExternalHighlight(null);
+            const entries = await Dialogs.gatherExportableEntries();
+            Dialogs.openDownloadDialog(entries);
         });
 
         function cleanupModal() {
             MapPreview.stopLoop();
-            MapPreview._tintedCache?.clear();
+            MapPreview.clearCache();
+            MapPreview.setHoveredTile(null);
+            MapPreview.setExternalHighlight(null);
+            State.hoveredCell = null;
+            State.hoveredAnimInfo = null;
+            State.previewHoveredTarget = null;
             window.removeEventListener('keydown', onKeyChange);
             window.removeEventListener('keyup', onKeyChange);
             document.removeEventListener('click', onDocClickCloseBase);
@@ -4333,7 +5122,7 @@
         const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
 
         const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect taken flags, cooldown team portals/boosts, power-up effects, Mars Ball, potatoes, gravity well, & unused slots.'
+            text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
         }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
 
         function syncClutterButtons() {
@@ -4350,17 +5139,177 @@
         clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
         syncClutterButtons();
 
+        const resetBallsBtn = el('button', {
+            className: 'tp-btn',
+            text: '↺',
+            title: 'Reset dragged ball positions'
+        }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
+
+        const syncResetBallsBtn = () => {
+            resetBallsBtn.style.display = MapPreview.isBallMoved() ? 'inline-block' : 'none';
+        };
+        resetBallsBtn.addEventListener('click', () => {
+            MapPreview.resetBalls();
+            syncResetBallsBtn();
+        });
+        syncResetBallsBtn();
+
         const previewHeader = el('div', {}, {
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             borderBottom: '1px solid #333', paddingBottom: '8px'
         }, [
             el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [cleanBtn, clutteredBtn, animToggleBtn])
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsBtn, cleanBtn, clutteredBtn, animToggleBtn])
         ]);
 
         const previewCanvasWrap = el('div', {}, {
             border: '2px solid #555', backgroundColor: '#121212', alignSelf: 'center', lineHeight: '0'
         }, [MapPreview.canvas]);
+
+        let lastPreviewPointer = null;
+        let pointerDownPos = null;
+        let isDraggingPreview = false;
+        let suppressNextClick = false;
+        let pendingDragBall = null;
+        let pendingDragOffset = null;
+
+        MapPreview.canvas.style.cursor = 'pointer';
+
+        const updatePreviewHover = e => {
+            if (isDraggingPreview || MapPreview.isDraggingBall) return;
+            State.isShiftHeld = e.shiftKey;
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+            const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
+            const overBall = Boolean(MapPreview.findBallAt(px, py));
+
+            MapPreview.canvas.style.cursor = overBall ? 'grab' : 'pointer';
+            State.previewHoveredTarget = hit;
+            MapPreview.setHoveredTile(hit ? hit.highlight : null);
+            redrawMainCanvas();
+            refreshAnimHighlights();
+
+            if (!hit) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                return;
+            }
+
+            tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
+            tooltip.innerHTML = '';
+            tooltip.append(
+                el('div', { text: hit.title }, {
+                    fontWeight: '700', color: hit.isSingle ? '#7ee87e' : '#ffd700', fontSize: '13px', textAlign: 'center'
+                }),
+                el('div', { text: overBall ? 'Click to swap • Drag to move' : 'Click to swap' }, {
+                    fontSize: '11px', color: '#bbb', textAlign: 'center'
+                })
+            );
+            tooltip.style.visibility = 'hidden';
+            tooltip.style.display = 'flex';
+            positionTooltip(e);
+        };
+
+        MapPreview.canvas.addEventListener('mouseleave', () => {
+            lastPreviewPointer = null;
+            State.previewHoveredTarget = null;
+            MapPreview.setHoveredTile(null);
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+        });
+
+        MapPreview.canvas.addEventListener('pointerdown', e => {
+            if (e.button !== 0) return;
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+            isDraggingPreview = false;
+            suppressNextClick = false;
+            pendingDragBall = MapPreview.findBallAt(px, py);
+            pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
+            MapPreview.canvas.setPointerCapture(e.pointerId);
+        });
+
+        MapPreview.canvas.addEventListener('pointermove', e => {
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+
+            if (pointerDownPos && !isDraggingPreview) {
+                if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) >= 5) {
+                    isDraggingPreview = true;
+                    suppressNextClick = true;
+                    State.previewHoveredTarget = null;
+                    MapPreview.setHoveredTile(null);
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    if (pendingDragBall && pendingDragOffset) {
+                        MapPreview.beginBallDrag(pendingDragBall, pendingDragBall.x + pendingDragOffset.x, pendingDragBall.y + pendingDragOffset.y);
+                        MapPreview.canvas.style.cursor = 'grabbing';
+                    }
+                }
+            }
+
+            if (MapPreview.isDraggingBall) {
+                MapPreview.updateBallDrag(px, py);
+                syncResetBallsBtn();
+                return;
+            }
+
+            lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+            updatePreviewHover(e);
+        });
+
+        const endPreviewPointer = e => {
+            if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
+                MapPreview.canvas.releasePointerCapture(e.pointerId);
+            }
+            if (MapPreview.isDraggingBall) {
+                MapPreview.endBallDrag();
+                syncResetBallsBtn();
+                MapPreview.canvas.style.cursor = 'pointer';
+            }
+            pendingDragBall = null;
+            pendingDragOffset = null;
+            pointerDownPos = null;
+            isDraggingPreview = false;
+        };
+
+        MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
+        MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
+        MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
+
+        MapPreview.canvas.addEventListener('click', e => {
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                return;
+            }
+            State.isShiftHeld = e.shiftKey;
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+            const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
+            if (!hit) return;
+
+            State.previewHoveredTarget = null;
+            MapPreview.setHoveredTile(null);
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+
+            if (hit.kind === 'cells') {
+                Dialogs.openCellsPickerSubwindow(hit.id, hit.title, hit.cells, () => syncAllUI(true));
+            } else if (hit.kind === 'extra') {
+                Dialogs.openExtraPickerSubwindow(hit.title, hit.items, hit.isStatic, () => syncAllUI(true));
+            }
+        });
 
         const rightPreviewPane = el('div', {}, {
             display: isPreviewOpenInit ? 'flex' : 'none',
