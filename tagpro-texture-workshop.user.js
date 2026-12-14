@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.8
+// @version      1.1.9
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.1.8',
+        VERSION: '1.1.9',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -4211,6 +4211,28 @@
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
+        });
+
+        mainCanvas.addEventListener('click', e => {
+            State.isShiftHeld = e.shiftKey;
+            const active = getActiveSelection();
+            if (!active) return;
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
+        });
+
+        mainCanvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            tooltip.style.borderColor = '#ffd166';
+            tooltip.innerHTML = '';
+            tooltip.append(
+                el('div', { text: 'Direct canvas copy includes the BG backdrop' }, { fontWeight: '700', color: '#ffd166', fontSize: '12px' }),
+                el('div', { text: 'Use "Download..." or "Apply to Profile" to export with transparency.' }, { fontSize: '11px', color: '#ddd' })
+            );
+            tooltip.style.visibility = 'visible';
+            tooltip.style.display = 'flex';
+            positionTooltip(e);
         });
 
         function cleanupModal() {
