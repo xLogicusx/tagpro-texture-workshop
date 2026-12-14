@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.7
+// @version      1.1.8
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.1.7',
+        VERSION: '1.1.8',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1335,29 +1335,13 @@
                 const nowSec = nowMs / 1000;
 
                 if (!MapPreview._particleSprites) {
-                    const pCanvas = document.createElement('canvas');
-                    pCanvas.width = pCanvas.height = 32;
-                    const pCtx = pCanvas.getContext('2d');
-                    const pGrad = pCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
-                    pGrad.addColorStop(0, 'rgba(255,255,255,1)');
-                    pGrad.addColorStop(0.4, 'rgba(255,255,255,0.6)');
-                    pGrad.addColorStop(1, 'rgba(255,255,255,0)');
-                    pCtx.fillStyle = pGrad;
-                    pCtx.fillRect(0, 0, 32, 32);
+                    const pImg = new Image();
+                    pImg.src = 'data:image/png;base64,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';
 
-                    const fCanvas = document.createElement('canvas');
-                    fCanvas.width = fCanvas.height = 32;
-                    const fCtx = fCanvas.getContext('2d');
-                    const fGrad = fCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
-                    fGrad.addColorStop(0, 'rgba(255,255,255,1)');
-                    fGrad.addColorStop(0.5, 'rgba(255,255,255,0.45)');
-                    fGrad.addColorStop(1, 'rgba(255,255,255,0)');
-                    fCtx.fillStyle = fGrad;
-                    fCtx.beginPath();
-                    fCtx.ellipse(16, 16, 15, 7, 0, 0, Math.PI * 2);
-                    fCtx.fill();
+                    const fImg = new Image();
+                    fImg.src = 'data:image/png;base64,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';
 
-                    MapPreview._particleSprites = { particle: pCanvas, fire: fCanvas };
+                    MapPreview._particleSprites = { particle: pImg, fire: fImg };
                 }
                 const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
 
@@ -1379,12 +1363,13 @@
                     let cached = tintedCache.get(cacheKey);
                     if (!cached) {
                         cached = document.createElement('canvas');
-                        cached.width = cached.height = 32;
+                        cached.width = tex.width;
+                        cached.height = tex.height;
                         const tCtx = cached.getContext('2d');
                         tCtx.drawImage(tex, 0, 0);
                         tCtx.globalCompositeOperation = 'source-in';
                         tCtx.fillStyle = hexColor;
-                        tCtx.fillRect(0, 0, 32, 32);
+                        tCtx.fillRect(0, 0, cached.width, cached.height);
                         if (tintedCache.size > 256) tintedCache.clear();
                         tintedCache.set(cacheKey, cached);
                     }
@@ -1392,15 +1377,17 @@
                 };
 
                 const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
+                    if (!tex.width || !tex.height || alpha <= 0.01 || scale <= 0.005) return;
                     if (alpha <= 0.01 || scale <= 0.005) return;
-                    const size = 32 * scale;
                     const typeKey = tex === fTex ? 'f' : 'p';
                     const sprite = getTintedSprite(tex, typeKey, hexColor);
+                    const w = sprite.width * scale;
+                    const h = sprite.height * scale;
                     ctx.save();
                     ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
                     ctx.translate(x, y);
                     if (rotRad) ctx.rotate(rotRad);
-                    ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+                    ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
                     ctx.restore();
                 };
 
@@ -1420,7 +1407,7 @@
                         lerpHex('#83FF7A', '#00BB00', age),
                         tpCx + Math.cos(ang) * dist,
                         tpCy + Math.sin(ang) * dist,
-                        0.25 * age * 1.6,
+                        0.25 * age,
                         ang,
                         0.75 * (1 - age)
                     );
@@ -1443,9 +1430,9 @@
                 // Draw Juke Juice Badge
                 ctx.drawImage(CanvasEngine.compositeCanvas, 12 * T, 4 * T, T, T, tpBallX, tpBallY + 23, 17, 17);
 
-                // Draw Speed Trail
+                // Draw Speed Trail (exact 1.0x TagPro scale against 44x44 particle & 258x51 fire, 105px high-speed wake)
                 const vx = -0.58, vy = 0.81;
-                for (let i = 0; i < 40; i++) {
+                for (let i = 0; i < 52; i++) {
                     const life = 0.1 + hash01(i, 3.7) * 0.65;
                     const raw = nowSec / life + i * 0.381966;
                     const cycle = Math.floor(raw);
@@ -1453,11 +1440,11 @@
                     const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
                     const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
                     const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
-                    const wakeDist = age * 72;
+                    const wakeDist = age * 105;
                     const px = tpCx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age;
                     const py = tpCy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age;
                     const rot = moveAng + (50 * Math.PI / 180) * life * age;
-                    const scale = (0.01 + (0.2 - 0.01) * age) * 1.8;
+                    const scale = 0.01 + (0.2 - 0.01) * age;
                     drawTintedSprite(
                         i % 2 === 0 ? pTex : fTex,
                         lerpHex('#fff191', '#ff622c', age),
@@ -1501,8 +1488,9 @@
                     );
                 }
 
-                // Draw Gravity Well
+                // Draw Gravity Well (1:1 TagPro gravityWell: maxParticles 40, r 240, speed 1->500, alpha 0->1, scale 0.5->0.15, rotSpeed 90..180, life 0.9..1.0)
                 const gvCx = 8 * T + 20, gvCy = 8 * T + 20;
+
                 for (let i = 0; i < 40; i++) {
                     const life = 0.9 + hash01(i, 13.1) * 0.1;
                     const raw = nowSec / life + i * 0.271828;
