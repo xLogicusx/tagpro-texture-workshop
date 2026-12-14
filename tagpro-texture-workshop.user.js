@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.9
+// @version      1.1.10
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.1.9',
+        VERSION: '1.1.10',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -927,7 +927,7 @@
         }
 
         let bgMode = (() => {
-            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'floor'; } catch (_) { return 'floor'; }
+            try { return localStorage.getItem(Config.PREVIEW_BG_KEY) || 'dark'; } catch (_) { return 'dark'; }
         })();
 
         function drawBackdrop(targetCtx, w, h) {
@@ -4333,7 +4333,7 @@
         const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
 
         const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect taken flags, cooldown team portals/boosts, Mars Ball, potatoes, gravity well, & unused slots.'
+            text: 'Switch to Cluttered to inspect taken flags, cooldown team portals/boosts, power-up effects, Mars Ball, potatoes, gravity well, & unused slots.'
         }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
 
         function syncClutterButtons() {
