@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.6
+// @version      1.1.7
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.1.6',
+        VERSION: '1.1.7',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -98,7 +98,13 @@
 
         STATIC_EXTRAS: [
             { file: 'splats.png', label: 'Splats (840×240)', formLabel: 'Splats' },
-            { file: 'gravitywell.png', label: 'Gravity Well Vortex (40×40)', formLabel: 'Gravity Well' }
+            {
+                file: 'gravitywell.png',
+                label: 'Gravity Well Vortex (40×40)',
+                formLabel: 'Gravity Well',
+                badge: 'Unused in-game',
+                legacyNote: 'TagPro now renders the Gravity Well swirl using dynamic black particles rather than gravitywell.png (only the center tile in tiles.png is still drawn in-game).'
+            }
         ],
 
         EXPECTED_DIMENSIONS: {
@@ -1497,17 +1503,6 @@
 
                 // Draw Gravity Well
                 const gvCx = 8 * T + 20, gvCy = 8 * T + 20;
-                const gvCustom = extraImgCache['gravitywell.png'];
-                if (gvCustom) {
-                    const vortexSize = T * 4;
-                    ctx.save();
-                    ctx.translate(gvCx, gvCy);
-                    ctx.rotate(nowSec * 1.6);
-                    ctx.globalAlpha = 0.22;
-                    ctx.drawImage(gvCustom, -vortexSize / 2, -vortexSize / 2, vortexSize, vortexSize);
-                    ctx.restore();
-                }
-
                 for (let i = 0; i < 40; i++) {
                     const life = 0.9 + hash01(i, 13.1) * 0.1;
                     const raw = nowSec / life + i * 0.271828;
@@ -3186,6 +3181,14 @@
             });
 
             searchInput.addEventListener('input', updateFilter);
+            const legacyNote = targetItems.find(it => it.legacyNote)?.legacyNote;
+            if (legacyNote) {
+                dialog.append(el('div', { text: `ℹ️ ${legacyNote}` }, {
+                    fontSize: '11px', color: '#ffd166', backgroundColor: '#2b2414',
+                    border: '1px solid #6e5620', borderRadius: '4px', padding: '6px 9px', lineHeight: '1.35'
+                }));
+            }
+
             dialog.append(grid, emptyMsg);
             searchInput.focus();
         }
@@ -3405,19 +3408,55 @@
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', textAlign: 'left'
         }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
 
-        const baseMenu = el('div', {}, {
-            position: 'absolute', top: 'calc(100% + 4px)', left: '0', minWidth: '235px', maxHeight: '280px',
-            overflowY: 'auto', backgroundColor: '#222', border: '1px solid #666', borderRadius: '5px',
-            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.8)', zIndex: '10003', display: 'none', flexDirection: 'column', padding: '4px 0'
+        const baseSearchInput = el('input', {
+            type: 'text',
+            className: 'tp-input',
+            placeholder: 'Filter base packs...'
+        }, {
+            width: '100%', padding: '5px 8px', fontSize: '12px'
         });
+
+        const baseSearchWrap = el('div', {}, {
+            position: 'sticky', top: '0', backgroundColor: '#222',
+            padding: '6px 8px', borderBottom: '1px solid #444', zIndex: '2'
+        }, [baseSearchInput]);
+
+        const baseItemsContainer = el('div', {}, {
+            display: 'flex', flexDirection: 'column', padding: '4px 0'
+        });
+
+        const baseMenu = el('div', {}, {
+            position: 'absolute', top: 'calc(100% + 4px)', left: '0', minWidth: '235px', maxHeight: '300px',
+            overflowY: 'auto', backgroundColor: '#222', border: '1px solid #666', borderRadius: '5px',
+            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.8)', zIndex: '10003', display: 'none', flexDirection: 'column'
+        }, [baseSearchWrap, baseItemsContainer]);
 
         let isBaseMenuOpen = false;
         const setBaseMenuOpen = open => {
             isBaseMenuOpen = open;
             baseMenu.style.display = open ? 'flex' : 'none';
             baseBtn.style.borderColor = open ? '#888' : '#555';
-            if (open) baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
+            if (open) {
+                baseSearchInput.value = '';
+                filterBaseMenu('');
+                baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
+                requestAnimationFrame(() => baseSearchInput.focus());
+            }
         };
+
+        baseSearchInput.addEventListener('click', e => e.stopPropagation());
+        baseSearchInput.addEventListener('input', () => filterBaseMenu(baseSearchInput.value));
+        baseSearchInput.addEventListener('keydown', e => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setBaseMenuOpen(false);
+                baseBtn.focus();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const firstMatch = baseItemsContainer.querySelector('[data-pack-opt="true"]:not([style*="display: none"])');
+                if (firstMatch) firstMatch.click();
+            }
+        });
 
         let syncQueue = Promise.resolve();
         function syncAllUI(pushHistory = false) {
@@ -3497,20 +3536,35 @@
             }
         }
 
+        function filterBaseMenu(rawQuery) {
+            const q = (rawQuery || '').trim().toLowerCase();
+            baseItemsContainer.querySelectorAll('[data-action-opt="true"]').forEach(node => {
+                node.style.display = q ? 'none' : 'block';
+            });
+            let visibleCount = 0;
+            baseItemsContainer.querySelectorAll('[data-pack-opt="true"]').forEach(node => {
+                const match = node.dataset.nameLower.includes(q);
+                node.style.display = match ? 'block' : 'none';
+                if (match) visibleCount++;
+            });
+            const emptyNote = baseItemsContainer.querySelector('[data-empty-note="true"]');
+            if (emptyNote) emptyNote.style.display = visibleCount === 0 ? 'block' : 'none';
+        }
+
         function syncBaseDropdownOptions() {
             baseBtnText.textContent = State.basePack?.name || '';
-            baseMenu.innerHTML = '';
+            baseItemsContainer.innerHTML = '';
 
-            const importOpt = el('div', { text: '[Load from Profile]' }, {
+            const importOpt = el('div', { text: '[Load from Profile]', 'data-action-opt': 'true' }, {
                 padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ecae6',
                 cursor: 'pointer', userSelect: 'none'
             });
             importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
             importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
             importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
-            baseMenu.appendChild(importOpt);
+            baseItemsContainer.appendChild(importOpt);
 
-            const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]' }, {
+            const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]', 'data-action-opt': 'true' }, {
                 padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ce68c',
                 borderBottom: '1px solid #444', marginBottom: '4px', cursor: 'pointer', userSelect: 'none'
             });
@@ -3525,13 +3579,15 @@
                 });
                 if (res) await applyCustomTilesAsset(res);
             });
-            baseMenu.appendChild(customAssetOpt);
+            baseItemsContainer.appendChild(customAssetOpt);
 
             State.packs.forEach((p, idx) => {
                 const isCurrent = idx === State.basePackIndex;
                 const opt = el('div', {
                     text: isCurrent ? `${p.name} (Current)` : p.name,
-                    'data-current': String(isCurrent)
+                    'data-current': String(isCurrent),
+                    'data-pack-opt': 'true',
+                    'data-name-lower': p.name.toLowerCase()
                 }, {
                     padding: '6px 10px', fontSize: '12px', color: isCurrent ? '#777' : '#eee',
                     backgroundColor: isCurrent ? '#1b1b1b' : 'transparent', cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
@@ -3541,8 +3597,15 @@
                     opt.addEventListener('mouseleave', () => { opt.style.backgroundColor = 'transparent'; });
                     opt.addEventListener('click', e => { e.stopPropagation(); selectBasePack(idx); });
                 }
-                baseMenu.appendChild(opt);
+                baseItemsContainer.appendChild(opt);
             });
+
+            baseItemsContainer.appendChild(el('div', {
+                text: 'No matching packs',
+                'data-empty-note': 'true'
+            }, {
+                display: 'none', padding: '8px 10px', fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center'
+            }));
         }
 
         baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
@@ -4018,11 +4081,20 @@
                     thumbHolder.appendChild(thumb);
                 });
 
+                const labelCol = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }, [
+                    el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                    item.badge ? el('span', { text: item.badge, title: item.legacyNote || '' }, {
+                        fontSize: '10px', fontWeight: '600', color: '#ffd166',
+                        backgroundColor: '#362b16', border: '1px solid #8a6d28',
+                        borderRadius: '3px', padding: '1px 5px'
+                    }) : null
+                ]);
+
                 const slotBox = el('div', {}, {
                     backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
                     padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
                 }, [
-                    el('div', {}, {}, [el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' })]),
+                    labelCol,
                     thumbHolder
                 ]);
 
