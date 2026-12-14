@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.1.5
+// @version      1.1.6
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,6 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
+        VERSION: '1.1.6',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -952,34 +953,35 @@
     })();
 
     // =========================================================================
-    // 8. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW (EXACT TAGPRO ENGINE)
+    // 8. LIVE ANIMATED MAP MOCKUP & BACKDROP PREVIEW
     // =========================================================================
     const MapPreview = (() => {
-        const GRID_W = 11;
-        const GRID_H = 16;
+        const GRID_W = 13;
+        const GRID_H = 17;
         const T = Config.TILE_SIZE;
         const Q = T / 2;
 
         // TagPro map tile codes:
         // 1 = Solid wall, 1.1 = BL 45°, 1.2 = TL 45°, 1.3 = TR 45°, 1.4 = BR 45°
-        // 'r' = red team tile, 'b' = blue team tile, 'f' = standard floor
+        // 'r' = red team tile, 'b' = blue team tile, 's' = neutral speed tile, 'f' = standard floor
         const ARENA_MAP = [
-            Array.of(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
-            [1, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1],
-            [1, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1],
-            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
-            [1,  1,  1.2, 'f', 'f', 'f', 'f', 'f', 1.3, 1,  1],
-            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 1.4,  1,  1.1, 's', 'f', 'f', 1],
-            [1, 'f', 'f', 's', 1.3,  1,  1.2, 's', 'f', 'f', 1],
-            [1, 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 1],
-            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
-            [1,  1,  1.1, 'f', 'f', 'f', 'f', 'f', 1.4, 1,  1],
-            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
-            [1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1],
-            [1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1],
-            [1,  1,   1,   1,   1,   1,   1,   1,   1,   1,  1]
+            Array.of(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+            [1,  1,  'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r',  1,  1],
+            [1, 1.2, 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 1.3, 1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1,  1,  'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f',  1,  1],
+            [1,  1,   1,  1.2, 'f', 'f', 'f', 'f', 'f', 1.3,  1,   1,  1],
+            [1, 'f', 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 1.4,  1,  1.1, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's',  1,   1,   1,  's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 's', 1.3,  1,  1.2, 's', 'f', 'f', 'f', 1],
+            [1, 'f', 'f', 'f', 'f', 's', 's', 's', 'f', 'f', 'f', 'f', 1],
+            [1,  1,   1,  1.1, 'f', 'f', 'f', 'f', 'f', 1.4,  1,   1,  1],
+            [1,  1,  'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f',  1,  1],
+            [1, 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 'f', 1],
+            [1, 1.1, 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 1.4, 1],
+            [1,  1,  'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b', 'b',  1,  1],
+            [1,  1,   1,   1,   1,   1,   1,   1,   1,   1,   1,   1,  1]
         ];
 
         // Exact 208 wall quadrant [x, y] coordinates from tagpro.tiles (px = x*40, py = y*40)
@@ -1107,65 +1109,69 @@
         })();
 
         const TILE_OVERLAYS = [
-            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes + Corner Spike
-            { x: 1, y: 1, tx: 15, ty: 5 }, { x: 2, y: 1, tx: 15, ty: 5 },
-            { x: 4, y: 1, tx: 14, ty: 1 }, { x: 5, y: 1, tx: 14, ty: 2, clutter: true },
-            { x: 6, y: 1, tx: 14, ty: 7, clutter: true }, { x: 7, y: 1, tx: 15, ty: 7, clutter: true },
-            { x: 9, y: 1, tx: 12, ty: 0 },
-            // Row 2 (Top Red Base): Clutter Bomb + Button
-            { x: 7, y: 2, tx: 12, ty: 1, clutter: true },
-            { x: 9, y: 2, tx: 13, ty: 6 },
-            // Row 3 (Upper Lane): Red Gate left, Clutter Spike & Corner Spike right
-            { x: 1, y: 3, tx: 14, ty: 3 },
-            { x: 8, y: 3, tx: 12, ty: 0, clutter: true }, { x: 9, y: 3, tx: 12, ty: 0 },
-            // Row 5 (Mid-Upper Corridor): Inactive Gate & Clutter Potato left, Corner Active Bomb right
-            { x: 1, y: 5, tx: 12, ty: 3 }, { x: 2, y: 5, tx: 14, ty: 6, clutter: true },
-            { x: 9, y: 5, tx: 12, ty: 1 },
-            // Row 6 (Above Center Diamond): Juke Juice left, Exit Portal at (7,6), Yellow Flag & Rolling Bomb right
-            { x: 1, y: 6, tx: 12, ty: 4 },
-            { x: 8, y: 6, tx: 13, ty: 1 }, { x: 9, y: 6, tx: 12, ty: 5 },
-            // Row 7 (Center Diamond Left/Right): Clutter Taken Yellow Flag & Clutter Top Speed right
-            { x: 8, y: 7, tx: 13, ty: 2, clutter: true }, { x: 9, y: 7, tx: 12, ty: 7, clutter: true },
-            // Row 8 (Center Diamond Left/Right): Clutter Spike left
-            { x: 1, y: 8, tx: 12, ty: 0, clutter: true },
-            // Row 9 (Below Center Diamond): TagPro left (Neutral Portal at (3,9) & Cooldown at (2,9)), Power-Up Cooldown right
-            { x: 1, y: 9, tx: 12, ty: 6 },
-            { x: 9, y: 9, tx: 12, ty: 8 },
-            // Row 10 (Mid-Lower Corridor): Corner Cooldown Bomb & Clutter Potato left, Green Gate right
-            { x: 1, y: 10, tx: 12, ty: 2 }, { x: 2, y: 10, tx: 15, ty: 6, clutter: true },
-            { x: 9, y: 10, tx: 13, ty: 3 },
-            // Row 11 (Lower Peninsulas): Unused slots tucked above Blue Gate
-            { x: 7, y: 11, tx: 13, ty: 7, clutter: true }, { x: 8, y: 11, tx: 13, ty: 8, clutter: true },
-            // Row 12 (Lower Lane): Corner Spike & Clutter Spike left, Blue Gate right
-            { x: 1, y: 12, tx: 12, ty: 0 }, { x: 2, y: 12, tx: 12, ty: 0, clutter: true },
-            { x: 9, y: 12, tx: 15, ty: 3 },
-            // Row 13 (Bottom Blue Base): Button & Clutter Mars Ball left, Clutter Bomb & Unused slots right
-            { x: 1, y: 13, tx: 13, ty: 6 },
-            { x: 2, y: 13, tx: 12, ty: 9, clutter: true }, { x: 3, y: 13, tx: 13, ty: 9, clutter: true },
-            { x: 2, y: 14, tx: 12, ty: 10, clutter: true }, { x: 3, y: 14, tx: 13, ty: 10, clutter: true },
-            { x: 4, y: 13, tx: 12, ty: 1, clutter: true },
-            { x: 6, y: 13, tx: 14, ty: 9, clutter: true }, { x: 7, y: 13, tx: 15, ty: 9, clutter: true },
-            // Row 14 (Bottom Blue Base): Corner Spike + Blue potatoes + Unused slots + Blue flags + Red endzone
-            { x: 1, y: 14, tx: 12, ty: 0 },
-            { x: 4, y: 14, tx: 14, ty: 8, clutter: true }, { x: 5, y: 14, tx: 15, ty: 8, clutter: true },
-            { x: 4, y: 12, tx: 14, ty: 10, clutter: true }, { x: 5, y: 12, tx: 15, ty: 10, clutter: true },
-            { x: 6, y: 14, tx: 15, ty: 1 }, { x: 7, y: 14, tx: 15, ty: 2, clutter: true },
-            { x: 8, y: 14, tx: 14, ty: 5 }, { x: 9, y: 14, tx: 14, ty: 5 }
+            // Row 1 (Top Red Base): Blue endzone + Red flag (reg & taken) + Red potatoes
+            { x: 3, y: 1, tx: 15, ty: 5 }, { x: 4, y: 1, tx: 15, ty: 5 },
+            { x: 6, y: 1, tx: 14, ty: 1 }, { x: 7, y: 1, tx: 14, ty: 2, clutter: true },
+            { x: 8, y: 1, tx: 14, ty: 7, clutter: true }, { x: 9, y: 1, tx: 15, ty: 7, clutter: true },
+            // Row 2 (Top Red Base): Clutter Bomb + Corner Spike
+            { x: 8, y: 2, tx: 12, ty: 1, clutter: true },
+            { x: 10, y: 2, tx: 12, ty: 0 },
+            // Row 3 (Upper Lane): Functional 3-tile Red Gate + Attached Control Button at (4,3), Corner Spike right
+            { x: 1, y: 3, tx: 14, ty: 3 }, { x: 2, y: 3, tx: 14, ty: 3 }, { x: 3, y: 3, tx: 14, ty: 3 },
+            { x: 4, y: 3, tx: 13, ty: 6 },
+            { x: 10, y: 3, tx: 12, ty: 0, clutter: true }, { x: 11, y: 3, tx: 12, ty: 0 },
+            // Row 4 (Upper Peninsula Notch): Corner Active Bomb right
+            { x: 10, y: 4, tx: 12, ty: 1 },
+            // Row 6 (Above Center Island): Juke Juice & Clutter Potato left, Exit Portal at (8,6), Yellow Flag & Rolling Bomb right
+            { x: 1, y: 6, tx: 12, ty: 4 }, { x: 2, y: 6, tx: 14, ty: 6, clutter: true },
+            { x: 9, y: 6, tx: 13, ty: 1 }, { x: 11, y: 6, tx: 12, ty: 5 },
+            // Row 7 (Center Island Left/Right): Clutter Taken Yellow Flag & Clutter Top Speed right
+            { x: 9, y: 7, tx: 13, ty: 2, clutter: true }, { x: 11, y: 7, tx: 12, ty: 7, clutter: true },
+            // Row 8 (Center Flank Divider): 2-tile Inactive Gate left, 2-tile Green Gate right (col 8 open for Gravity Well!)
+            { x: 2, y: 8, tx: 12, ty: 3 }, { x: 3, y: 8, tx: 12, ty: 3 },
+            { x: 9, y: 8, tx: 13, ty: 3 }, { x: 10, y: 8, tx: 13, ty: 3 },
+            // Row 9 (Center Island Left/Right): Clutter Spike left
+            { x: 1, y: 9, tx: 12, ty: 0, clutter: true },
+            // Row 10 (Below Center Island): TagPro left (Neutral Portal at (4,10)), Clutter Potato & Power-Up Cooldown right
+            { x: 1, y: 10, tx: 12, ty: 6 },
+            { x: 10, y: 10, tx: 15, ty: 6, clutter: true }, { x: 11, y: 10, tx: 12, ty: 8 },
+            // Row 12 (Lower Peninsula Notch): Corner Cooldown Bomb left
+            { x: 2, y: 12, tx: 12, ty: 2 },
+            // Row 13 (Lower Lane): Corner Spike left, Attached Control Button at (8,13) + Functional 3-tile Blue Gate right
+            { x: 1, y: 13, tx: 12, ty: 0 }, { x: 2, y: 13, tx: 12, ty: 0, clutter: true },
+            { x: 8, y: 13, tx: 13, ty: 6 },
+            { x: 9, y: 13, tx: 15, ty: 3 }, { x: 10, y: 13, tx: 15, ty: 3 }, { x: 11, y: 13, tx: 15, ty: 3 },
+            // Row 14 (Bottom Blue Base): Corner Spike & Clutter Mars Ball left, Clutter Bomb & Unused slots right
+            { x: 2, y: 14, tx: 12, ty: 0 },
+            { x: 3, y: 14, tx: 12, ty: 9, clutter: true }, { x: 4, y: 14, tx: 13, ty: 9, clutter: true },
+            { x: 3, y: 15, tx: 12, ty: 10, clutter: true }, { x: 4, y: 15, tx: 13, ty: 10, clutter: true },
+            { x: 5, y: 14, tx: 12, ty: 1, clutter: true },
+            { x: 7, y: 14, tx: 14, ty: 9, clutter: true }, { x: 8, y: 14, tx: 15, ty: 9, clutter: true },
+            { x: 9, y: 14, tx: 13, ty: 7, clutter: true }, { x: 10, y: 14, tx: 13, ty: 8, clutter: true },
+            // Row 15 (Bottom Blue Base): Blue potatoes + Unused slots + Blue flags + Red endzone
+            { x: 5, y: 15, tx: 14, ty: 8, clutter: true }, { x: 6, y: 15, tx: 15, ty: 8, clutter: true },
+            { x: 5, y: 12, tx: 14, ty: 10, clutter: true }, { x: 6, y: 12, tx: 15, ty: 10, clutter: true },
+            { x: 7, y: 15, tx: 15, ty: 1 }, { x: 8, y: 15, tx: 15, ty: 2, clutter: true },
+            { x: 9, y: 15, tx: 14, ty: 5 }, { x: 10, y: 15, tx: 14, ty: 5 }
         ];
 
         const ANIM_PLACEMENTS = [
-            { x: 7, y: 5, file: 'speedpad.png' },
-            { x: 3, y: 10, file: 'speedpad.png', cooldown: true },
-            { x: 5, y: 4, file: 'speedpadred.png' },
-            { x: 5, y: 11, file: 'speedpadblue.png' },
-            { x: 3, y: 9, file: 'portal.png' },
-            { x: 7, y: 6, file: 'portal.png', cooldown: true },
-            { x: 2, y: 2, file: 'portalred.png' },
-            { x: 8, y: 13, file: 'portalblue.png' },
-            { x: 4, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
-            { x: 6, y: 11, file: 'speedpadblue.png', cooldown: true, clutter: true },
-            { x: 3, y: 2, file: 'portalred.png', cooldown: true, clutter: true },
-            { x: 9, y: 13, file: 'portalblue.png', cooldown: true, clutter: true }
+            // Active & exit/cooldown boosts & portals (Clean + Cluttered)
+            { x: 8, y: 5, file: 'speedpad.png' },
+            { x: 4, y: 11, file: 'speedpad.png', cooldown: true },
+            { x: 6, y: 4, file: 'speedpadred.png' },
+            { x: 6, y: 12, file: 'speedpadblue.png' },
+            { x: 4, y: 10, file: 'portal.png' },
+            { x: 8, y: 6, file: 'portal.png', cooldown: true },
+            { x: 3, y: 2, file: 'portalred.png' },
+            { x: 9, y: 14, file: 'portalblue.png' },
+            // Team cooldown boosts & portals (frame 4, Cluttered mode only  both overlapped & unobstructed)
+            { x: 5, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 7, y: 4, file: 'speedpadred.png', cooldown: true, clutter: true },
+            { x: 7, y: 12, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 5, y: 12, file: 'speedpadblue.png', cooldown: true, clutter: true },
+            { x: 4, y: 2, file: 'portalred.png', cooldown: true, clutter: true },
+            { x: 10, y: 14, file: 'portalblue.png', cooldown: true, clutter: true }
         ];
 
         const canvas = document.createElement('canvas');
@@ -1181,7 +1187,10 @@
         staticCtx.imageSmoothingEnabled = false;
 
         let animFrame = 0;
-        let timerId = null;
+        let elapsedMs = 0;
+        let lastTickTime = null;
+        let lastStepElapsed = 0;
+        let rafId = null;
         let isAnimating = true;
         let isCluttered = false;
         let staticDirty = true;
@@ -1207,6 +1216,7 @@
         function rebuildStaticLayer() {
             staticCtx.clearRect(0, 0, staticCanvas.width, staticCanvas.height);
 
+            // Base Floor, Team Tiles, Speed Tiles & Walls
             for (let gy = 0; gy < GRID_H; gy++) {
                 for (let gx = 0; gx < GRID_W; gx++) {
                     const ch = ARENA_MAP[gy][gx];
@@ -1215,8 +1225,11 @@
                             staticCtx.fillStyle = '#000000';
                             staticCtx.fillRect(gx * T, gy * T, T, T);
                         } else {
-                            const underSy = (gy >= 6 && gy <= 9) ? 5 : 4;
-                            staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, underSy * T, T, T, gx * T, gy * T, T, T);
+                            let underSx = 13, underSy = 4;
+                            if (gy === 2) { underSx = 14; underSy = 4; }
+                            else if (gy === 14) { underSx = 15; underSy = 4; }
+                            else if (gy >= 7 && gy <= 9) { underSx = 13; underSy = 5; }
+                            staticCtx.drawImage(CanvasEngine.compositeCanvas, underSx * T, underSy * T, T, T, gx * T, gy * T, T, T);
                         }
                         drawTagProWall(staticCtx, gx, gy);
                     } else {
@@ -1229,24 +1242,13 @@
                 }
             }
 
+            // Endzones (sit on floor beneath splats)
             for (const item of TILE_OVERLAYS) {
-                if (item.clutter && !isCluttered) continue;
-                staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15)) {
+                    staticCtx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+                }
             }
 
-            const splatsImg = getExtraImg('splats.png');
-            if (splatsImg) {
-                staticCtx.drawImage(splatsImg, 0, 0, 120, 120, 1 * T, 1 * T, 60, 60);
-                staticCtx.drawImage(splatsImg, 0, 120, 120, 120, 8 * T + 10, 13 * T + 10, 60, 60);
-            }
-
-            staticCtx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, 3.35 * T, 3.65 * T, T, T);
-            staticCtx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, 6.65 * T, 11.35 * T, T, T);
-
-
-            if (isCluttered) {
-                staticCtx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 7 * T, 8 * T, T, T);
-            }
             staticDirty = false;
         }
 
@@ -1269,22 +1271,12 @@
             if (forceStatic || staticDirty) rebuildStaticLayer();
 
             ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Layer 1: Cached Floor, Endzones & Walls
             ctx.drawImage(staticCanvas, 0, 0);
 
-            if (isCluttered) {
-                const gvImg = getExtraImg('gravitywell.png');
-                if (gvImg) {
-                    const vortexSize = T * 4;
-                    ctx.save();
-                    ctx.translate(7 * T + T / 2, 8 * T + T / 2);
-                    if (isAnimating) ctx.rotate((animFrame * Math.PI) / 32);
-                    ctx.globalAlpha = 0.25;
-                    ctx.drawImage(gvImg, -vortexSize / 2, -vortexSize / 2, vortexSize, vortexSize);
-                    ctx.restore();
-                }
-            }
-
-            const frameIdx = isAnimating ? (animFrame % 4) : 0;
+            // Layer 2: Portals & Boosts (flush on the floor beneath splats, objects & balls)
+            const frameIdx = animFrame % 4;
             for (const ap of ANIM_PLACEMENTS) {
                 if (ap.clutter && !isCluttered) continue;
                 const img = getExtraImg(ap.file);
@@ -1293,29 +1285,286 @@
                 ctx.drawImage(img, sx, 0, T, T, ap.x * T, ap.y * T, T, T);
             }
 
+            // Layer 3: Splats (overlap floor, endzones, portals & boosts; sit beneath objects & balls)
+            const splatsImg = getExtraImg('splats.png');
+            if (splatsImg) {
+                ctx.drawImage(splatsImg, 0, 0, 120, 120, 2.2 * T, 1 * T, 60, 60);
+                ctx.drawImage(splatsImg, 0, 120, 120, 120, 9 * T + 6, 14 * T + 6, 60, 60);
+            }
+
+            // Layer 4: Map Objects (gates, flags, bombs, spikes, power-ups, buttons, Mars Ball, Gravity Well center tile)
+            for (const item of TILE_OVERLAYS) {
+                if (item.clutter && !isCluttered) continue;
+                if (item.ty === 5 && (item.tx === 14 || item.tx === 15)) continue;
+                ctx.drawImage(CanvasEngine.compositeCanvas, item.tx * T, item.ty * T, T, T, item.x * T, item.y * T, T, T);
+            }
+
+            if (isCluttered) {
+                ctx.drawImage(CanvasEngine.compositeCanvas, 13 * T, 0 * T, T, T, 8 * T, 8 * T, T, T);
+            }
+
+            // Layer 5: Balls & Power-Up Effects
+            const drawMotionTrail = (x, y, vx, vy) => {
+                const cx = x + T / 2, cy = y + T / 2;
+                ctx.save();
+                for (let i = 1; i <= 4; i++) {
+                    const t = i / 4;
+                    ctx.fillStyle = `rgba(255, 255, 255, ${(0.18 * (1 - t * 0.8)).toFixed(2)})`;
+                    ctx.beginPath();
+                    ctx.arc(cx - vx * i * 7, cy - vy * i * 7, Math.max(1, 4.5 - t * 2.5), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            };
+
+            // Clean + Cluttered Red & Blue balls
+            drawMotionTrail(4.35 * T, 3.75 * T, 0.75, 0.65);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, 4.35 * T, 3.75 * T, T, T);
+
+            drawMotionTrail(7.45 * T, 11.65 * T, 0.8, -0.45);
+            ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, 7.45 * T, 11.65 * T, T, T);
+
+            if (isCluttered) {
+                const nowMs = elapsedMs;
+                const nowSec = nowMs / 1000;
+
+                if (!MapPreview._particleSprites) {
+                    const pCanvas = document.createElement('canvas');
+                    pCanvas.width = pCanvas.height = 32;
+                    const pCtx = pCanvas.getContext('2d');
+                    const pGrad = pCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+                    pGrad.addColorStop(0, 'rgba(255,255,255,1)');
+                    pGrad.addColorStop(0.4, 'rgba(255,255,255,0.6)');
+                    pGrad.addColorStop(1, 'rgba(255,255,255,0)');
+                    pCtx.fillStyle = pGrad;
+                    pCtx.fillRect(0, 0, 32, 32);
+
+                    const fCanvas = document.createElement('canvas');
+                    fCanvas.width = fCanvas.height = 32;
+                    const fCtx = fCanvas.getContext('2d');
+                    const fGrad = fCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+                    fGrad.addColorStop(0, 'rgba(255,255,255,1)');
+                    fGrad.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+                    fGrad.addColorStop(1, 'rgba(255,255,255,0)');
+                    fCtx.fillStyle = fGrad;
+                    fCtx.beginPath();
+                    fCtx.ellipse(16, 16, 15, 7, 0, 0, Math.PI * 2);
+                    fCtx.fill();
+
+                    MapPreview._particleSprites = { particle: pCanvas, fire: fCanvas };
+                }
+                const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
+
+                const hash01 = (seedA, seedB) => {
+                    const x = Math.sin(seedA * 127.1 + seedB * 311.7) * 43758.5453123;
+                    return x - Math.floor(x);
+                };
+
+                const lerpHex = (c1, c2, t) => {
+                    const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
+                    const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
+                    const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
+                    return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
+                };
+
+                const tintedCache = MapPreview._tintedCache || (MapPreview._tintedCache = new Map());
+                const getTintedSprite = (tex, typeKey, hexColor) => {
+                    const cacheKey = `${typeKey}:${hexColor}`;
+                    let cached = tintedCache.get(cacheKey);
+                    if (!cached) {
+                        cached = document.createElement('canvas');
+                        cached.width = cached.height = 32;
+                        const tCtx = cached.getContext('2d');
+                        tCtx.drawImage(tex, 0, 0);
+                        tCtx.globalCompositeOperation = 'source-in';
+                        tCtx.fillStyle = hexColor;
+                        tCtx.fillRect(0, 0, 32, 32);
+                        if (tintedCache.size > 256) tintedCache.clear();
+                        tintedCache.set(cacheKey, cached);
+                    }
+                    return cached;
+                };
+
+                const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
+                    if (alpha <= 0.01 || scale <= 0.005) return;
+                    const size = 32 * scale;
+                    const typeKey = tex === fTex ? 'f' : 'p';
+                    const sprite = getTintedSprite(tex, typeKey, hexColor);
+                    ctx.save();
+                    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+                    ctx.translate(x, y);
+                    if (rotRad) ctx.rotate(rotRad);
+                    ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+                    ctx.restore();
+                };
+
+                // Red Ball with TagPro + Juke Juice + Speed Trail
+                const tpBallX = 2.65 * T, tpBallY = 7.35 * T;
+                const tpCx = tpBallX + 20, tpCy = tpBallY + 20;
+
+                for (let i = 0; i < 32; i++) {
+                    const life = 0.1 + hash01(i, 1.1) * 0.8;
+                    const raw = nowSec / life + i * 0.6180339;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const ang = hash01(i, cycle + 2.3) * Math.PI * 2;
+                    const dist = 30 * life * age;
+                    drawTintedSprite(
+                        fTex,
+                        lerpHex('#83FF7A', '#00BB00', age),
+                        tpCx + Math.cos(ang) * dist,
+                        tpCy + Math.sin(ang) * dist,
+                        0.25 * age * 1.6,
+                        ang,
+                        0.75 * (1 - age)
+                    );
+                }
+
+                // Draw Red Ball
+                ctx.drawImage(CanvasEngine.compositeCanvas, 14 * T, 0 * T, T, T, tpBallX, tpBallY, T, T);
+
+                // Draw TagPro Ring
+                ctx.save();
+                ctx.fillStyle = 'rgba(0, 255, 0, 0.25)';
+                ctx.strokeStyle = 'rgba(0, 255, 0, 1)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(tpCx, tpCy, 20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+
+                // Draw Juke Juice Badge
+                ctx.drawImage(CanvasEngine.compositeCanvas, 12 * T, 4 * T, T, T, tpBallX, tpBallY + 23, 17, 17);
+
+                // Draw Speed Trail
+                const vx = -0.58, vy = 0.81;
+                for (let i = 0; i < 40; i++) {
+                    const life = 0.1 + hash01(i, 3.7) * 0.65;
+                    const raw = nowSec / life + i * 0.381966;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const spawnAng = hash01(i, cycle + 4.1) * Math.PI * 2;
+                    const spawnRad = Math.sqrt(hash01(i, cycle + 5.9)) * 10;
+                    const moveAng = hash01(i, cycle + 7.3) * Math.PI * 2;
+                    const wakeDist = age * 72;
+                    const px = tpCx + Math.cos(spawnAng) * spawnRad - vx * wakeDist + Math.cos(moveAng) * 20 * life * age;
+                    const py = tpCy + Math.sin(spawnAng) * spawnRad - vy * wakeDist + Math.sin(moveAng) * 20 * life * age;
+                    const rot = moveAng + (50 * Math.PI / 180) * life * age;
+                    const scale = (0.01 + (0.2 - 0.01) * age) * 1.8;
+                    drawTintedSprite(
+                        i % 2 === 0 ? pTex : fTex,
+                        lerpHex('#fff191', '#ff622c', age),
+                        px, py, scale, rot,
+                        0.85 * (1 - age)
+                    );
+                }
+
+                // Blue Ball with Rolling Bomb Effects
+                const rbBallX = 8.85 * T, rbBallY = 9.45 * T;
+                const rbCx = rbBallX + 20, rbCy = rbBallY + 20;
+                drawMotionTrail(rbBallX, rbBallY, -0.45, -0.75);
+                ctx.drawImage(CanvasEngine.compositeCanvas, 15 * T, 0 * T, T, T, rbBallX, rbBallY, T, T);
+
+                const rbAlpha = Math.abs(0.75 * Math.sin(nowMs / 150));
+                ctx.save();
+                ctx.fillStyle = `rgba(255, 255, 0, ${rbAlpha.toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(rbCx, rbCy, 19, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw Rolling Bomb Effects
+                for (let i = 0; i < 10; i++) {
+                    const life = 0.5 + hash01(i, 8.2) * 1.5;
+                    const raw = nowSec / life + i * 0.6180339;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const spawnAng = hash01(i, cycle + 9.4) * Math.PI * 2;
+                    const spawnRad = Math.sqrt(hash01(i, cycle + 10.7)) * 30;
+                    const moveAng = hash01(i, cycle + 11.9) * Math.PI * 2;
+                    const dist = (1 * age + 0.5 * (50 - 1) * age * age) * life;
+                    const px = rbCx + Math.cos(spawnAng) * spawnRad + Math.cos(moveAng) * dist;
+                    const py = rbCy + Math.sin(spawnAng) * spawnRad + Math.sin(moveAng) * dist;
+                    const scale = 0.1 + (1.5 - 0.1) * age;
+                    drawTintedSprite(
+                        pTex,
+                        lerpHex('#85888d', '#100f0c', age),
+                        px, py, scale, moveAng,
+                        0.24 * (1 - age)
+                    );
+                }
+
+                // Draw Gravity Well
+                const gvCx = 8 * T + 20, gvCy = 8 * T + 20;
+                const gvCustom = extraImgCache['gravitywell.png'];
+                if (gvCustom) {
+                    const vortexSize = T * 4;
+                    ctx.save();
+                    ctx.translate(gvCx, gvCy);
+                    ctx.rotate(nowSec * 1.6);
+                    ctx.globalAlpha = 0.22;
+                    ctx.drawImage(gvCustom, -vortexSize / 2, -vortexSize / 2, vortexSize, vortexSize);
+                    ctx.restore();
+                }
+
+                for (let i = 0; i < 40; i++) {
+                    const life = 0.9 + hash01(i, 13.1) * 0.1;
+                    const raw = nowSec / life + i * 0.271828;
+                    const cycle = Math.floor(raw);
+                    const age = raw - cycle;
+                    const ringAng = hash01(i, cycle + 14.5) * Math.PI * 2;
+                    const inwardDist = (1 * age + 0.5 * 499 * age * age) * life;
+                    const curRad = Math.max(0, 240 - inwardDist);
+                    const px = gvCx + Math.cos(ringAng) * curRad;
+                    const py = gvCy + Math.sin(ringAng) * curRad;
+                    const rotSpeedRad = ((90 + hash01(i, cycle + 15.8) * 90) * Math.PI) / 180;
+                    const rot = ringAng + Math.PI + rotSpeedRad * life * age;
+                    const scale = 0.5 + (0.15 - 0.5) * age;
+                    drawTintedSprite(
+                        i % 2 === 0 ? pTex : fTex,
+                        '#000000',
+                        px, py, scale, rot,
+                        1.0 * age
+                    );
+                }
+            }
         }
 
         function startLoop() {
-            if (timerId !== null) return;
-            timerId = setInterval(() => {
-                if (isAnimating && !document.hidden) {
+            if (rafId !== null) return;
+            lastTickTime = performance.now();
+            const tick = now => {
+                rafId = requestAnimationFrame(tick);
+                const dt = lastTickTime !== null ? Math.min(now - lastTickTime, 100) : 0;
+                lastTickTime = now;
+                if (!isAnimating || document.hidden) return;
+                elapsedMs += dt;
+                if (elapsedMs - lastStepElapsed >= 165) {
                     animFrame = (animFrame + 1) % 64;
-                    render(false);
+                    lastStepElapsed = elapsedMs;
                 }
-            }, 90);
+                render(false);
+            };
+            rafId = requestAnimationFrame(tick);
         }
 
         function stopLoop() {
-            if (timerId !== null) {
-                clearInterval(timerId);
-                timerId = null;
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
             }
+            lastTickTime = null;
         }
 
         return {
             canvas,
             get isAnimating() { return isAnimating; },
-            setAnimating(val) { isAnimating = Boolean(val); render(false); },
+            setAnimating(val) {
+                isAnimating = Boolean(val);
+                lastTickTime = performance.now();
+                render(false);
+            },
             get isCluttered() { return isCluttered; },
             setCluttered(val) { isCluttered = Boolean(val); staticDirty = true; render(true); },
             refreshExtras,
@@ -1462,7 +1711,7 @@
                     background-size: 500% 100%;
                     background-repeat: no-repeat;
                     image-rendering: pixelated;
-                    animation: tpMixerSpriteLoop 0.28s steps(4) infinite;
+                    animation: tpMixerSpriteLoop 0.66s steps(4) infinite;
                 }
                 .tp-mixer-anim-inactive {
                     background-size: 500% 100%;
@@ -3140,7 +3389,7 @@
             boxShadow: '0 10px 30px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column', gap: '10px'
         });
 
-        const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : '1.1';
+        const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : Config.VERSION;
         const title = el('div', {}, { display: 'flex', flexDirection: 'column', lineHeight: '1.15', flexShrink: '0' }, [
             el('div', {}, { display: 'flex', alignItems: 'baseline', gap: '5px' }, [
                 el('strong', { text: 'Texture Workshop' }, { fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' }),
@@ -3170,22 +3419,26 @@
             if (open) baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
         };
 
-        async function syncAllUI(pushHistory = false) {
-            if (pushHistory) HistoryManager.push();
-            Storage.saveState();
-            syncUndoRedoButtons();
-            syncResetButtonState();
-            syncBaseDropdownOptions();
-            refreshBottomBars();
-            await CanvasEngine.rebuildComposite();
-            redrawMainCanvas();
-            if (previewCb.checked) {
-                await MapPreview.refreshExtras();
-                MapPreview.render();
-            } else {
-                MapPreview.invalidate();
-            }
-            await syncUploadStatusPill();
+        let syncQueue = Promise.resolve();
+        function syncAllUI(pushHistory = false) {
+            syncQueue = syncQueue.then(async () => {
+                if (pushHistory) HistoryManager.push();
+                Storage.saveState();
+                syncUndoRedoButtons();
+                syncResetButtonState();
+                syncBaseDropdownOptions();
+                refreshBottomBars();
+                CanvasEngine.rebuildComposite();
+                redrawMainCanvas();
+                if (previewCb.checked) {
+                    await MapPreview.refreshExtras();
+                    MapPreview.render();
+                } else {
+                    MapPreview.invalidate();
+                }
+                await syncUploadStatusPill();
+            }).catch(() => {});
+            return syncQueue;
         }
 
         function upsertCustomTilesPack({ name, url, img }) {
@@ -3902,6 +4155,7 @@
 
         function cleanupModal() {
             MapPreview.stopLoop();
+            MapPreview._tintedCache?.clear();
             window.removeEventListener('keydown', onKeyChange);
             window.removeEventListener('keyup', onKeyChange);
             document.removeEventListener('click', onDocClickCloseBase);
