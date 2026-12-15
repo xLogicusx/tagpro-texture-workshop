@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.2.0
+// @version      1.3.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.2.0',
+        VERSION: '1.3.0',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -136,10 +136,35 @@
         cellAssignments: {},
         extraAssignments: {},
         customBaselineExtras: {},
+        recolorMeta: {},
         hoveredCell: null,
         hoveredAnimInfo: null,
         previewHoveredTarget: null,
         isShiftHeld: false,
+
+        clearCellRecolor(x, y) {
+            delete this.recolorMeta[`cell:${x},${y}`];
+        },
+
+        clearExtraRecolor(file) {
+            delete this.recolorMeta[`extra:${file}`];
+        },
+
+        pruneRecolorMeta() {
+            for (const key of Object.keys(this.recolorMeta)) {
+                if (key.startsWith('cell:')) {
+                    const cellKey = key.slice(5);
+                    if (!this.isCellCustom(this.cellAssignments[cellKey])) {
+                        delete this.recolorMeta[key];
+                    }
+                } else if (key.startsWith('extra:')) {
+                    const file = key.slice(6);
+                    if (!this.isLocalDataUrl(this.extraAssignments[file])) {
+                        delete this.recolorMeta[key];
+                    }
+                }
+            }
+        },
 
         get basePack() {
             return this.packs[this.basePackIndex];
@@ -159,6 +184,10 @@
             }
             const baseHasFile = Boolean(base.extras?.[file]);
             return baseHasFile ? assigned !== this.basePackIndex : assigned !== null;
+        },
+
+        isCellCustom(val) {
+            return typeof val === 'string' && val.startsWith('data:');
         },
 
         isTilesModified() {
@@ -610,10 +639,13 @@
                 const payload = {
                     baseSlug: State.basePack?.slug,
                     cells: {},
-                    extras: {}
+                    extras: {},
+                    recolorMeta: State.recolorMeta,
+                    activeRecolor: State.activeRecolorDraft || null
                 };
-                for (const [key, idx] of Object.entries(State.cellAssignments)) {
-                    if (State.packs[idx]) payload.cells[key] = State.packs[idx].slug;
+                for (const [key, val] of Object.entries(State.cellAssignments)) {
+                    if (State.isCellCustom(val)) payload.cells[key] = val;
+                    else if (State.packs[val]) payload.cells[key] = State.packs[val].slug;
                 }
                 for (const [file, val] of Object.entries(State.extraAssignments)) {
                     payload.extras[file] = serializeAssignment(val);
@@ -653,6 +685,8 @@
                 const raw = localStorage.getItem(Config.STORAGE_KEY);
                 if (!raw) return;
                 const saved = JSON.parse(raw);
+                State.recolorMeta = (saved.recolorMeta && typeof saved.recolorMeta === 'object') ? saved.recolorMeta : {};
+                State.activeRecolorDraft = (saved.activeRecolor && typeof saved.activeRecolor === 'object') ? saved.activeRecolor : null;
 
                 if (saved.customPackUrl) {
                     const customImg = await ImageLoader.loadExternalCORS(saved.customPackUrl);
@@ -673,17 +707,19 @@
                 }
 
                 const usedIndices = new Set([State.basePackIndex]);
+                const customUrlPromises = [];
                 if (saved.cells) {
-                    for (const [key, slug] of Object.entries(saved.cells)) {
-                        if (slugToIdx.has(slug)) {
-                            const idx = slugToIdx.get(slug);
+                    for (const [key, token] of Object.entries(saved.cells)) {
+                        if (State.isCellCustom(token)) {
+                            State.cellAssignments[key] = token;
+                            customUrlPromises.push(ImageLoader.loadExternalCORS(token));
+                        } else if (slugToIdx.has(token)) {
+                            const idx = slugToIdx.get(token);
                             State.cellAssignments[key] = idx;
                             usedIndices.add(idx);
                         }
                     }
                 }
-
-                const customUrlPromises = [];
                 if (saved.extras) {
                     for (const [file, token] of Object.entries(saved.extras)) {
                         const resolved = deserializeAssignment(token, slugToIdx);
@@ -836,11 +872,42 @@
         const compositeCtx = compositeCanvas.getContext('2d', { willReadFrequently: true });
         compositeCtx.imageSmoothingEnabled = false;
 
+        const customCellImgCache = new Map();
+        let onCustomImgLoaded = null;
+
+        function setOnCustomImgLoaded(cb) {
+            onCustomImgLoaded = cb;
+        }
+
+        function registerCustomCellImage(dataUrl, img) {
+            if (dataUrl && img) customCellImgCache.set(dataUrl, img);
+        }
+
         function rebuildComposite() {
             compositeCtx.clearRect(0, 0, compositeCanvas.width, compositeCanvas.height);
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) {
-                    const pack = State.packs[State.cellAssignments[`${x},${y}`]];
+                    const val = State.cellAssignments[`${x},${y}`];
+                    if (State.isCellCustom(val)) {
+                        const cImg = customCellImgCache.get(val);
+                        if (cImg) {
+                            compositeCtx.drawImage(
+                                cImg,
+                                x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                                x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE
+                            );
+                        } else {
+                            ImageLoader.loadExternalCORS(val).then(loaded => {
+                                if (loaded) {
+                                    customCellImgCache.set(val, loaded);
+                                    rebuildComposite();
+                                    if (onCustomImgLoaded) onCustomImgLoaded();
+                                }
+                            });
+                        }
+                        continue;
+                    }
+                    const pack = State.packs[val];
                     if (!pack || !pack.img) continue;
                     compositeCtx.drawImage(
                         pack.img,
@@ -849,6 +916,68 @@
                     );
                 }
             }
+        }
+
+        function applyColorFilterToCanvas(sourceCanvas, targetCtx, width, height, { hue = 0, sat = 100, bright = 100, contrast = 100, tintColor = '#ffd700', tintAlpha = 0 }) {
+            targetCtx.save();
+            targetCtx.clearRect(0, 0, width, height);
+            targetCtx.filter = `hue-rotate(${hue}deg) saturate(${sat}%) brightness(${bright}%) contrast(${contrast}%)`;
+            targetCtx.drawImage(sourceCanvas, 0, 0, width, height);
+            targetCtx.filter = 'none';
+
+            if (tintAlpha > 0.001) {
+                const tintLayer = document.createElement('canvas');
+                tintLayer.width = width;
+                tintLayer.height = height;
+                const tCtx = tintLayer.getContext('2d');
+                tCtx.drawImage(targetCtx.canvas, 0, 0);
+                tCtx.globalCompositeOperation = 'source-in';
+                tCtx.fillStyle = tintColor;
+                tCtx.fillRect(0, 0, width, height);
+
+                targetCtx.globalCompositeOperation = 'color';
+                targetCtx.globalAlpha = Math.min(1, Math.max(0, tintAlpha));
+                targetCtx.drawImage(tintLayer, 0, 0);
+                targetCtx.globalCompositeOperation = 'source-over';
+                targetCtx.globalAlpha = 1;
+            }
+            targetCtx.restore();
+        }
+
+        function applyCircleMask(targetCtx, width, height, { radius = 19, isMarsBall = false } = {}) {
+            const feather = 0.75;
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = width;
+            maskCanvas.height = height;
+            const mCtx = maskCanvas.getContext('2d');
+
+            const drawMaskCircle = (cx, cy, r) => {
+                const innerR = Math.max(0, r - feather);
+                const grad = mCtx.createRadialGradient(cx, cy, innerR, cx, cy, r);
+                grad.addColorStop(0, 'rgba(0,0,0,1)');
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                mCtx.fillStyle = grad;
+                mCtx.beginPath();
+                mCtx.arc(cx, cy, r, 0, Math.PI * 2);
+                mCtx.fill();
+            };
+
+            if (isMarsBall) {
+                const T = Config.TILE_SIZE;
+                drawMaskCircle(13 * T, 10 * T, radius * 2);
+            } else {
+                const tileDim = Config.TILE_SIZE;
+                for (let y = 0; y < height; y += tileDim) {
+                    for (let x = 0; x < width; x += tileDim) {
+                        drawMaskCircle(x + tileDim / 2, y + tileDim / 2, radius);
+                    }
+                }
+            }
+
+            targetCtx.save();
+            targetCtx.globalCompositeOperation = 'destination-in';
+            targetCtx.drawImage(maskCanvas, 0, 0);
+            targetCtx.restore();
         }
 
         function strokePerimeter(ctx, cells) {
@@ -947,7 +1076,11 @@
 
         return {
             compositeCanvas,
+            registerCustomCellImage,
+            setOnCustomImgLoaded,
             rebuildComposite,
+            applyColorFilterToCanvas,
+            applyCircleMask,
             strokePerimeter,
             getPreviewScale,
             renderCellsPreview,
@@ -2249,6 +2382,7 @@
     const HistoryManager = (() => {
         const stack = [];
         let index = -1;
+        let isRestoring = false;
 
         function encodeExtraRef(val) {
             if (val === null || val === undefined) return { type: 'none' };
@@ -2263,9 +2397,9 @@
         }
 
         function capture() {
-            const cellsBySlug = {};
-            for (const [key, idx] of Object.entries(State.cellAssignments)) {
-                cellsBySlug[key] = State.packs[idx]?.slug || 'classic';
+            const cellsRef = {};
+            for (const [key, val] of Object.entries(State.cellAssignments)) {
+                cellsRef[key] = State.isCellCustom(val) ? val : (State.packs[val]?.slug || 'classic');
             }
             const extrasRef = {};
             for (const item of Config.ALL_EXTRA_ITEMS) {
@@ -2278,18 +2412,21 @@
             const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
             return {
                 baseSlug: State.basePack?.slug || 'classic',
-                cellsBySlug,
+                cellsRef,
                 extrasRef,
                 baselineRef,
-                customPackData: customPack ? { url: customPack.url, img: customPack.img, extras: { ...customPack.extras } } : null
+                recolorMeta: JSON.parse(JSON.stringify(State.recolorMeta)),
+                customPackData: customPack ? { name: customPack.name, url: customPack.url, img: customPack.img, extras: { ...customPack.extras } } : null
             };
         }
 
         function snapshotsEqual(a, b) {
             if (!a || !b || a.baseSlug !== b.baseSlug) return false;
             if ((a.customPackData?.url || '') !== (b.customPackData?.url || '')) return false;
-            for (const key of Object.keys(a.cellsBySlug)) {
-                if (a.cellsBySlug[key] !== b.cellsBySlug[key]) return false;
+            if ((a.customPackData?.name || '') !== (b.customPackData?.name || '')) return false;
+            if (JSON.stringify(a.recolorMeta || {}) !== JSON.stringify(b.recolorMeta || {})) return false;
+            for (const key of Object.keys(a.cellsRef)) {
+                if (a.cellsRef[key] !== b.cellsRef[key]) return false;
             }
             for (const item of Config.ALL_EXTRA_ITEMS) {
                 const ea = a.extrasRef[item.file], eb = b.extrasRef[item.file];
@@ -2299,6 +2436,7 @@
         }
 
         function push(onSyncButtons) {
+            if (isRestoring) return;
             const snap = capture();
             if (snapshotsEqual(stack[index], snap)) return;
             stack.splice(index + 1);
@@ -2309,56 +2447,71 @@
         }
 
         async function restore(snap, onRestored) {
-            if (snap.customPackData) {
-                const existingIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
-                const restoredPack = {
-                    name: 'Custom Tiles',
-                    slug: Config.CUSTOM_SLUG,
-                    url: snap.customPackData.url,
-                    img: snap.customPackData.img,
-                    extras: { ...snap.customPackData.extras }
-                };
-                if (existingIdx >= 0) State.packs[existingIdx] = restoredPack;
-                else State.packs.unshift(restoredPack);
+            isRestoring = true;
+            try {
+                const existingCustomIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+                if (snap.customPackData) {
+                    const restoredPack = {
+                        name: snap.customPackData.name || 'Custom Tiles',
+                        slug: Config.CUSTOM_SLUG,
+                        url: snap.customPackData.url,
+                        img: snap.customPackData.img,
+                        extras: { ...snap.customPackData.extras }
+                    };
+                    if (existingCustomIdx >= 0) State.packs[existingCustomIdx] = restoredPack;
+                    else State.packs.unshift(restoredPack);
+                } else if (existingCustomIdx >= 0) {
+                    State.packs.splice(existingCustomIdx, 1);
+                }
+
+                const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                State.basePackIndex = slugToIdx.get(snap.baseSlug) ?? 0;
+
+                const neededIndices = new Set([State.basePackIndex]);
+                const urlPromises = [];
+                for (const [key, token] of Object.entries(snap.cellsRef)) {
+                    if (State.isCellCustom(token)) {
+                        State.cellAssignments[key] = token;
+                        urlPromises.push(ImageLoader.loadExternalCORS(token).then(img => {
+                            if (img) CanvasEngine.registerCustomCellImage(token, img);
+                        }));
+                    } else {
+                        const idx = slugToIdx.get(token) ?? State.basePackIndex;
+                        State.cellAssignments[key] = idx;
+                        neededIndices.add(idx);
+                    }
+                }
+
+                for (const item of Config.ALL_EXTRA_ITEMS) {
+                    const val = decodeExtraRef(snap.extrasRef[item.file], slugToIdx);
+                    State.extraAssignments[item.file] = val;
+                    if (State.isCustomUrlAssignment(val)) urlPromises.push(ImageLoader.loadExternalCORS(val));
+                }
+
+                State.customBaselineExtras = {};
+                for (const [file, ref] of Object.entries(snap.baselineRef || {})) {
+                    State.customBaselineExtras[file] = decodeExtraRef(ref, slugToIdx);
+                }
+                State.recolorMeta = snap.recolorMeta ? JSON.parse(JSON.stringify(snap.recolorMeta)) : {};
+
+                await Promise.all([
+                    ...Array.from(neededIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
+                    ...urlPromises
+                ]);
+
+                Storage.saveState();
+            } finally {
+                isRestoring = false;
             }
-
-            const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
-            State.basePackIndex = slugToIdx.get(snap.baseSlug) ?? 0;
-
-            const neededIndices = new Set([State.basePackIndex]);
-            for (const [key, slug] of Object.entries(snap.cellsBySlug)) {
-                const idx = slugToIdx.get(slug) ?? State.basePackIndex;
-                State.cellAssignments[key] = idx;
-                neededIndices.add(idx);
-            }
-
-            const urlPromises = [];
-            for (const item of Config.ALL_EXTRA_ITEMS) {
-                const val = decodeExtraRef(snap.extrasRef[item.file], slugToIdx);
-                State.extraAssignments[item.file] = val;
-                if (State.isCustomUrlAssignment(val)) urlPromises.push(ImageLoader.loadExternalCORS(val));
-            }
-
-            State.customBaselineExtras = {};
-            for (const [file, ref] of Object.entries(snap.baselineRef || {})) {
-                State.customBaselineExtras[file] = decodeExtraRef(ref, slugToIdx);
-            }
-
-            await Promise.all([
-                ...Array.from(neededIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
-                ...urlPromises
-            ]);
-
-            Storage.saveState();
-            if (onRestored) onRestored();
+            if (onRestored) await onRestored();
         }
 
         return {
-            get canUndo() { return index > 0; },
-            get canRedo() { return index < stack.length - 1; },
+            get canUndo() { return !isRestoring && index > 0; },
+            get canRedo() { return !isRestoring && index < stack.length - 1; },
             push,
-            undo(onRestored) { if (index > 0) restore(stack[--index], onRestored); },
-            redo(onRestored) { if (index < stack.length - 1) restore(stack[++index], onRestored); }
+            undo(onRestored) { if (!isRestoring && index > 0) restore(stack[--index], onRestored); },
+            redo(onRestored) { if (!isRestoring && index < stack.length - 1) restore(stack[++index], onRestored); }
         };
     })();
 
@@ -2469,6 +2622,22 @@
                     background-color: #362b16;
                     color: #ffd166;
                     border: 1px solid #8a6d28;
+                }
+                @keyframes tpRecolorPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.45); border-color: #ffd700; }
+                    50%      { box-shadow: 0 0 8px 2px rgba(255, 215, 0, 0.75); border-color: #fff099; }
+                }
+                .tp-recolor-armed {
+                    animation: tpRecolorPulse 1.35s ease-in-out infinite;
+                    color: #ffd700 !important;
+                    background-color: #2b2616 !important;
+                }
+                @keyframes tpActiveEditPulse {
+                    0%, 100% { border-color: #00e5ff; box-shadow: 0 0 0 0 rgba(0, 229, 255, 0.35); }
+                    50%      { border-color: #80f2ff; box-shadow: 0 0 8px 1px rgba(0, 229, 255, 0.65); }
+                }
+                .tp-recolor-active-box {
+                    animation: tpActiveEditPulse 1.8s ease-in-out infinite;
                 }
 
             `;
@@ -2749,25 +2918,73 @@
             dialog.append(listContainer, el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelBtn, confirmBtn]));
         }
 
+        async function getCanvasHashFromImage(img) {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth || img.width;
+            c.height = img.naturalHeight || img.height;
+            c.getContext('2d').drawImage(img, 0, 0);
+            return Storage.computeCanvasHash(c);
+        }
+
         async function gatherExportableEntries() {
+            const basePack = State.basePack;
+            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
+            const tilesNeedsHost = State.isTilesModified() || tilesIsLocal;
+            const tilesHash = tilesNeedsHost ? await Storage.computeCanvasHash(CanvasEngine.compositeCanvas) : null;
+            const cachedTilesUrl = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+            const defaultTilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
+            ? basePack.url
+            : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
+
             const list = [{
                 filename: 'tiles.png',
-                sourceName: State.isTilesModified() ? 'Custom Mix' : State.basePack.name,
+                formLabel: 'Tiles',
+                sourceName: State.isTilesModified() ? 'Custom Mix' : basePack.name,
                 modified: State.isTilesModified(),
-                getBlob: () => CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas)
+                needsUpload: tilesNeedsHost && !cachedTilesUrl,
+                hasUrlBox: tilesNeedsHost,
+                hash: tilesHash,
+                resolvedUrl: cachedTilesUrl || (tilesNeedsHost ? '' : defaultTilesUrl),
+                fallbackUrl: defaultTilesUrl,
+                getBlob: () => CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas),
+                getCanvas: async () => CanvasEngine.compositeCanvas
             }];
 
             for (const item of Config.ALL_EXTRA_ITEMS) {
+                const rawVal = State.extraAssignments[item.file] ?? null;
+                const isLocal = State.isLocalDataUrl(rawVal);
                 const resolved = await ImageLoader.resolveExtraAssignment(item.file);
                 const img = resolved.img || await ImageLoader.loadExternalCORS(`/images/${item.file}`);
-                if (img) {
-                    list.push({
-                        filename: item.file,
-                        sourceName: resolved.sourceName,
-                        modified: State.isExtraModified(item.file),
-                        getBlob: () => CanvasEngine.imageToBlob(img)
-                    });
+                if (!img) continue;
+
+                const hash = isLocal ? await getCanvasHashFromImage(img) : null;
+                const cachedExtraUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                let autoUrl = '';
+                if (!isLocal && rawVal !== null) {
+                    autoUrl = State.isCustomUrlAssignment(rawVal)
+                        ? rawVal
+                    : (img.src.startsWith(window.location.origin) ? new URL(img.src).pathname : img.src);
                 }
+
+                list.push({
+                    filename: item.file,
+                    formLabel: item.formLabel,
+                    sourceName: resolved.sourceName,
+                    modified: State.isExtraModified(item.file),
+                    needsUpload: isLocal && !cachedExtraUrl,
+                    hasUrlBox: isLocal,
+                    hash,
+                    resolvedUrl: cachedExtraUrl || autoUrl,
+                    fallbackUrl: '',
+                    getBlob: () => CanvasEngine.imageToBlob(img),
+                    getCanvas: async () => {
+                        const c = document.createElement('canvas');
+                        c.width = img.naturalWidth;
+                        c.height = img.naturalHeight;
+                        c.getContext('2d').drawImage(img, 0, 0);
+                        return c;
+                    }
+                });
             }
             return list;
         }
@@ -2814,7 +3031,7 @@
             }
         }
 
-        function openDownloadDialog(entries) {
+        function openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile }) {
             const hasAnyModified = entries.some(e => e.modified);
             const selToggleLink = el('button', { text: 'Select All' }, {
                 background: 'none', border: 'none', color: '#7ab8ff', cursor: 'pointer', padding: '0', textDecoration: 'underline', fontSize: '11px'
@@ -2826,121 +3043,235 @@
             });
 
             const { dialog, close } = createSubDialog({
-                title: 'Export Texture Pack Files',
+                title: 'Apply or Export Texture Pack',
                 borderColor: '#3a7bd5',
-                width: '440px',
+                width: '490px',
                 headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [selToggleLink, '•', selModLink])
             });
 
-            const listContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', paddingRight: '4px' });
-            const checkboxes = entries.map(entry => {
+            const listContainer = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto', paddingRight: '4px'
+            });
+
+            const rowControls = entries.map(entry => {
                 const cb = el('input', {
                     type: 'checkbox',
                     checked: hasAnyModified ? entry.modified : (entry.filename === 'tiles.png')
-                }, { accentColor: '#3a7bd5', cursor: 'pointer' });
+                }, { accentColor: '#3a7bd5', cursor: 'pointer', margin: '0' });
 
-                const row = el('label', {}, {
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '7px 10px', cursor: 'pointer'
+                const copyBtn = el('button', {
+                    className: 'tp-btn',
+                    text: 'Copy',
+                    title: `Copy ${entry.filename} to clipboard`
+                }, { padding: '2px 7px', fontSize: '10px', flexShrink: '0' });
+
+                copyBtn.addEventListener('click', async e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const c = await entry.getCanvas();
+                    const orig = copyBtn.textContent;
+                    await UIHelpers.copyCanvasToClipboard(c, copyBtn, '✓ Copied');
+                    setTimeout(() => { copyBtn.textContent = orig; copyBtn.style.color = ''; }, 1400);
+                });
+
+                const statusBadge = entry.hasUrlBox
+                ? el('span', {
+                    text: entry.needsUpload ? '⚠ Needs upload' : '✓ Hosted URL'
+                }, {
+                    fontSize: '10px', fontWeight: '600', padding: '1px 6px', borderRadius: '3px',
+                    backgroundColor: entry.needsUpload ? '#362b16' : '#1c3320',
+                    color: entry.needsUpload ? '#ffd166' : '#8ce68c',
+                    border: `1px solid ${entry.needsUpload ? '#8a6d28' : '#3c6e44'}`
+                    })
+                : (entry.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null);
+
+                const topLine = el('div', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%'
                 }, [
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
+                    el('label', {}, { display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', flex: '1', minWidth: '0' }, [
                         cb,
-                        el('span', { text: entry.filename }, { fontSize: '13px', fontWeight: '600' })
+                        el('span', { text: entry.filename }, { fontSize: '12px', fontWeight: '600', color: '#eee' })
                     ]),
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }, [
-                        entry.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null,
-                        el('span', { text: entry.sourceName }, { color: '#888' })
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: '0' }, [
+                        statusBadge,
+                        el('span', { text: entry.sourceName }, { fontSize: '11px', color: '#888' }),
+                        copyBtn
                     ])
                 ]);
-                listContainer.appendChild(row);
-                return { cb, entry };
+                let urlInput = null;
+                let urlHint = null;
+                const children = [topLine];
+
+                if (entry.hasUrlBox) {
+                    urlInput = el('input', {
+                        type: 'text',
+                        className: 'tp-input',
+                        value: entry.resolvedUrl || '',
+                        placeholder: `Paste direct .png URL for ${entry.filename} (e.g. https://imgur.com...)`
+                    }, {
+                        width: '100%', padding: '5px 8px', fontSize: '11px',
+                        borderColor: entry.resolvedUrl ? '#5cb85c' : '#8a6d28'
+                    });
+
+                    urlHint = el('div', {}, { fontSize: '10px', color: '#ffd166', display: 'none' });
+
+                    const isInvalidHostedUrl = val => {
+                        if (/^blob:/i.test(val)) {
+                            return '⚠️ That is a temporary Imgur preview link (blob:). Wait 1–2 seconds for the upload to finish, then right-click → "Copy image address" again.';
+                        }
+                        if (/imgur\.com\/(a|gallery)\//i.test(val)) {
+                            return '⚠️ Album/gallery link won\'t load in-game. Right-click the image → "Copy image address".';
+                        }
+                        return null;
+                    };
+
+                    const validateRowUrl = () => {
+                        const val = urlInput.value.trim();
+                        urlHint.style.display = 'none';
+                        const err = val ? isInvalidHostedUrl(val) : null;
+                        if (!val) {
+                            urlInput.style.borderColor = '#8a6d28';
+                            if (statusBadge) {
+                                statusBadge.textContent = '⚠ Needs upload';
+                                statusBadge.style.backgroundColor = '#362b16';
+                                statusBadge.style.color = '#ffd166';
+                                statusBadge.style.borderColor = '#8a6d28';
+                            }
+                        } else if (err) {
+                            urlInput.style.borderColor = '#d9534f';
+                            urlHint.style.display = 'block';
+                            urlHint.style.color = '#ff8080';
+                            urlHint.textContent = err;
+                        } else {
+                            urlInput.style.borderColor = '#5cb85c';
+                            if (statusBadge) {
+                                statusBadge.textContent = '✓ Hosted URL';
+                                statusBadge.style.backgroundColor = '#1c3320';
+                                statusBadge.style.color = '#8ce68c';
+                                statusBadge.style.borderColor = '#3c6e44';
+                            }
+                        }
+                    };
+
+                    urlInput.addEventListener('input', validateRowUrl);
+                    urlInput.addEventListener('paste', () => setTimeout(validateRowUrl, 0));
+                    children.push(urlInput, urlHint);
+                }
+
+                const card = el('div', {}, {
+                    display: 'flex', flexDirection: 'column', gap: '5px',
+                    backgroundColor: entry.needsUpload ? '#221d14' : '#181818',
+                    border: `1px solid ${entry.needsUpload ? '#7a5f24' : '#333'}`,
+                    borderRadius: '5px', padding: '5px 9px'
+                }, children);
+
+                listContainer.appendChild(card);
+                return { cb, entry, urlInput };
             });
 
-            const zipCb = el('input', { type: 'checkbox', checked: true }, { accentColor: '#3a7bd5' });
+            const zipCb = el('input', { type: 'checkbox', checked: true }, { accentColor: '#3a7bd5', margin: '0' });
             const zipRow = el('label', {}, {
-                display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '6px 4px', borderTop: '1px solid #333', userSelect: 'none'
-            }, [zipCb, el('span', { text: 'Bundle selected files into a single .zip archive' })]);
+                display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11px', color: '#bbb',
+                padding: '5px 2px', borderTop: '1px solid #333', userSelect: 'none'
+            }, [zipCb, el('span', { text: 'Bundle downloaded files into a single .zip archive' })]);
 
-            const copyStatus = el('span', {}, {
-                fontSize: '11px',
-                color: '#8ce68c',
-                marginRight: 'auto',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-            });
-            const copyTilesBtn = el('button', {
-                className: 'tp-btn',
-                text: 'Copy tiles.png',
-                title: 'Copy transparent tiles.png directly to your clipboard'
-            }, {
-                backgroundColor: '#2d5a27',
-                color: '#fff',
-                border: '1px solid #4c8c44',
-                fontWeight: '600',
-                whiteSpace: 'nowrap',
-                flexShrink: '0'
-            });
-
-            copyTilesBtn.addEventListener('click', () => {
-                UIHelpers.copyCanvasToClipboard(CanvasEngine.compositeCanvas, copyStatus, '✓ Copied!');
-            });
-
-            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, {
-                whiteSpace: 'nowrap',
-                flexShrink: '0'
-            });
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
             cancelBtn.addEventListener('click', () => close('cancel'));
 
-            const confirmBtn = el('button', { className: 'tp-btn tp-btn-primary' }, {
-                whiteSpace: 'nowrap',
-                flexShrink: '0'
-            });
+            const downloadSelBtn = el('button', { className: 'tp-btn tp-btn-primary' });
+            const applyProfileBtn = el('button', {
+                className: 'tp-btn tp-btn-green',
+                text: 'Apply to Profile →'
+            }, { fontWeight: '700', border: '1px solid #66bb6a' });
+
             const syncDialogState = () => {
-                const count = checkboxes.filter(x => x.cb.checked).length;
+                const count = rowControls.filter(x => x.cb.checked).length;
                 const multi = count > 1;
-                selToggleLink.textContent = count === checkboxes.length && checkboxes.length > 0 ? 'Select None' : 'Select All';
+                selToggleLink.textContent = count === rowControls.length && rowControls.length > 0 ? 'Select None' : 'Select All';
                 zipCb.disabled = !multi;
                 zipRow.style.opacity = multi ? '1' : '0.45';
                 zipRow.style.cursor = multi ? 'pointer' : 'not-allowed';
-                confirmBtn.disabled = count === 0;
-                if (count === 0) confirmBtn.textContent = 'Select at least 1 file';
-                else if (multi && zipCb.checked) confirmBtn.textContent = `Download .zip (${count} files)`;
-                else if (count === 1) confirmBtn.textContent = `Download ${checkboxes.find(x => x.cb.checked).entry.filename}`;
-                else confirmBtn.textContent = `Download ${count} PNGs`;
+                downloadSelBtn.disabled = count === 0;
+                if (count === 0) downloadSelBtn.textContent = 'Download';
+                else if (multi && zipCb.checked) downloadSelBtn.textContent = `Download .zip (${count})`;
+                else if (count === 1) downloadSelBtn.textContent = `Download ${rowControls.find(x => x.cb.checked).entry.filename}`;
+                else downloadSelBtn.textContent = `Download ${count} PNGs`;
             };
 
-            checkboxes.forEach(({ cb }) => cb.addEventListener('change', syncDialogState));
+            rowControls.forEach(({ cb }) => cb.addEventListener('change', syncDialogState));
             zipCb.addEventListener('change', syncDialogState);
             selToggleLink.addEventListener('click', () => {
-                const next = !checkboxes.every(x => x.cb.checked);
-                checkboxes.forEach(x => { x.cb.checked = next; });
+                const next = !rowControls.every(x => x.cb.checked);
+                rowControls.forEach(x => { x.cb.checked = next; });
                 syncDialogState();
             });
             selModLink.addEventListener('click', () => {
                 if (!hasAnyModified) return;
-                checkboxes.forEach(x => { x.cb.checked = x.entry.modified; });
+                rowControls.forEach(x => { x.cb.checked = x.entry.modified; });
                 syncDialogState();
             });
-            confirmBtn.addEventListener('click', async () => {
-                const chosen = checkboxes.filter(x => x.cb.checked).map(x => x.entry);
+
+            downloadSelBtn.addEventListener('click', async () => {
+                const chosen = rowControls.filter(x => x.cb.checked).map(x => x.entry);
                 if (!chosen.length) return;
-                await executeDownload(chosen, zipCb.checked && chosen.length > 1, confirmBtn);
-                close('done');
+                await executeDownload(chosen, zipCb.checked && chosen.length > 1, downloadSelBtn);
+            });
+
+            const applyErrorMsg = el('div', {}, {
+                fontSize: '11px', color: '#ff8080', display: 'none', textAlign: 'right'
+            });
+
+            applyProfileBtn.addEventListener('click', async () => {
+                const missing = rowControls.filter(x => x.entry.hasUrlBox && !x.urlInput.value.trim());
+                if (missing.length > 0) {
+                    missing.forEach(x => { x.urlInput.style.borderColor = '#d9534f'; });
+                    missing[0].urlInput.focus();
+                    applyErrorMsg.textContent = `Please paste a hosted image URL for ${missing.map(x => x.entry.filename).join(', ')} first.`;
+                    applyErrorMsg.style.display = 'block';
+                    return;
+                }
+                const invalid = rowControls.filter(x => x.entry.hasUrlBox && (/^blob:/i.test(x.urlInput.value.trim()) || /imgur\.com\/(a|gallery)\//i.test(x.urlInput.value.trim())));
+                if (invalid.length > 0) {
+                    invalid[0].urlInput.focus();
+                    applyErrorMsg.textContent = `Please fix the invalid link for ${invalid.map(x => x.entry.filename).join(', ')} before applying.`;
+                    applyErrorMsg.style.display = 'block';
+                    return;
+                }
+                applyErrorMsg.style.display = 'none';
+                applyProfileBtn.disabled = true;
+                applyProfileBtn.textContent = 'Applying...';
+                const fieldValues = {};
+
+                for (const { entry, urlInput } of rowControls) {
+                    const typed = urlInput ? urlInput.value.trim() : entry.resolvedUrl;
+                    if (typed && entry.hash && !State.isLocalDataUrl(typed)) {
+                        Storage.saveCachedUrlForHash(entry.hash, typed);
+                        if (entry.filename === 'tiles.png') {
+                            const loadedImg = await ImageLoader.loadExternalCORS(typed);
+                            if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
+                        }
+                    }
+                    fieldValues[entry.formLabel] = typed || entry.fallbackUrl || '';
+                }
+
+                await ProfileSync.submitFieldValues(fieldValues);
+                close('applied');
+                if (onAppliedToProfile) onAppliedToProfile();
             });
 
             syncDialogState();
             dialog.append(
                 listContainer,
                 zipRow,
+                applyErrorMsg,
                 el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }, [
-                    copyTilesBtn,
-                    copyStatus,
                     cancelBtn,
-                    confirmBtn
+                    downloadSelBtn,
+                    applyProfileBtn
                 ])
             );
         }
+
 
         function openCustomAssetImportDialog({ title, expectedFiles }) {
             return new Promise(resolve => {
@@ -2989,6 +3320,11 @@
                 const handleLoadUrl = async () => {
                     const url = urlInput.value.trim();
                     if (!url) return;
+                    if (/^blob:/i.test(url)) {
+                        statusMsg.style.color = '#ff8080';
+                        statusMsg.textContent = '⚠️ That is a temporary Imgur preview link (blob:). Wait 1–2 seconds for the upload to finish, then right-click → "Copy image address" again.';
+                        return;
+                    }
                     if (/imgur\.com\/(a|gallery)\//i.test(url)) {
                         statusMsg.style.color = '#ff8080';
                         statusMsg.textContent = '⚠️ That is an Imgur album/gallery link. Right-click the image itself and select "Copy image address".';
@@ -3052,97 +3388,6 @@
                     browseBtn,
                     statusMsg,
                     el('div', {}, { display: 'flex', justifyContent: 'flex-end' }, [cancelBtn])
-                );
-                urlInput.focus();
-            });
-        }
-
-        function openCustomTilesUrlDialog() {
-            return new Promise(resolve => {
-                let settled = false;
-                const finish = val => {
-                    if (settled) return;
-                    settled = true;
-                    resolve(val);
-                };
-
-                const { dialog, close } = createSubDialog({
-                    title: 'Custom tiles.png Host URL',
-                    borderColor: '#6b46c1',
-                    width: '440px',
-                    closeOnBackdrop: false,
-                    onClose: () => finish(null)
-                });
-
-                const desc = el('div', {}, { fontSize: '12px', color: '#bbb', lineHeight: '1.4' }, [
-                    'Your ', el('b', { text: 'tiles.png' }),
-                    ' has custom swaps and needs a direct image URL (right-click your uploaded image on Imgur → ',
-                    el('b', { text: 'Copy image address' }), '):'
-                ]);
-
-                const copyBtn = el('button', { className: 'tp-btn', text: 'Copy tiles.png to Clipboard' }, {
-                    backgroundColor: '#2d5a27', color: '#fff', border: '1px solid #4c8c44', fontWeight: '600'
-                });
-                const copyStatus = el('span', {}, { fontSize: '11px', color: '#8ce68c' });
-
-                copyBtn.addEventListener('click', () => {
-                    UIHelpers.copyCanvasToClipboard(
-                        CanvasEngine.compositeCanvas,
-                        copyStatus,
-                        'Copied! Ready to Ctrl+V on Imgur.',
-                        '—use Download instead.'
-                    );
-                });
-
-                const urlInput = el('input', {
-                    type: 'text',
-                    className: 'tp-input',
-                    placeholder: 'Paste direct .png URL here -- e.g., https://i.imgur.com/example.png'
-                }, { width: '100%', padding: '8px 10px' });
-
-                const hint = el('div', {
-                    text: 'Leave blank to temporarily fill with the base pack URL.'
-                }, { fontSize: '11px', color: '#888', lineHeight: '1.35' });
-
-                const validateUrlInput = () => {
-                    const val = urlInput.value.trim();
-                    hint.innerHTML = '';
-                    if (!val) {
-                        urlInput.style.borderColor = '#555';
-                        hint.textContent = 'Leave blank to temporarily fill with the base pack URL.';
-                        hint.style.color = '#888';
-                    } else if (/imgur\.com\/(a|gallery)\//i.test(val)) {
-                        urlInput.style.borderColor = '#d9534f';
-                        hint.append('⚠️ That looks like an ', el('b', { text: 'Imgur album/gallery link' }), ', which won\'t load in-game. Right-click the image itself and select ', el('b', { text: 'Copy image address' }), '.');
-                        hint.style.color = '#ff8080';
-                    } else if (!/^https?:\/\/.+\.(png|jpg|jpeg|webp)(\?.*)?$/i.test(val)) {
-                        urlInput.style.borderColor = '#f0ad4e';
-                        hint.append('⚠️ URL doesn\'t end in ', el('code', { text: '.png' }), '—make sure this is a direct image link.');
-                        hint.style.color = '#f0ad4e';
-                    } else {
-                        urlInput.style.borderColor = '#5cb85c';
-                        hint.textContent = '✓ Direct image URL looks good.';
-                        hint.style.color = '#8ce68c';
-                    }
-                };
-
-                urlInput.addEventListener('input', validateUrlInput);
-                urlInput.addEventListener('paste', () => setTimeout(validateUrlInput, 0));
-
-                const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
-                cancelBtn.addEventListener('click', () => close('cancel'));
-
-                const applyBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Form' });
-                const submit = () => { finish(urlInput.value); close('submit'); };
-                applyBtn.addEventListener('click', submit);
-                urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
-
-                dialog.append(
-                    desc,
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [copyBtn, copyStatus]),
-                    urlInput,
-                    hint,
-                    el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelBtn, applyBtn])
                 );
                 urlInput.focus();
             });
@@ -3671,9 +3916,18 @@
             );
         }
 
-        function openCellsPickerSubwindow(selectionId, selectionTitle, targetCells, onSelectCallback) {
+        function openCellsPickerSubwindow(selectionId, selectionTitle, targetCells, onSelectCallback, onRecolor = null) {
             const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
+            const recolorBtn = onRecolor ? el('button', {
+                className: 'tp-btn',
+                text: '🎨 Recolor',
+                title: 'Adjust color & tint live in workshop'
+            }, {
+                borderColor: '#d4af37',
+                color: '#ffd700',
+                fontWeight: '600'
+            }) : null;
 
             let observer;
             const { dialog, close } = createSubDialog({
@@ -3682,9 +3936,15 @@
                 borderColor: '#d4af37',
                 width: '780px',
                 onClose: () => observer?.disconnect(),
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [searchInput, closeSub])
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [recolorBtn, searchInput, closeSub])
             });
             closeSub.addEventListener('click', () => close('cancel'));
+            if (recolorBtn) {
+                recolorBtn.addEventListener('click', () => {
+                    close('recolor');
+                    onRecolor();
+                });
+            }
 
             const grid = el('div', {}, {
                 display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
@@ -3757,9 +4017,19 @@
             dialog.append(grid, emptyMsg);
             searchInput.focus();
         }
-        function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback) {
+
+        function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback, onRecolor = null) {
             const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
+            const recolorBtn = onRecolor ? el('button', {
+                className: 'tp-btn',
+                text: '🎨 Recolor',
+                title: 'Adjust color & tint live in workshop'
+            }, {
+                borderColor: '#d4af37',
+                color: '#ffd700',
+                fontWeight: '600'
+            }) : null;
 
             let observer;
             const { dialog, close } = createSubDialog({
@@ -3768,9 +4038,15 @@
                 borderColor: '#d4af37',
                 width: '780px',
                 onClose: () => observer?.disconnect(),
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [searchInput, closeSub])
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [recolorBtn, searchInput, closeSub])
             });
             closeSub.addEventListener('click', () => close('cancel'));
+            if (recolorBtn) {
+                recolorBtn.addEventListener('click', () => {
+                    close('recolor');
+                    onRecolor();
+                });
+            }
 
             const grid = el('div', {}, {
                 display: 'grid',
@@ -3921,8 +4197,7 @@
             openResetDialog,
             gatherExportableEntries,
             executeDownload,
-            openDownloadDialog,
-            openCustomTilesUrlDialog,
+            openApplyExportDialog,
             openPresetsDialog,
             openCellsPickerSubwindow,
             openExtraPickerSubwindow,
@@ -4019,49 +4294,7 @@
             }
         }
 
-        async function applyToProfile({ applyCustomTilesAsset, onDone }) {
-            const basePack = State.basePack;
-            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
-            const tilesNeedUpload = State.isTilesModified() || tilesIsLocal;
-            let tilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
-            ? basePack.url
-            : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
-
-            if (tilesNeedUpload) {
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                const cachedUrl = Storage.getCachedUrlForHash(hash);
-
-                if (cachedUrl) {
-                    tilesUrl = cachedUrl;
-                } else {
-                    const customUrl = await Dialogs.openCustomTilesUrlDialog();
-                    if (customUrl === null) return;
-                    if (customUrl.trim()) {
-                        tilesUrl = customUrl.trim();
-                        Storage.saveCachedUrlForHash(hash, tilesUrl);
-                        const loadedImg = await ImageLoader.loadExternalCORS(tilesUrl);
-                        if (loadedImg) {
-                            await applyCustomTilesAsset({ url: tilesUrl, img: loadedImg, label: 'Hosted' });
-                        }
-                    }
-                }
-            }
-
-            const fieldValues = { 'Tiles': tilesUrl };
-            for (const item of Config.ALL_EXTRA_ITEMS) {
-                const val = State.extraAssignments[item.file] ?? null;
-                if (val === null || State.isLocalDataUrl(val)) {
-                    fieldValues[item.formLabel] = '';
-                } else if (State.isCustomUrlAssignment(val)) {
-                    fieldValues[item.formLabel] = val;
-                } else {
-                    const img = await ImageLoader.loadExtraImage(State.packs[val], item.file);
-                    fieldValues[item.formLabel] = img
-                        ? (img.src.startsWith(window.location.origin) ? new URL(img.src).pathname : img.src)
-                    : '';
-                }
-            }
-
+        async function submitFieldValues(fieldValues) {
             const { appRoot, labelToInput } = await openAndMapCustomInputs();
             const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
 
@@ -4080,11 +4313,9 @@
             if (submitBtn && !submitBtn.disabled) {
                 submitBtn.click();
             }
-
-            onDone();
         }
 
-        return { importFromProfile, applyToProfile };
+        return { importFromProfile, submitFieldValues };
     })();
 
     // =========================================================================
@@ -4184,6 +4415,7 @@
         let syncQueue = Promise.resolve();
         function syncAllUI(pushHistory = false) {
             syncQueue = syncQueue.then(async () => {
+                State.pruneRecolorMeta();
                 if (pushHistory) HistoryManager.push();
                 Storage.saveState();
                 syncUndoRedoButtons();
@@ -4212,7 +4444,9 @@
             } else {
                 State.packs.unshift(customPack);
                 customIdx = 0;
-                for (const k of Object.keys(State.cellAssignments)) State.cellAssignments[k] += 1;
+                for (const k of Object.keys(State.cellAssignments)) {
+                    if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
+                }
                 for (const k of Object.keys(State.extraAssignments)) {
                     if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
                 }
@@ -4346,21 +4580,32 @@
 
         const resetBtn = el('button', {
             className: 'tp-btn tp-btn-danger',
-            text: 'Reset...',
-            title: 'Choose which categories to reset back to the current Base pack'
+            text: 'Reset to Base...',
+            title: 'Choose which categories to revert back to the current Base pack'
         });
         const undoBtn = el('button', { className: 'tp-btn', text: '↶', title: 'Undo (Ctrl+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
         const redoBtn = el('button', { className: 'tp-btn', text: '↷', title: 'Redo (Ctrl+Y / Ctrl+Shift+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
         const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save, load, or share mix codes' });
-        const downloadBtn = el('button', {
-            className: 'tp-btn tp-btn-primary',
-            text: 'Download...',
-            title: 'Click to choose files to export • Shift + Click to immediately download full pack as .zip'
+        const applyExportBtn = el('button', {
+            className: 'tp-btn tp-btn-green',
+            text: 'Apply / Export...',
+            title: 'Apply pack to TagPro Profile or download files • Shift + Click to instantly download .zip'
+        }, {
+            padding: '5px 11px',
+            fontWeight: '700',
+            border: '1px solid #66bb6a',
+            boxShadow: '0 0 10px rgba(46, 125, 50, 0.45)',
+            whiteSpace: 'nowrap'
         });
 
         const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
         let matchedTilesUrl = null;
         let hashCheckSeq = 0;
+
+        CanvasEngine.setOnCustomImgLoaded(() => {
+            redrawMainCanvas();
+            syncUploadStatusPill();
+        });
 
         async function syncUploadStatusPill() {
             const seq = ++hashCheckSeq;
@@ -4369,42 +4614,67 @@
             const localExtras = State.getModifiedLocalExtras();
 
             matchedTilesUrl = null;
+            const unhostedFiles = [];
+
             if (tilesNeedCheck) {
                 const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 if (seq !== hashCheckSeq) return;
                 matchedTilesUrl = Storage.getCachedUrlForHash(hash);
                 if (matchedTilesUrl) {
                     await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
+                } else {
+                    unhostedFiles.push('tiles.png');
                 }
             }
 
-            if (localExtras.length > 0) {
-                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
-                uploadStatusPill.textContent = `⚠ ${localExtras.length} extra(s)\nneed upload`;
-                uploadStatusPill.title = 'One or more extra files (portals, boosts, splats, gravity well) use local files and need a hosted URL.';
-                return;
+            for (const item of localExtras) {
+                const img = await ImageLoader.loadExternalCORS(State.extraAssignments[item.file]);
+                if (seq !== hashCheckSeq) return;
+                if (!img) {
+                    unhostedFiles.push(item.file);
+                    continue;
+                }
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth || img.width;
+                c.height = img.naturalHeight || img.height;
+                c.getContext('2d').drawImage(img, 0, 0);
+                const hash = await Storage.computeCanvasHash(c);
+                if (seq !== hashCheckSeq) return;
+                if (!Storage.getCachedUrlForHash(hash)) {
+                    unhostedFiles.push(item.file);
+                }
             }
 
-            if (tilesNeedCheck && !matchedTilesUrl) {
+            if (unhostedFiles.length > 0) {
                 uploadStatusPill.className = 'tp-status-pill tp-status-upload';
-                uploadStatusPill.textContent = '⚠ tiles.png\nneeds upload';
-                uploadStatusPill.title = 'tiles.png has custom edits and must be uploaded (e.g., to Imgur) when applying to Profile.';
+                uploadStatusPill.textContent = unhostedFiles.length === 1
+                    ? `⚠ ${unhostedFiles[0]}\nneeds upload`
+                    : `⚠ ${unhostedFiles.length} files\nneed upload`;
+                uploadStatusPill.title = `Needs hosted URL in Apply / Export...: ${unhostedFiles.join(', ')}`;
+                applyExportBtn.textContent = 'Apply / Export...';
+                applyExportBtn.title = 'Open Apply & Export screen to host modified files • Shift + Click to open dialog anytime';
                 return;
             }
 
             uploadStatusPill.className = 'tp-status-pill tp-status-ready';
             uploadStatusPill.textContent = '✓ No upload\nneeded';
             uploadStatusPill.title = matchedTilesUrl
-                ? `Hosted URL linked (${matchedTilesUrl})—Apply to Profile works in 1 click.`
-                : 'All active files already have direct URLs—Apply to Profile works in 1 click.';
+                ? `Hosted URL linked (${matchedTilesUrl}) — Click to apply in 1 click.`
+                : 'All active files already have direct URLs — Click to apply in 1 click.';
+            applyExportBtn.textContent = 'Apply →';
+            applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Shift + Click to Export / Download files';
         }
 
-        const applyImportBtn = el('button', { className: 'tp-btn tp-btn-purple', text: 'Apply to Profile' });
         const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
 
         function syncResetButtonState() {
             const resetStatus = Dialogs.getResetCategoryStatus();
-            resetBtn.disabled = !Object.values(resetStatus).some(Boolean);
+            const hasChanges = Object.values(resetStatus).some(Boolean);
+            const baseName = State.basePack?.name || 'Base pack';
+            resetBtn.disabled = !hasChanges;
+            resetBtn.title = hasChanges
+                ? `Revert modified categories back to ${baseName}`
+                : `Everything already matches ${baseName}`;
         }
 
         function syncUndoRedoButtons() {
@@ -4418,10 +4688,27 @@
         undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
         presetsBtn.addEventListener('click', () => Dialogs.openPresetsDialog(() => syncAllUI(true)));
-        downloadBtn.addEventListener('click', async e => {
+        applyExportBtn.addEventListener('click', async e => {
+            if (RecolorBar.isEditing) await RecolorBar.commit();
             const entries = await Dialogs.gatherExportableEntries();
-            if (e.shiftKey) await Dialogs.executeDownload(entries, true, downloadBtn);
-            else Dialogs.openDownloadDialog(entries);
+            const unhosted = entries.filter(en => en.needsUpload);
+
+            if (e.shiftKey || unhosted.length > 0) {
+                Dialogs.openApplyExportDialog(entries, {
+                    applyCustomTilesAsset,
+                    onAppliedToProfile: cleanupModal
+                });
+                return;
+            }
+
+            applyExportBtn.disabled = true;
+            applyExportBtn.textContent = 'Applying...';
+            const fieldValues = {};
+            for (const entry of entries) {
+                fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
+            }
+            await ProfileSync.submitFieldValues(fieldValues);
+            cleanupModal();
         });
 
         const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
@@ -4495,6 +4782,24 @@
             MapPreview.setExternalHighlight(null);
         }
 
+        let savedFlashCells = null;
+        let savedFlashExtraFiles = null;
+        let savedFlashTimer = null;
+
+        function triggerTargetSavePulse({ cells = null, files = null }) {
+            if (savedFlashTimer) clearTimeout(savedFlashTimer);
+            savedFlashCells = cells;
+            savedFlashExtraFiles = files ? new Set(files) : null;
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            savedFlashTimer = setTimeout(() => {
+                savedFlashCells = null;
+                savedFlashExtraFiles = null;
+                redrawMainCanvas();
+                refreshAnimHighlights();
+            }, 900);
+        }
+
         function redrawMainCanvas() {
             const ctx = mainCtx;
             ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
@@ -4510,6 +4815,24 @@
             }
 
             ctx.drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+            const editInfo = RecolorBar.activeInfo;
+            if (editInfo?.kind === 'cells' && editInfo.cells.length > 0) {
+                const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 320);
+                ctx.save();
+                ctx.strokeStyle = `rgba(0, 229, 255, ${pulse.toFixed(2)})`;
+                ctx.lineWidth = 2;
+                CanvasEngine.strokePerimeter(ctx, editInfo.cells);
+                ctx.restore();
+            }
+
+            if (savedFlashCells && savedFlashCells.length > 0) {
+                ctx.fillStyle = 'rgba(92, 184, 92, 0.26)';
+                savedFlashCells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                ctx.strokeStyle = '#5cb85c';
+                ctx.lineWidth = 2.5;
+                CanvasEngine.strokePerimeter(ctx, savedFlashCells);
+            }
 
             const active = getActiveSelection();
             if (active) {
@@ -4548,7 +4871,10 @@
                 return;
             }
 
-            const uniquePacks = new Set(active.cells.map(([x, y]) => State.packs[State.cellAssignments[`${x},${y}`]].name));
+            const uniquePacks = new Set(active.cells.map(([x, y]) => {
+                const val = State.cellAssignments[`${x},${y}`];
+                return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+            }));
             const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
 
             tooltip.style.borderColor = active.isSingle ? '#7ee87e' : '#d4af37';
@@ -4637,18 +4963,33 @@
             const pHit = State.previewHoveredTarget;
             const pExtraFile = pHit?.kind === 'extra' ? pHit.file : null;
             const pExtraGroup = pExtraFile ? Config.ANIMATED_GROUPS.find(g => g.items.some(it => it.file === pExtraFile)) : null;
+            const editFiles = RecolorBar.activeInfo?.kind === 'extra' ? RecolorBar.activeInfo.files : null;
 
             document.querySelectorAll('.tp-anim-group-box').forEach(box => {
+                const groupObj = Config.ANIMATED_GROUPS.find(g => g.id === box.dataset.groupId);
+                const isFlashing = savedFlashExtraFiles && groupObj?.items.some(it => savedFlashExtraFiles.has(it.file));
+                const isEditingGroup = editFiles && groupObj?.items.every(it => editFiles.has(it.file));
                 const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !State.isShiftHeld;
                 const isPreviewGroup = pExtraGroup && pExtraGroup.id === box.dataset.groupId && !State.isShiftHeld;
-                box.style.borderColor = (isDirect || isPreviewGroup) ? '#ffd700' : '#444';
-                box.style.backgroundColor = (isDirect || isPreviewGroup) ? '#232015' : '#141414';
+                box.classList.toggle('tp-recolor-active-box', Boolean(isEditingGroup && !isFlashing));
+                box.style.borderColor = isFlashing ? '#5cb85c' : (isEditingGroup ? '#00e5ff' : ((isDirect || isPreviewGroup) ? '#ffd700' : '#444'));
+                box.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect || isPreviewGroup) ? '#232015' : '#141414');
             });
             document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
+                const isFlashing = savedFlashExtraFiles?.has(itemBox.dataset.file);
+                const isEditingItem = editFiles?.size === 1 && editFiles.has(itemBox.dataset.file);
                 const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && State.isShiftHeld;
                 const isPreviewItem = pExtraFile === itemBox.dataset.file;
-                itemBox.style.borderColor = isDirect ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333');
-                itemBox.style.backgroundColor = isDirect ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010');
+                itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
+                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isDirect ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333')));
+                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : (isDirect ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010'));
+            });
+            document.querySelectorAll('.tp-static-extra-box').forEach(slotBox => {
+                const isFlashing = savedFlashExtraFiles?.has(slotBox.dataset.file);
+                const isEditingStatic = editFiles?.has(slotBox.dataset.file);
+                slotBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingStatic && !isFlashing));
+                slotBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingStatic ? '#00e5ff' : '#444');
+                slotBox.style.backgroundColor = isFlashing ? '#1a2d1a' : '#141414';
             });
         }
 
@@ -4756,7 +5097,17 @@
                     tooltip.style.left = '-9999px';
                     const targets = State.isShiftHeld ? [targetItem] : group.items;
                     const label = State.isShiftHeld ? targetItem.label : group.name;
-                    Dialogs.openExtraPickerSubwindow(label, targets, false, () => syncAllUI(true));
+                    if (RecolorBar.isToolMode || e.altKey) {
+                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets });
+                        return;
+                    }
+                    Dialogs.openExtraPickerSubwindow(
+                        label,
+                        targets,
+                        false,
+                        () => syncAllUI(true),
+                        () => RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets })
+                    );
                 });
 
                 if (isAllDefault) {
@@ -4864,7 +5215,7 @@
                     }) : null
                 ]);
 
-                const slotBox = el('div', {}, {
+                const slotBox = el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
                     backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
                     padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
                 }, [
@@ -4903,11 +5254,21 @@
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
                 });
-                slotBox.addEventListener('click', () => {
+                slotBox.addEventListener('click', e => {
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
-                    Dialogs.openExtraPickerSubwindow(item.label, [item], true, () => syncAllUI(true));
+                    if (RecolorBar.isToolMode || e.altKey) {
+                        RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] });
+                        return;
+                    }
+                    Dialogs.openExtraPickerSubwindow(
+                        item.label,
+                        [item],
+                        true,
+                        () => syncAllUI(true),
+                        () => RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] })
+                    );
                 });
                 attachFileDropZone(slotBox, [item.file], async res => {
                     State.extraAssignments[item.file] = res.dataUrl;
@@ -4917,11 +5278,6 @@
                 staticExtrasBar.appendChild(slotBox);
             });
         }
-
-        applyImportBtn.addEventListener('click', () => ProfileSync.applyToProfile({
-            applyCustomTilesAsset,
-            onDone: cleanupModal
-        }));
 
         const onKeyChange = e => {
             if (e.shiftKey !== State.isShiftHeld) {
@@ -4951,6 +5307,8 @@
                     const topModal = subModals[subModals.length - 1];
                     if (typeof topModal._tpClose === 'function') topModal._tpClose('escape');
                     else topModal.remove();
+                } else if (RecolorBar.isArmed) {
+                    RecolorBar.setToolMode(false);
                 } else {
                     cleanupModal();
                 }
@@ -4958,7 +5316,7 @@
             }
             if (e.type === 'keydown' && (e.ctrlKey || e.metaKey)) {
                 const tag = document.activeElement?.tagName;
-                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                if (tag === 'INPUT' || tag === 'TEXTAREA' || RecolorBar.isEditing || document.querySelector('[data-tp-submodal="true"]')) return;
 
                 const key = e.key.toLowerCase();
                 if (key === 'z' && !e.shiftKey) {
@@ -5007,7 +5365,17 @@
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
-            Dialogs.openCellsPickerSubwindow(active.id, active.title, active.cells, () => syncAllUI(true));
+            if (RecolorBar.isToolMode || e.altKey) {
+                RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells });
+                return;
+            }
+            Dialogs.openCellsPickerSubwindow(
+                active.id,
+                active.title,
+                active.cells,
+                () => syncAllUI(true),
+                () => RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells })
+            );
         });
 
         mainCanvas.addEventListener('contextmenu', async e => {
@@ -5016,7 +5384,7 @@
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
             const entries = await Dialogs.gatherExportableEntries();
-            Dialogs.openDownloadDialog(entries);
+            Dialogs.openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile: cleanupModal });
         });
 
         function cleanupModal() {
@@ -5031,14 +5399,678 @@
             window.removeEventListener('keyup', onKeyChange);
             document.removeEventListener('click', onDocClickCloseBase);
             window.removeEventListener('blur', onWinBlurCloseBase);
+            RecolorBar.destroy();
             tooltip.remove();
             backdrop.remove();
         }
 
         closeBtn.addEventListener('click', cleanupModal);
-        backdrop.addEventListener('click', e => { if (e.target === backdrop) cleanupModal(); });
+        backdrop.addEventListener('click', e => {
+            if (RecolorBar.isArmed) {
+                const clickedValidTarget = e.target === mainCanvas
+                || e.target === MapPreview.canvas
+                || e.target.closest('.tp-anim-group-box, .tp-static-extra-box')
+                || recolorToolBtn.contains(e.target);
+
+                if (!clickedValidTarget) {
+                    RecolorBar.setToolMode(false);
+                    return;
+                }
+            }
+            if (e.target === backdrop) cleanupModal();
+        });
         backdrop.addEventListener('dragover', e => e.preventDefault());
         backdrop.addEventListener('drop', e => e.preventDefault());
+
+        const RecolorBar = (() => {
+            let isToolMode = false;
+            let activeTarget = null;
+            let isPoppedOut = false;
+            let barBorderTimer = null;
+            let toastTimer = null;
+            let previewSeq = 0;
+            let previewRafPending = false;
+            let hasChanged = false;
+            let editPulseRaf = null;
+
+            const DEFAULT_PARAMS = {
+                hue: 0, sat: 100, bright: 100, contrast: 100,
+                tintEnabled: false, tintColor: '#00e5ff', tintStrength: 60,
+                circleMask: false, circleRadius: 19
+            };
+            const state = { ...DEFAULT_PARAMS };
+            const isDefaultParams = (p = state) =>
+            p.hue === 0 && p.sat === 100 && p.bright === 100 && p.contrast === 100 && !p.tintEnabled && !p.circleMask;
+
+            const gripHandle = el('span', { text: '⋮⋮', title: 'Drag to pop out / move Recolor bar' }, {
+                color: '#888', fontSize: '13px', cursor: 'grab', userSelect: 'none', paddingRight: '4px'
+            });
+            const targetBadge = el('strong', { text: 'No target selected' }, {
+                fontSize: '12px', color: '#ffd700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: '0'
+            });
+            const saveToast = el('span', {}, {
+                fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
+                border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
+                transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
+            });
+
+            const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
+                padding: '2px 7px', fontSize: '11px', display: 'none', whiteSpace: 'nowrap'
+            });
+            const resetSlidersBtn = el('button', { className: 'tp-btn', text: 'Reset' }, { padding: '2px 8px', fontSize: '11px' });
+            const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
+                padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
+                border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
+            });
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '2px 8px', fontSize: '11px' });
+
+            const bar = el('div', {}, {
+                display: 'none', flexDirection: 'column', gap: '7px',
+                backgroundColor: '#181a1f', border: '2px solid #00e5ff', borderRadius: '6px',
+                padding: '8px 10px', width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '94vw',
+                boxSizing: 'border-box', transition: 'border-color 0.25s ease', zIndex: '10002'
+            });
+
+            function flashSavedFeedback(savedTitle, pulsePayload) {
+                saveToast.textContent = `✓ Applied to ${savedTitle}`;
+                saveToast.style.opacity = '1';
+                bar.style.borderColor = '#5cb85c';
+                if (toastTimer) clearTimeout(toastTimer);
+                if (barBorderTimer) clearTimeout(barBorderTimer);
+                toastTimer = setTimeout(() => { saveToast.style.opacity = '0'; }, 1900);
+                barBorderTimer = setTimeout(() => { bar.style.borderColor = '#00e5ff'; }, 900);
+                triggerTargetSavePulse(pulsePayload);
+            }
+
+            function dockInline() {
+                isPoppedOut = false;
+                dockBtn.style.display = 'none';
+                Object.assign(bar.style, {
+                    position: 'static', left: '', top: '', width: `${Config.COLS * Config.TILE_SIZE}px`,
+                    boxShadow: 'none'
+                });
+            }
+
+            function popOutAt(left, top) {
+                isPoppedOut = true;
+                dockBtn.style.display = 'inline-block';
+                Object.assign(bar.style, {
+                    position: 'fixed',
+                    left: `${Math.max(8, Math.min(window.innerWidth - 560, left))}px`,
+                    top: `${Math.max(8, Math.min(window.innerHeight - 130, top))}px`,
+                    width: '550px',
+                    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.85)'
+                });
+            }
+
+            dockBtn.addEventListener('click', dockInline);
+            const onWinResizeClamp = () => {
+                if (!isPoppedOut) return;
+                const rect = bar.getBoundingClientRect();
+                popOutAt(rect.left, rect.top);
+            };
+            window.addEventListener('resize', onWinResizeClamp);
+
+            let dragStart = null;
+            gripHandle.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const rect = bar.getBoundingClientRect();
+                dragStart = { mouseX: e.clientX, mouseY: e.clientY, boxX: rect.left, boxY: rect.top };
+                gripHandle.style.cursor = 'grabbing';
+                gripHandle.setPointerCapture(e.pointerId);
+            });
+            gripHandle.addEventListener('pointermove', e => {
+                if (!dragStart) return;
+                const dx = e.clientX - dragStart.mouseX;
+                const dy = e.clientY - dragStart.mouseY;
+                if (!isPoppedOut && Math.hypot(dx, dy) >= 12) {
+                    popOutAt(dragStart.boxX + dx, dragStart.boxY + dy);
+                } else if (isPoppedOut) {
+                    popOutAt(dragStart.boxX + dx, dragStart.boxY + dy);
+                }
+            });
+            const endGripDrag = e => {
+                if (e?.pointerId !== undefined && gripHandle.hasPointerCapture?.(e.pointerId)) {
+                    gripHandle.releasePointerCapture(e.pointerId);
+                }
+                dragStart = null;
+                gripHandle.style.cursor = 'grab';
+            };
+            gripHandle.addEventListener('pointerup', endGripDrag);
+            gripHandle.addEventListener('pointercancel', endGripDrag);
+
+            const makeSlider = (label, min, max, step, unit, defaultVal, getter, setter) => {
+                const valSpan = el('span', { text: `${getter()}${unit}` }, { fontSize: '11px', color: '#bbb', minWidth: '38px', textAlign: 'right' });
+                const input = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(getter()) }, {
+                    flex: '1', accentColor: '#ffd700', cursor: 'pointer', minWidth: '70px'
+                });
+                const resetThis = () => {
+                    if (getter() === defaultVal) return;
+                    setter(defaultVal);
+                    input.value = String(defaultVal);
+                    valSpan.textContent = `${defaultVal}${unit}`;
+                    scheduleLivePreview();
+                };
+                input.addEventListener('input', () => {
+                    setter(Number(input.value));
+                    valSpan.textContent = `${getter()}${unit}`;
+                    scheduleLivePreview();
+                });
+                const wrap = el('label', { title: `Right-click or double-click to reset ${label}` }, {
+                    display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#ccc'
+                }, [
+                    el('span', { text: label }, { minWidth: '52px', fontWeight: '600' }),
+                    input,
+                    valSpan
+                ]);
+                wrap.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
+                wrap.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
+                return {
+                    wrap,
+                    sync: () => { input.value = String(getter()); valSpan.textContent = `${getter()}${unit}`; }
+                };
+            };
+
+            const hueCtl = makeSlider('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; });
+            const satCtl = makeSlider('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
+            const briCtl = makeSlider('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
+            const conCtl = makeSlider('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
+
+            const tintCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
+            const tintPicker = el('input', { type: 'color', value: state.tintColor }, {
+                width: '24px', height: '20px', padding: '0', border: '1px solid #555', background: 'none', cursor: 'pointer'
+            });
+            const tintStrInput = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(state.tintStrength) }, {
+                width: '65px', accentColor: '#ffd700', cursor: 'pointer'
+            });
+            const tintValSpan = el('span', { text: `${state.tintStrength}%` }, { fontSize: '11px', color: '#bbb', minWidth: '30px' });
+            const resetTintSection = e => {
+                e.preventDefault();
+                if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === DEFAULT_PARAMS.tintStrength) return;
+                state.tintEnabled = false;
+                state.tintColor = DEFAULT_PARAMS.tintColor;
+                state.tintStrength = DEFAULT_PARAMS.tintStrength;
+                tintCb.checked = false;
+                tintPicker.value = state.tintColor;
+                tintStrInput.value = String(state.tintStrength);
+                tintValSpan.textContent = `${state.tintStrength}%`;
+                scheduleLivePreview();
+            };
+            [tintCb, tintPicker, tintStrInput, tintValSpan].forEach(node => {
+                node.title = 'Right-click to reset Colorize / Tint';
+                node.addEventListener('contextmenu', resetTintSection);
+            });
+
+            const maskCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
+            const maskRadInput = el('input', { type: 'range', min: '14', max: '20', step: '0.5', value: String(state.circleRadius) }, {
+                width: '60px', accentColor: '#ffd700', cursor: 'pointer'
+            });
+            const maskValSpan = el('span', { text: `${state.circleRadius}px` }, { fontSize: '11px', color: '#bbb', minWidth: '34px' });
+            const resetMaskSection = e => {
+                e.preventDefault();
+                const defaultRad = Math.max(Number(maskRadInput.min), DEFAULT_PARAMS.circleRadius);
+                if (!state.circleMask && state.circleRadius === defaultRad) return;
+                state.circleMask = false;
+                state.circleRadius = defaultRad;
+                maskCb.checked = false;
+                maskRadInput.value = String(defaultRad);
+                maskValSpan.textContent = `${defaultRad}px`;
+                scheduleLivePreview();
+            };
+            [maskCb, maskRadInput, maskValSpan].forEach(node => {
+                node.title = 'Right-click to reset Circle Mask';
+                node.addEventListener('contextmenu', resetMaskSection);
+            });
+
+            maskCb.addEventListener('change', () => { state.circleMask = maskCb.checked; scheduleLivePreview(); });
+            maskRadInput.addEventListener('input', () => {
+                state.circleRadius = Number(maskRadInput.value);
+                maskValSpan.textContent = `${state.circleRadius}px`;
+                if (!state.circleMask) { state.circleMask = true; maskCb.checked = true; }
+                scheduleLivePreview();
+            });
+
+            tintCb.addEventListener('change', () => { state.tintEnabled = tintCb.checked; scheduleLivePreview(); });
+            tintPicker.addEventListener('input', () => { state.tintColor = tintPicker.value; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
+            tintStrInput.addEventListener('input', () => { state.tintStrength = Number(tintStrInput.value); tintValSpan.textContent = `${state.tintStrength}%`; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
+
+            function persistDraft() {
+                if (!activeTarget) {
+                    State.activeRecolorDraft = null;
+                } else {
+                    State.activeRecolorDraft = {
+                        target: activeTarget.kind === 'cells'
+                        ? { kind: 'cells', title: activeTarget.title, cells: activeTarget.cells }
+                        : { kind: 'extra', title: activeTarget.title, items: activeTarget.items },
+                        params: { ...state }
+                    };
+                }
+                Storage.saveState();
+            }
+
+            function scheduleLivePreview() {
+                hasChanged = true;
+                persistDraft();
+                if (previewRafPending) return;
+                previewRafPending = true;
+                requestAnimationFrame(() => {
+                    previewRafPending = false;
+                    renderLivePreview();
+                });
+            }
+
+            const loadParams = (params = DEFAULT_PARAMS) => {
+                Object.assign(state, DEFAULT_PARAMS, params);
+                state.circleRadius = Math.max(Number(maskRadInput.min), Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
+                hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
+                tintCb.checked = state.tintEnabled;
+                tintPicker.value = state.tintColor;
+                tintStrInput.value = String(state.tintStrength);
+                tintValSpan.textContent = `${state.tintStrength}%`;
+                maskCb.checked = state.circleMask; maskRadInput.value = String(state.circleRadius); maskValSpan.textContent = `${state.circleRadius}px`;
+            };
+
+            const getFilterOpts = () => ({
+                hue: state.hue,
+                sat: state.sat,
+                bright: state.bright,
+                contrast: state.contrast,
+                tintColor: state.tintColor,
+                tintAlpha: state.tintEnabled ? (state.tintStrength / 100) : 0
+            });
+
+            async function renderLivePreview() {
+                if (!activeTarget) return;
+                const seq = ++previewSeq;
+                const opts = getFilterOpts();
+                if (activeTarget.kind === 'cells') {
+                    const outCanvas = document.createElement('canvas');
+                    outCanvas.width = CanvasEngine.compositeCanvas.width;
+                    outCanvas.height = CanvasEngine.compositeCanvas.height;
+                    const outCtx = outCanvas.getContext('2d');
+                    outCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+
+                    const filtered = document.createElement('canvas');
+                    filtered.width = outCanvas.width;
+                    filtered.height = outCanvas.height;
+                    CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, opts);
+                    if (state.circleMask) {
+                        const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                        CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: isMars });
+                    }
+
+                    const T = Config.TILE_SIZE;
+                    activeTarget.cells.forEach(([x, y]) => {
+                        outCtx.clearRect(x * T, y * T, T, T);
+                        outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                    });
+
+                    const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
+                    mainCompositeCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+                    mainCompositeCtx.drawImage(outCanvas, 0, 0);
+                    redrawMainCanvas();
+                    if (previewCb.checked) MapPreview.render();
+                } else if (activeTarget.kind === 'extra') {
+                    const nextAssignments = {};
+                    for (const item of activeTarget.items) {
+                        const snapImg = activeTarget.extraSnapshots.get(item.file);
+                        if (!snapImg) continue;
+                        if (isDefaultParams()) {
+                            nextAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                            continue;
+                        }
+                        const c = document.createElement('canvas');
+                        c.width = snapImg.naturalWidth;
+                        c.height = snapImg.naturalHeight;
+                        CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), c.width, c.height, opts);
+                        if (state.circleMask && item.file !== 'splats.png') {
+                            CanvasEngine.applyCircleMask(c.getContext('2d'), c.width, c.height, { radius: state.circleRadius });
+                        }
+
+                        const dataUrl = c.toDataURL('image/png');
+                        await ImageLoader.loadExternalCORS(dataUrl);
+                        if (seq !== previewSeq || !activeTarget) return;
+                        nextAssignments[item.file] = dataUrl;
+                    }
+                    Object.assign(State.extraAssignments, nextAssignments);
+                    refreshBottomBars();
+                    if (previewCb.checked) {
+                        await MapPreview.refreshExtras();
+                        if (seq !== previewSeq || !activeTarget) return;
+                        MapPreview.render();
+                    }
+                }
+            }
+
+            async function commitCurrent(closeAfter = false) {
+                if (!activeTarget) return false;
+                if (!hasChanged) {
+                    activeTarget = null;
+                    loadParams(DEFAULT_PARAMS);
+                    syncToolButtonStyle();
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    if (closeAfter) close();
+                    return false;
+                }
+
+                const savedTitle = activeTarget.title;
+                const pulsePayload = activeTarget.kind === 'cells'
+                ? { cells: activeTarget.cells }
+                : { files: activeTarget.items.map(it => it.file) };
+                const resetToOriginal = isDefaultParams();
+                const savedParams = { ...state };
+
+                if (activeTarget.kind === 'cells') {
+                    if (resetToOriginal) {
+                        activeTarget.cells.forEach(([x, y]) => {
+                            State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
+                            State.clearCellRecolor(x, y);
+                        });
+                    } else {
+                        const outCanvas = document.createElement('canvas');
+                        outCanvas.width = CanvasEngine.compositeCanvas.width;
+                        outCanvas.height = CanvasEngine.compositeCanvas.height;
+                        const outCtx = outCanvas.getContext('2d');
+                        outCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+
+                        const filtered = document.createElement('canvas');
+                        filtered.width = outCanvas.width;
+                        filtered.height = outCanvas.height;
+                        CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, getFilterOpts());
+                        if (state.circleMask) {
+                            const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: isMars });
+                        }
+
+                        const T = Config.TILE_SIZE;
+                        activeTarget.cells.forEach(([x, y]) => {
+                            outCtx.clearRect(x * T, y * T, T, T);
+                            outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                        });
+
+                        const dataUrl = outCanvas.toDataURL('image/png');
+                        const img = await ImageLoader.loadExternalCORS(dataUrl);
+                        if (img) CanvasEngine.registerCustomCellImage(dataUrl, img);
+                        activeTarget.cells.forEach(([x, y]) => {
+                            State.cellAssignments[`${x},${y}`] = dataUrl;
+                            State.recolorMeta[`cell:${x},${y}`] = {
+                                source: activeTarget.origSources.get(`${x},${y}`),
+                                params: { ...savedParams }
+                            };
+                        });
+                    }
+                } else if (activeTarget.kind === 'extra') {
+                    for (const item of activeTarget.items) {
+                        if (resetToOriginal) {
+                            State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                            State.clearExtraRecolor(item.file);
+                        } else {
+                            State.recolorMeta[`extra:${item.file}`] = {
+                                source: activeTarget.origSources.get(item.file) ?? null,
+                                params: { ...savedParams }
+                            };
+                        }
+                    }
+                }
+
+                activeTarget = null;
+                loadParams(DEFAULT_PARAMS);
+                syncToolButtonStyle();
+                await syncAllUI(true);
+                flashSavedFeedback(savedTitle, pulsePayload);
+                if (closeAfter) close();
+                return true;
+            }
+
+            async function revertCurrent() {
+                if (!activeTarget) return;
+                if (activeTarget.kind === 'cells') {
+                    for (const [key, val] of activeTarget.prevAssignments.entries()) {
+                        State.cellAssignments[key] = val;
+                    }
+                    CanvasEngine.rebuildComposite();
+                    redrawMainCanvas();
+                    if (previewCb.checked) MapPreview.render();
+                } else if (activeTarget.kind === 'extra') {
+                    for (const item of activeTarget.items) {
+                        State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
+                    }
+                    refreshBottomBars();
+                    if (previewCb.checked) {
+                        await MapPreview.refreshExtras();
+                        MapPreview.render();
+                    }
+                }
+            }
+
+            async function openForTarget(nextTarget) {
+                if (activeTarget) await commitCurrent(false);
+                hasChanged = false;
+                isToolMode = true;
+
+                if (nextTarget.kind === 'cells') {
+                    const prevAssignments = new Map();
+                    const origSources = new Map();
+                    const T = Config.TILE_SIZE;
+
+                    const firstCell = nextTarget.cells.at(0);
+                    const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
+                    const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                    const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
+                    maskRadInput.min = isPhysicsBall ? '19' : '14';
+                    const loadedParams = { ...(firstMeta?.params || DEFAULT_PARAMS) };
+                    if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
+                    loadParams(loadedParams);
+
+                    const unmodifiedComposite = document.createElement('canvas');
+                    unmodifiedComposite.width = CanvasEngine.compositeCanvas.width;
+                    unmodifiedComposite.height = CanvasEngine.compositeCanvas.height;
+                    const uCtx = unmodifiedComposite.getContext('2d');
+                    uCtx.drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+                    for (const [x, y] of nextTarget.cells) {
+                        const key = `${x},${y}`;
+                        const curVal = State.cellAssignments[key];
+                        prevAssignments.set(key, curVal);
+
+                        const meta = State.recolorMeta[`cell:${key}`];
+                        const origVal = meta ? meta.source : curVal;
+                        origSources.set(key, origVal);
+
+                        if (meta) {
+                            uCtx.clearRect(x * T, y * T, T, T);
+                            if (State.isCellCustom(origVal)) {
+                                const cImg = await ImageLoader.loadExternalCORS(origVal);
+                                if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                            } else {
+                                const pImg = await ImageLoader.loadPackImage(State.packs[origVal]);
+                                if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                            }
+                        }
+                    }
+
+                    activeTarget = { ...nextTarget, prevAssignments, origSources, unmodifiedComposite };
+                } else {
+                    const prevAssignments = new Map();
+                    const origSources = new Map();
+                    const extraSnapshots = new Map();
+
+                    const firstItem = nextTarget.items.at(0);
+                    const firstMeta = firstItem ? State.recolorMeta[`extra:${firstItem.file}`] : null;
+                    maskRadInput.min = '14';
+                    loadParams(firstMeta?.params || DEFAULT_PARAMS);
+
+                    for (const item of nextTarget.items) {
+                        const curVal = State.extraAssignments[item.file] ?? null;
+                        prevAssignments.set(item.file, curVal);
+
+                        const meta = State.recolorMeta[`extra:${item.file}`];
+                        const origVal = meta ? meta.source : curVal;
+                        origSources.set(item.file, origVal);
+
+                        let origImg = null;
+                        if (origVal === null) {
+                            origImg = await ImageLoader.loadExternalCORS(`/images/${item.file}`);
+                        } else if (State.isCustomUrlAssignment(origVal)) {
+                            origImg = await ImageLoader.loadExternalCORS(origVal);
+                        } else if (State.packs[origVal]) {
+                            origImg = await ImageLoader.loadExtraImage(State.packs[origVal], item.file);
+                        }
+                        if (origImg) extraSnapshots.set(item.file, origImg);
+                    }
+                    activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots };
+                }
+
+                targetBadge.textContent = `Recoloring: ${activeTarget.title}`;
+                bar.style.display = 'flex';
+                syncToolButtonStyle();
+                persistDraft();
+                redrawMainCanvas();
+                refreshAnimHighlights();
+
+                if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
+                if (activeTarget.kind === 'cells') {
+                    const tickEditPulse = () => {
+                        if (!activeTarget || activeTarget.kind !== 'cells') {
+                            editPulseRaf = null;
+                            return;
+                        }
+                        redrawMainCanvas();
+                        editPulseRaf = requestAnimationFrame(tickEditPulse);
+                    };
+                    editPulseRaf = requestAnimationFrame(tickEditPulse);
+                }
+            }
+
+            const RECOLOR_CURSOR = (() => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
+                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, crosshair`;
+            })();
+
+            function syncToolButtonStyle() {
+                const isArmed = isToolMode && !activeTarget;
+                const isEditing = Boolean(activeTarget);
+
+                recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
+                if (isArmed) {
+                    recolorToolBtn.textContent = '🎨 Pick tiles...';
+                    recolorToolBtn.style.borderColor = '#ffd700';
+                    recolorToolBtn.style.color = '#ffd700';
+                    recolorToolBtn.style.backgroundColor = '#2b2616';
+                } else if (isEditing) {
+                    recolorToolBtn.textContent = '🎨 Editing';
+                    recolorToolBtn.style.borderColor = '#ffd700';
+                    recolorToolBtn.style.color = '#ffd700';
+                    recolorToolBtn.style.backgroundColor = '#2b2616';
+                } else {
+                    recolorToolBtn.textContent = '🎨 Recolor';
+                    recolorToolBtn.style.borderColor = '#555';
+                    recolorToolBtn.style.color = '#ddd';
+                    recolorToolBtn.style.backgroundColor = '#2a2a2a';
+                }
+
+                const targetCursor = isToolMode ? RECOLOR_CURSOR : 'pointer';
+                canvasWrap.style.cursor = targetCursor;
+                document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
+                    box.style.cursor = targetCursor;
+                });
+                MapPreview.canvas.style.cursor = targetCursor;
+            }
+
+            function close() {
+                if (editPulseRaf) {
+                    cancelAnimationFrame(editPulseRaf);
+                    editPulseRaf = null;
+                }
+                activeTarget = null;
+                isToolMode = false;
+                syncToolButtonStyle();
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                loadParams(DEFAULT_PARAMS);
+                bar.style.display = 'none';
+                dockInline();
+                State.activeRecolorDraft = null;
+                Storage.saveState();
+            }
+
+            resetSlidersBtn.addEventListener('click', async () => {
+                if (!isDefaultParams()) hasChanged = true;
+                loadParams(DEFAULT_PARAMS);
+                persistDraft();
+                await renderLivePreview();
+            });
+            applyBtn.addEventListener('click', () => commitCurrent(true));
+            cancelBtn.addEventListener('click', async () => {
+                await revertCurrent();
+                close();
+            });
+
+            bar.append(
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
+                    gripHandle,
+                    targetBadge,
+                    saveToast,
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto' }, [
+                        dockBtn, resetSlidersBtn, cancelBtn, applyBtn
+                    ])
+                ]),
+                el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px 14px' }, [
+                    hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
+                ]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #2e323b', paddingTop: '5px' }, [
+                    el('label', {}, { display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer' }, [
+                        tintCb, el('span', { text: 'Colorize / Tint' })
+                    ]),
+                    tintPicker,
+                    tintStrInput,
+                    tintValSpan,
+                    el('span', { text: '|' }, { color: '#3b404c', margin: '0 2px' }),
+                    el('label', { title: 'Punch out square background into a transparent circle' }, {
+                        display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
+                    }, [maskCb, el('span', { text: 'Circle Mask' })]),
+                    maskRadInput,
+                    maskValSpan
+                ])
+            );
+
+            return {
+                bar,
+                get isToolMode() { return isToolMode; },
+                get isArmed() { return isToolMode && !activeTarget; },
+                get isEditing() { return Boolean(activeTarget); },
+                get activeInfo() {
+                    if (!activeTarget) return null;
+                    return activeTarget.kind === 'cells'
+                        ? { kind: 'cells', cells: activeTarget.cells }
+                    : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)) };
+                },
+                get cursor() { return isToolMode ? RECOLOR_CURSOR : 'pointer'; },
+                setToolMode(val) {
+                    isToolMode = Boolean(val);
+                    syncToolButtonStyle();
+                    if (!isToolMode && activeTarget) {
+                        commitCurrent(true);
+                    }
+                },
+                openForTarget,
+                async restoreDraft() {
+                    const draft = State.activeRecolorDraft;
+                    if (!draft?.target) return;
+                    await openForTarget(draft.target);
+                    loadParams(draft.params);
+                    await renderLivePreview();
+                },
+                commit: () => commitCurrent(true),
+                close,
+                destroy() {
+                    window.removeEventListener('resize', onWinResizeClamp);
+                }
+            };
+        })();
 
         const isPreviewOpenInit = (() => {
             try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
@@ -5050,7 +6082,7 @@
             { id: 'light', label: 'Light' }
         ];
         const bgButtons = bgModes.map(m => {
-            const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 7px', fontSize: '11px' });
+            const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 6px', fontSize: '11px' });
             b.addEventListener('click', () => {
                 CanvasEngine.setBgMode(m.id);
                 syncBgButtons();
@@ -5079,36 +6111,47 @@
         const previewCb = el('input', { type: 'checkbox', checked: isPreviewOpenInit }, {
             accentColor: '#3a7bd5', cursor: 'pointer', margin: '0'
         });
-        const previewToggleLabel = el('label', {}, {
+        const previewToggleLabel = el('label', { title: 'Toggle Live Map Preview' }, {
             display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600',
-            color: '#ccc', cursor: 'pointer', userSelect: 'none',
-            padding: '4px 8px', backgroundColor: '#252525', border: '1px solid #444', borderRadius: '4px'
-        }, [previewCb, el('span', { text: 'Map Preview' })]);
+            color: '#ccc', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
+            padding: '4px 7px', backgroundColor: '#252525', border: '1px solid #444', borderRadius: '4px'
+        }, [previewCb, el('span', { text: 'Preview' })]);
+
+        const recolorToolBtn = el('button', {
+            className: 'tp-btn',
+            text: '🎨 Recolor',
+            title: 'Toggle Recolor tool (or Alt+Click any tile/extra/preview item)'
+        }, { padding: '5px 8px', whiteSpace: 'nowrap' });
+        recolorToolBtn.addEventListener('click', () => RecolorBar.setToolMode(!RecolorBar.isToolMode));
+
+        [resetBtn, applyExportBtn].forEach(b => {
+            b.style.padding = '5px 9px';
+            b.style.whiteSpace = 'nowrap';
+        });
 
         const topBarWidth = `${Config.COLS * Config.TILE_SIZE}px`;
         const centerControls = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', margin: '0 auto' }, [baseWrapper, presetsBtn]);
         const headerRightCluster = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [uploadStatusPill, closeBtn]);
         const headerTopRow = el('div', {}, { display: 'flex', alignItems: 'center', width: '100%' }, [title, centerControls, headerRightCluster]);
-        const controls = el('div', {}, { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', width: '100%' }, [
-            resetBtn, undoBtn, redoBtn, bgGroup, previewToggleLabel, downloadBtn, applyImportBtn
+        const controls = el('div', {}, { display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: '5px', width: '100%' }, [
+            resetBtn, undoBtn, redoBtn, recolorToolBtn, bgGroup, previewToggleLabel, applyExportBtn
         ]);
         const topBar = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             width: topBarWidth, maxWidth: '100%', borderBottom: '1px solid #333', paddingBottom: '10px'
         }, [headerTopRow, controls]);
-
         const footerLegend = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '18px', fontSize: '11px',
             color: '#999', borderTop: '1px solid #333', paddingTop: '8px', width: topBarWidth, maxWidth: '100%'
         }, [
             el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700' }), ' Swap Group']),
             el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Swap Single Tile']),
-            el('span', {}, {}, [el('b', { text: 'Shift + Download:' }, { color: '#7ab8ff' }), ' Instant Full .zip'])
+            el('span', {}, {}, [el('b', { text: 'Shift + Apply:' }, { color: '#7ab8ff' }), ' Export / Download'])
         ]);
 
         const leftPane = el('div', {}, {
             display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: '0'
-        }, [topBar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
+        }, [topBar, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
 
         const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
             padding: '3px 7px', fontSize: '11px'
@@ -5184,7 +6227,7 @@
             const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
             const overBall = Boolean(MapPreview.findBallAt(px, py));
 
-            MapPreview.canvas.style.cursor = overBall ? 'grab' : 'pointer';
+            MapPreview.canvas.style.cursor = RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer');
             State.previewHoveredTarget = hit;
             MapPreview.setHoveredTile(hit ? hit.highlight : null);
             redrawMainCanvas();
@@ -5305,9 +6348,29 @@
             tooltip.style.left = '-9999px';
 
             if (hit.kind === 'cells') {
-                Dialogs.openCellsPickerSubwindow(hit.id, hit.title, hit.cells, () => syncAllUI(true));
+                if (RecolorBar.isToolMode || e.altKey) {
+                    RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells });
+                    return;
+                }
+                Dialogs.openCellsPickerSubwindow(
+                    hit.id,
+                    hit.title,
+                    hit.cells,
+                    () => syncAllUI(true),
+                    () => RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells })
+                );
             } else if (hit.kind === 'extra') {
-                Dialogs.openExtraPickerSubwindow(hit.title, hit.items, hit.isStatic, () => syncAllUI(true));
+                if (RecolorBar.isToolMode || e.altKey) {
+                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items });
+                    return;
+                }
+                Dialogs.openExtraPickerSubwindow(
+                    hit.title,
+                    hit.items,
+                    hit.isStatic,
+                    () => syncAllUI(true),
+                    () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items })
+                );
             }
         });
 
@@ -5343,6 +6406,7 @@
         document.body.appendChild(backdrop);
 
         await syncAllUI(true);
+        await RecolorBar.restoreDraft();
         if (previewCb.checked) MapPreview.startLoop();
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
