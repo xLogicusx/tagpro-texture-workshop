@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.5
+// @version      1.3.6
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.5',
+        VERSION: '1.3.6',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -2698,7 +2698,9 @@
                 .tp-recolor-active-box {
                     animation: tpActiveEditPulse 1.8s ease-in-out infinite;
                 }
-
+                .tp-recolor-bar-intro {
+                    animation: tpActiveEditPulse 0.65s ease-in-out 2;
+                }
             `;
             document.head.appendChild(style);
         }
@@ -6195,6 +6197,9 @@
 
                 targetBadge.textContent = `Recoloring: ${activeTarget.title}`;
                 bar.style.display = 'flex';
+                bar.classList.remove('tp-recolor-bar-intro');
+                void bar.offsetWidth;
+                bar.classList.add('tp-recolor-bar-intro');
                 syncToolButtonStyle();
                 persistDraft(true);
                 redrawMainCanvas();
