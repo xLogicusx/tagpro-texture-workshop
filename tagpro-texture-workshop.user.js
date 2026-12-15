@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.2
+// @version      1.3.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.2',
+        VERSION: '1.3.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -524,11 +524,29 @@
             }
         }
 
-        function serializeExtraValue(val) {
+        function serializeSourceRef(val) {
             if (val === null || val === undefined) return null;
             if (State.isLocalDataUrl(val)) return '__local_unhosted__';
             if (State.isCustomUrlAssignment(val)) return `${Config.CUSTOM_EXTRA_PREFIX}${val}`;
             return State.packs[val]?.slug ?? null;
+        }
+
+        function compactParams(p) {
+            const out = {};
+            if (p.hue) out.h = p.hue;
+            if (p.sat !== 100) out.s = p.sat;
+            if (p.bright !== 100) out.b = p.bright;
+            if (p.contrast !== 100) out.c = p.contrast;
+            if (p.tintEnabled) {
+                out.te = 1;
+                out.tc = p.tintColor;
+                out.ts = p.tintStrength;
+            }
+            if (p.circleMask) {
+                out.cm = 1;
+                out.cr = p.circleRadius;
+            }
+            return out;
         }
 
         async function encode() {
@@ -544,7 +562,7 @@
                 }
                 const be = {};
                 for (const [file, val] of Object.entries(State.customBaselineExtras)) {
-                    const serialized = serializeExtraValue(val);
+                    const serialized = serializeSourceRef(val);
                     if (serialized === '__local_unhosted__') unhostedFiles.push(file);
                     else be[file] = serialized;
                 }
@@ -552,31 +570,58 @@
             }
 
             const cellGroups = {};
+            const recolorBuckets = new Map();
+
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) {
-                    const idx = State.cellAssignments[`${x},${y}`];
+                    const key = `${x},${y}`;
+                    const idx = State.cellAssignments[key];
+                    const flat = y * Config.COLS + x;
                     if (idx !== State.basePackIndex && State.packs[idx]) {
                         const slug = State.packs[idx].slug;
-                        (cellGroups[slug] ||= []).push(y * Config.COLS + x);
+                        (cellGroups[slug] ||= []).push(flat);
+                    } else if (State.isCellCustom(idx)) {
+                        const meta = State.recolorMeta[`cell:${key}`];
+                        const srcRef = meta ? serializeSourceRef(meta.source) : '__local_unhosted__';
+                        if (!meta || srcRef === '__local_unhosted__') {
+                            unhostedFiles.push('tiles.png');
+                        } else {
+                            const p = compactParams(meta.params || {});
+                            const bucketKey = `${srcRef}|${JSON.stringify(p)}`;
+                            let bucket = recolorBuckets.get(bucketKey);
+                            if (!bucket) {
+                                bucket = { src: srcRef, p, cells: [] };
+                                recolorBuckets.set(bucketKey, bucket);
+                            }
+                            bucket.cells.push(flat);
+                        }
                     }
                 }
             }
             if (Object.keys(cellGroups).length > 0) data.c = cellGroups;
+            if (recolorBuckets.size > 0) data.rc = Array.from(recolorBuckets.values());
 
             const extraDiffs = {};
+            const recolorExtras = {};
             for (const item of Config.ALL_EXTRA_ITEMS) {
-                if (State.isExtraModified(item.file)) {
-                    extraDiffs[item.file] = serializeExtraValue(State.extraAssignments[item.file]);
+                if (!State.isExtraModified(item.file)) continue;
+                const val = State.extraAssignments[item.file];
+                const meta = State.recolorMeta[`extra:${item.file}`];
+                if (State.isLocalDataUrl(val) && meta) {
+                    const srcRef = serializeSourceRef(meta.source);
+                    if (srcRef === '__local_unhosted__') {
+                        unhostedFiles.push(item.file);
+                    } else {
+                        recolorExtras[item.file] = { src: srcRef, p: compactParams(meta.params || {}) };
+                    }
+                } else {
+                    const serialized = serializeSourceRef(val);
+                    if (serialized === '__local_unhosted__') unhostedFiles.push(item.file);
+                    else extraDiffs[item.file] = serialized;
                 }
             }
             if (Object.keys(extraDiffs).length > 0) data.e = extraDiffs;
-
-            for (const [file, val] of Object.entries(extraDiffs)) {
-                if (val === '__local_unhosted__') {
-                    unhostedFiles.push(file);
-                    delete extraDiffs[file];
-                }
-            }
+            if (Object.keys(recolorExtras).length > 0) data.re = recolorExtras;
             if (unhostedFiles.length > 0) data.uh = Array.from(new Set(unhostedFiles));
 
             const rawBytes = new TextEncoder().encode(JSON.stringify(data));
@@ -639,13 +684,24 @@
                 const payload = {
                     baseSlug: State.basePack?.slug,
                     cells: {},
+                    customSheets: {},
                     extras: {},
                     recolorMeta: State.recolorMeta,
                     activeRecolor: State.activeRecolorDraft || null
                 };
+                const sheetToId = new Map();
                 for (const [key, val] of Object.entries(State.cellAssignments)) {
-                    if (State.isCellCustom(val)) payload.cells[key] = val;
-                    else if (State.packs[val]) payload.cells[key] = State.packs[val].slug;
+                    if (State.isCellCustom(val)) {
+                        let id = sheetToId.get(val);
+                        if (!id) {
+                            id = `c${sheetToId.size}`;
+                            sheetToId.set(val, id);
+                            payload.customSheets[id] = val;
+                        }
+                        payload.cells[key] = `@custom:${id}`;
+                    } else if (State.packs[val]) {
+                        payload.cells[key] = State.packs[val].slug;
+                    }
                 }
                 for (const [file, val] of Object.entries(State.extraAssignments)) {
                     payload.extras[file] = serializeAssignment(val);
@@ -698,6 +754,15 @@
                             img: customImg,
                             extras: {}
                         });
+                        for (const k of Object.keys(State.cellAssignments)) {
+                            if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
+                        }
+                        for (const k of Object.keys(State.extraAssignments)) {
+                            if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                        }
+                        for (const entry of Object.values(State.recolorMeta)) {
+                            if (entry && typeof entry.source === 'number') entry.source += 1;
+                        }
                     }
                 }
 
@@ -705,16 +770,19 @@
                 if (saved.baseSlug && slugToIdx.has(saved.baseSlug)) {
                     State.basePackIndex = slugToIdx.get(saved.baseSlug);
                 }
-
                 const usedIndices = new Set([State.basePackIndex]);
                 const customUrlPromises = [];
+                const customSheets = (saved.customSheets && typeof saved.customSheets === 'object') ? saved.customSheets : {};
                 if (saved.cells) {
                     for (const [key, token] of Object.entries(saved.cells)) {
-                        if (State.isCellCustom(token)) {
-                            State.cellAssignments[key] = token;
-                            customUrlPromises.push(ImageLoader.loadExternalCORS(token));
-                        } else if (slugToIdx.has(token)) {
-                            const idx = slugToIdx.get(token);
+                        const resolvedCell = (typeof token === 'string' && token.startsWith('@custom:'))
+                        ? customSheets[token.slice(8)]
+                        : token;
+                        if (State.isCellCustom(resolvedCell)) {
+                            State.cellAssignments[key] = resolvedCell;
+                            customUrlPromises.push(ImageLoader.loadExternalCORS(resolvedCell));
+                        } else if (slugToIdx.has(resolvedCell)) {
+                            const idx = slugToIdx.get(resolvedCell);
                             State.cellAssignments[key] = idx;
                             usedIndices.add(idx);
                         }
@@ -885,6 +953,8 @@
 
         function rebuildComposite() {
             compositeCtx.clearRect(0, 0, compositeCanvas.width, compositeCanvas.height);
+            const pendingCustomUrls = new Set();
+
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) {
                     const val = State.cellAssignments[`${x},${y}`];
@@ -897,13 +967,7 @@
                                 x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE
                             );
                         } else {
-                            ImageLoader.loadExternalCORS(val).then(loaded => {
-                                if (loaded) {
-                                    customCellImgCache.set(val, loaded);
-                                    rebuildComposite();
-                                    if (onCustomImgLoaded) onCustomImgLoaded();
-                                }
-                            });
+                            pendingCustomUrls.add(val);
                         }
                         continue;
                     }
@@ -916,7 +980,25 @@
                     );
                 }
             }
+
+            if (pendingCustomUrls.size > 0) {
+                const notifyCb = onCustomImgLoaded;
+                pendingCustomUrls.forEach(url => {
+                    ImageLoader.loadExternalCORS(url).then(loaded => {
+                        if (loaded) {
+                            customCellImgCache.set(url, loaded);
+                            rebuildComposite();
+                            if (notifyCb) notifyCb();
+                        }
+                    });
+                });
+            }
         }
+
+        const tintScratch = document.createElement('canvas');
+        const tintScratchCtx = tintScratch.getContext('2d');
+        const maskScratch = document.createElement('canvas');
+        const maskScratchCtx = maskScratch.getContext('2d');
 
         function applyColorFilterToCanvas(sourceCanvas, targetCtx, width, height, { hue = 0, sat = 100, bright = 100, contrast = 100, tintColor = '#ffd700', tintAlpha = 0 }) {
             targetCtx.save();
@@ -926,18 +1008,21 @@
             targetCtx.filter = 'none';
 
             if (tintAlpha > 0.001) {
-                const tintLayer = document.createElement('canvas');
-                tintLayer.width = width;
-                tintLayer.height = height;
-                const tCtx = tintLayer.getContext('2d');
-                tCtx.drawImage(targetCtx.canvas, 0, 0);
-                tCtx.globalCompositeOperation = 'source-in';
-                tCtx.fillStyle = tintColor;
-                tCtx.fillRect(0, 0, width, height);
+                if (tintScratch.width !== width || tintScratch.height !== height) {
+                    tintScratch.width = width;
+                    tintScratch.height = height;
+                } else {
+                    tintScratchCtx.clearRect(0, 0, width, height);
+                }
+                tintScratchCtx.drawImage(targetCtx.canvas, 0, 0);
+                tintScratchCtx.globalCompositeOperation = 'source-in';
+                tintScratchCtx.fillStyle = tintColor;
+                tintScratchCtx.fillRect(0, 0, width, height);
+                tintScratchCtx.globalCompositeOperation = 'source-over';
 
                 targetCtx.globalCompositeOperation = 'color';
                 targetCtx.globalAlpha = Math.min(1, Math.max(0, tintAlpha));
-                targetCtx.drawImage(tintLayer, 0, 0);
+                targetCtx.drawImage(tintScratch, 0, 0);
                 targetCtx.globalCompositeOperation = 'source-over';
                 targetCtx.globalAlpha = 1;
             }
@@ -946,20 +1031,22 @@
 
         function applyCircleMask(targetCtx, width, height, { radius = 19, isMarsBall = false } = {}) {
             const feather = 0.75;
-            const maskCanvas = document.createElement('canvas');
-            maskCanvas.width = width;
-            maskCanvas.height = height;
-            const mCtx = maskCanvas.getContext('2d');
+            if (maskScratch.width !== width || maskScratch.height !== height) {
+                maskScratch.width = width;
+                maskScratch.height = height;
+            } else {
+                maskScratchCtx.clearRect(0, 0, width, height);
+            }
 
             const drawMaskCircle = (cx, cy, r) => {
                 const innerR = Math.max(0, r - feather);
-                const grad = mCtx.createRadialGradient(cx, cy, innerR, cx, cy, r);
+                const grad = maskScratchCtx.createRadialGradient(cx, cy, innerR, cx, cy, r);
                 grad.addColorStop(0, 'rgba(0,0,0,1)');
                 grad.addColorStop(1, 'rgba(0,0,0,0)');
-                mCtx.fillStyle = grad;
-                mCtx.beginPath();
-                mCtx.arc(cx, cy, r, 0, Math.PI * 2);
-                mCtx.fill();
+                maskScratchCtx.fillStyle = grad;
+                maskScratchCtx.beginPath();
+                maskScratchCtx.arc(cx, cy, r, 0, Math.PI * 2);
+                maskScratchCtx.fill();
             };
 
             if (isMarsBall) {
@@ -976,7 +1063,7 @@
 
             targetCtx.save();
             targetCtx.globalCompositeOperation = 'destination-in';
-            targetCtx.drawImage(maskCanvas, 0, 0);
+            targetCtx.drawImage(maskScratch, 0, 0);
             targetCtx.restore();
         }
 
@@ -1082,6 +1169,7 @@
             applyColorFilterToCanvas,
             applyCircleMask,
             strokePerimeter,
+            getBoundingBox,
             getPreviewScale,
             renderCellsPreview,
             canvasToBlob,
@@ -1636,12 +1724,24 @@
         }
 
         const tintedCache = new Map();
+        const lerpColorCache = new Map();
 
         function lerpHex(c1, c2, t) {
             const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
             const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
             const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
             return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
+        }
+
+        function lerpHexFast(c1, c2, t) {
+            const step = Math.round(Math.min(1, Math.max(0, t)) * 16);
+            const key = `${c1}|${c2}|${step}`;
+            let res = lerpColorCache.get(key);
+            if (!res) {
+                res = lerpHex(c1, c2, step / 16);
+                lerpColorCache.set(key, res);
+            }
+            return res;
         }
 
         function getTintedSprite(tex, typeKey, hexColor) {
@@ -1668,12 +1768,12 @@
             const sprite = getTintedSprite(tex, typeKey, hexColor);
             const w = sprite.width * scale;
             const h = sprite.height * scale;
-            ctx.save();
             ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
             ctx.translate(x, y);
             if (rotRad) ctx.rotate(rotRad);
             ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
-            ctx.restore();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 1;
         }
 
         function render(forceStatic = false) {
@@ -1724,47 +1824,6 @@
 
             const { particle: pTex, fire: fTex } = MapPreview._particleSprites;
 
-            const lerpHex = (c1, c2, t) => {
-                const q = Math.round(Math.min(1, Math.max(0, t)) * 16) / 16;
-                const r1 = parseInt(c1.slice(1, 3), 16), g1 = parseInt(c1.slice(3, 5), 16), b1 = parseInt(c1.slice(5, 7), 16);
-                const r2 = parseInt(c2.slice(1, 3), 16), g2 = parseInt(c2.slice(3, 5), 16), b2 = parseInt(c2.slice(5, 7), 16);
-                return `rgb(${Math.round(r1 + (r2 - r1) * q)},${Math.round(g1 + (g2 - g1) * q)},${Math.round(b1 + (b2 - b1) * q)})`;
-            };
-
-            const tintedCache = MapPreview._tintedCache || (MapPreview._tintedCache = new Map());
-            const getTintedSprite = (tex, typeKey, hexColor) => {
-                const cacheKey = `${typeKey}:${hexColor}`;
-                let cached = tintedCache.get(cacheKey);
-                if (!cached) {
-                    cached = document.createElement('canvas');
-                    cached.width = tex.width;
-                    cached.height = tex.height;
-                    const tCtx = cached.getContext('2d');
-                    tCtx.drawImage(tex, 0, 0);
-                    tCtx.globalCompositeOperation = 'source-in';
-                    tCtx.fillStyle = hexColor;
-                    tCtx.fillRect(0, 0, cached.width, cached.height);
-                    if (tintedCache.size > 256) tintedCache.clear();
-                    tintedCache.set(cacheKey, cached);
-                }
-                return cached;
-            };
-
-            const drawTintedSprite = (tex, hexColor, x, y, scale, rotRad, alpha) => {
-                if (!tex.width || !tex.height || alpha <= 0.01 || scale <= 0.005) return;
-                if (alpha <= 0.01 || scale <= 0.005) return;
-                const typeKey = tex === fTex ? 'f' : 'p';
-                const sprite = getTintedSprite(tex, typeKey, hexColor);
-                const w = sprite.width * scale;
-                const h = sprite.height * scale;
-                ctx.save();
-                ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
-                ctx.translate(x, y);
-                if (rotRad) ctx.rotate(rotRad);
-                ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
-                ctx.restore();
-            };
-
             // Layer 5: Balls & Power-Up Effects
             const nowMs = elapsedMs;
             const nowSec = nowMs / 1000;
@@ -1781,7 +1840,7 @@
                         const scale = 0.01 + (0.2 - 0.01) * age;
                         drawTintedSprite(
                             p.isFire ? fTex : pTex,
-                            lerpHex('#fff191', '#ff622c', age),
+                            lerpHexFast('#fff191', '#ff622c', age),
                             p.x, p.y, scale, p.rot,
                             0.85 * (1 - age)
                         );
@@ -1806,7 +1865,7 @@
                         const scale = 0.01 + (0.2 - 0.01) * age;
                         drawTintedSprite(
                             i % 2 === 0 ? pTex : fTex,
-                            lerpHex('#fff191', '#ff622c', age),
+                            lerpHexFast('#fff191', '#ff622c', age),
                             px, py, scale, rot,
                             0.85 * (1 - age)
                         );
@@ -1850,7 +1909,7 @@
                     const dist = 30 * life * age;
                     drawTintedSprite(
                         fTex,
-                        lerpHex('#83FF7A', '#00BB00', age),
+                        lerpHexFast('#83FF7A', '#00BB00', age),
                         tpCx + Math.cos(ang) * dist,
                         tpCy + Math.sin(ang) * dist,
                         0.25 * age,
@@ -1909,7 +1968,7 @@
                     const scale = 0.1 + (1.5 - 0.1) * age;
                     drawTintedSprite(
                         pTex,
-                        lerpHex('#85888d', '#100f0c', age),
+                        lerpHexFast('#85888d', '#100f0c', age),
                         px, py, scale, moveAng,
                         0.24 * (1 - age)
                     );
@@ -2371,7 +2430,7 @@
             get isDraggingBall() { return activeDragBall !== null; },
             isBallMoved,
             resetBalls,
-            clearCache() { tintedCache.clear(); },
+            clearCache() { tintedCache.clear(); lerpColorCache.clear(); },
             invalidate() { staticDirty = true; }
         };
     })();
@@ -3401,20 +3460,25 @@
             const warnings = [];
             let targetBaseIdx = State.packs.findIndex(p => p.slug === data.b);
 
-            if (data.b === Config.CUSTOM_SLUG && data.u) {
-                const customImg = await ImageLoader.loadExternalCORS(data.u);
-                if (!customImg) {
-                    return { ok: false, error: 'Could not load the custom base Tiles URL embedded in this code.' };
+            if (data.b === Config.CUSTOM_SLUG) {
+                if (data.u) {
+                    const customImg = await ImageLoader.loadExternalCORS(data.u);
+                    if (!customImg) {
+                        return { ok: false, error: 'Could not load the custom base Tiles URL embedded in this code.' };
+                    }
+                    const customPack = {
+                        name: 'Custom Tiles',
+                        slug: Config.CUSTOM_SLUG,
+                        url: data.u,
+                        img: customImg,
+                        extras: {}
+                    };
+                    if (targetBaseIdx >= 0) State.packs[targetBaseIdx] = customPack;
+                    else { State.packs.unshift(customPack); targetBaseIdx = 0; }
+                } else {
+                    const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+                    targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
                 }
-                const customPack = {
-                    name: 'Custom Tiles',
-                    slug: Config.CUSTOM_SLUG,
-                    url: data.u,
-                    img: customImg,
-                    extras: {}
-                };
-                if (targetBaseIdx >= 0) State.packs[targetBaseIdx] = customPack;
-                else { State.packs.unshift(customPack); targetBaseIdx = 0; }
             } else if (targetBaseIdx < 0) {
                 warnings.push(`Base pack "${data.b}" not found on page; fell back to Classic.`);
                 const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
@@ -3486,6 +3550,147 @@
                     if (file in State.extraAssignments) {
                         State.extraAssignments[file] = await resolveCodeExtra(token, file);
                     }
+                }
+            }
+
+            State.recolorMeta = {};
+            const expandParams = (p = {}) => ({
+                hue: Number(p.h) || 0,
+                sat: p.s !== undefined ? Number(p.s) : 100,
+                bright: p.b !== undefined ? Number(p.b) : 100,
+                contrast: p.c !== undefined ? Number(p.c) : 100,
+                tintEnabled: Boolean(p.te),
+                tintColor: p.tc || '#00e5ff',
+                tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                circleMask: Boolean(p.cm),
+                circleRadius: p.cr !== undefined ? Number(p.cr) : 19
+            });
+
+            if (Array.isArray(data.rc)) {
+                const T = Config.TILE_SIZE;
+                for (const group of data.rc) {
+                    if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
+                    let srcVal = null;
+                    let srcImg = null;
+                    if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                        srcImg = await ImageLoader.loadExternalCORS(srcVal);
+                    } else if (slugToIdx.has(group.src)) {
+                        srcVal = slugToIdx.get(group.src);
+                        srcImg = await ImageLoader.loadPackImage(State.packs[srcVal]);
+                    }
+                    if (!srcImg) {
+                        warnings.push(`Skipped recolored tiles from missing pack "${group.src}".`);
+                        continue;
+                    }
+
+                    const params = expandParams(group.p);
+                    const opts = {
+                        hue: params.hue,
+                        sat: params.sat,
+                        bright: params.bright,
+                        contrast: params.contrast,
+                        tintColor: params.tintColor,
+                        tintAlpha: params.tintEnabled ? (params.tintStrength / 100) : 0
+                    };
+
+                    const srcCanvas = document.createElement('canvas');
+                    srcCanvas.width = Config.COLS * T;
+                    srcCanvas.height = Config.ROWS * T;
+                    srcCanvas.getContext('2d').drawImage(srcImg, 0, 0, srcCanvas.width, srcCanvas.height);
+
+                    const coords = group.cells
+                    .map(flat => [flat % Config.COLS, Math.floor(flat / Config.COLS)])
+                    .filter(([x, y]) => x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS);
+
+                    const isMarsCell = ([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10);
+                    const marsCoords = coords.filter(isMarsCell);
+                    const hasFullMars = marsCoords.length === 4;
+                    const stdCoords = hasFullMars ? coords.filter(c => !isMarsCell(c)) : coords;
+
+                    const outCanvas = document.createElement('canvas');
+                    outCanvas.width = srcCanvas.width;
+                    outCanvas.height = srcCanvas.height;
+                    const outCtx = outCanvas.getContext('2d');
+
+                    if (stdCoords.length > 0) {
+                        const filtered = document.createElement('canvas');
+                        filtered.width = srcCanvas.width;
+                        filtered.height = srcCanvas.height;
+                        CanvasEngine.applyColorFilterToCanvas(srcCanvas, filtered.getContext('2d'), filtered.width, filtered.height, opts);
+                        if (params.circleMask) {
+                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: params.circleRadius, isMarsBall: false });
+                        }
+                        stdCoords.forEach(([x, y]) => {
+                            outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                        });
+                    }
+
+                    if (hasFullMars) {
+                        const marsFiltered = document.createElement('canvas');
+                        marsFiltered.width = srcCanvas.width;
+                        marsFiltered.height = srcCanvas.height;
+                        CanvasEngine.applyColorFilterToCanvas(srcCanvas, marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, opts);
+                        if (params.circleMask) {
+                            CanvasEngine.applyCircleMask(marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, { radius: params.circleRadius, isMarsBall: true });
+                        }
+                        marsCoords.forEach(([x, y]) => {
+                            outCtx.drawImage(marsFiltered, x * T, y * T, T, T, x * T, y * T, T, T);
+                        });
+                    }
+
+                    const dataUrl = outCanvas.toDataURL('image/png');
+                    const bakedImg = await ImageLoader.loadExternalCORS(dataUrl);
+                    if (bakedImg) CanvasEngine.registerCustomCellImage(dataUrl, bakedImg);
+                    coords.forEach(([x, y]) => {
+                        State.cellAssignments[`${x},${y}`] = dataUrl;
+                        State.recolorMeta[`cell:${x},${y}`] = { source: srcVal, params: { ...params } };
+                    });
+                }
+            }
+
+            if (data.re && typeof data.re === 'object') {
+                for (const [file, spec] of Object.entries(data.re)) {
+                    if (!(file in State.extraAssignments) || !spec) continue;
+                    let srcVal = null;
+                    let srcImg = null;
+                    if (spec.src === null) {
+                        srcVal = null;
+                        srcImg = await ImageLoader.loadExternalCORS(`/images/${file}`);
+                    } else if (typeof spec.src === 'string' && spec.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        srcVal = spec.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                        srcImg = await ImageLoader.loadExternalCORS(srcVal);
+                    } else if (slugToIdx.has(spec.src)) {
+                        srcVal = slugToIdx.get(spec.src);
+                        srcImg = await ImageLoader.loadExtraImage(State.packs[srcVal], file);
+                    }
+                    if (!srcImg) {
+                        warnings.push(`Skipped recolored ${file} (missing source).`);
+                        continue;
+                    }
+
+                    const params = expandParams(spec.p);
+                    const opts = {
+                        hue: params.hue,
+                        sat: params.sat,
+                        bright: params.bright,
+                        contrast: params.contrast,
+                        tintColor: params.tintColor,
+                        tintAlpha: params.tintEnabled ? (params.tintStrength / 100) : 0
+                    };
+
+                    const c = document.createElement('canvas');
+                    c.width = srcImg.naturalWidth;
+                    c.height = srcImg.naturalHeight;
+                    CanvasEngine.applyColorFilterToCanvas(srcImg, c.getContext('2d'), c.width, c.height, opts);
+                    if (params.circleMask && file !== 'splats.png') {
+                        CanvasEngine.applyCircleMask(c.getContext('2d'), c.width, c.height, { radius: params.circleRadius });
+                    }
+
+                    const dataUrl = c.toDataURL('image/png');
+                    await ImageLoader.loadExternalCORS(dataUrl);
+                    State.extraAssignments[file] = dataUrl;
+                    State.recolorMeta[`extra:${file}`] = { source: srcVal, params: { ...params } };
                 }
             }
 
@@ -4286,12 +4491,15 @@
             }));
 
             State.customBaselineExtras = { ...State.extraAssignments };
-            await onSynced();
-
-            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG) {
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+            if (tilesUrl && !State.isLocalDataUrl(tilesUrl) && State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.img) {
+                const tempC = document.createElement('canvas');
+                tempC.width = Config.COLS * Config.TILE_SIZE;
+                tempC.height = Config.ROWS * Config.TILE_SIZE;
+                tempC.getContext('2d').drawImage(State.basePack.img, 0, 0, tempC.width, tempC.height);
+                const hash = await Storage.computeCanvasHash(tempC);
                 Storage.saveCachedUrlForHash(hash, tilesUrl);
             }
+            await onSynced();
         }
 
         async function submitFieldValues(fieldValues) {
@@ -4455,6 +4663,7 @@
         }
 
         const importFromCustomTab = () => {
+            if (RecolorBar.isToolMode) RecolorBar.close();
             setBaseMenuOpen(false);
             return ProfileSync.importFromProfile({
                 upsertCustomTilesPack,
@@ -4463,6 +4672,7 @@
         };
 
         async function selectBasePack(nextIdx) {
+            if (RecolorBar.isToolMode) RecolorBar.close();
             setBaseMenuOpen(false);
             if (nextIdx === State.basePackIndex) return;
             State.basePackIndex = nextIdx;
@@ -4476,6 +4686,7 @@
         }
 
         async function applyCustomTilesAsset({ url, img, label }) {
+            if (RecolorBar.isToolMode) RecolorBar.close();
             const packName = label ? `Custom (${label})` : 'Custom Tiles';
             const customIdx = upsertCustomTilesPack({ name: packName, url, img });
 
@@ -4683,11 +4894,15 @@
         }
 
         resetBtn.addEventListener('click', () => {
+            if (RecolorBar.isToolMode) RecolorBar.close();
             if (State.isAnythingModified()) Dialogs.openResetDialog(() => syncAllUI(true));
         });
         undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
-        presetsBtn.addEventListener('click', () => Dialogs.openPresetsDialog(() => syncAllUI(true)));
+        presetsBtn.addEventListener('click', () => {
+            if (RecolorBar.isToolMode) RecolorBar.close();
+            Dialogs.openPresetsDialog(() => syncAllUI(true));
+        });
         applyExportBtn.addEventListener('click', async e => {
             if (RecolorBar.isEditing) await RecolorBar.commit();
             const entries = await Dialogs.gatherExportableEntries();
@@ -5044,6 +5259,7 @@
                 const dimCheck = ImageLoader.checkFileDimensions(expectedFiles[0], res.img);
                 if (!dimCheck.ok) { alert(dimCheck.message); return; }
 
+                if (RecolorBar.isToolMode) RecolorBar.close();
                 await onDropSuccess(res);
             });
         }
@@ -5635,23 +5851,35 @@
             tintPicker.addEventListener('input', () => { state.tintColor = tintPicker.value; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
             tintStrInput.addEventListener('input', () => { state.tintStrength = Number(tintStrInput.value); tintValSpan.textContent = `${state.tintStrength}%`; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
 
-            function persistDraft() {
+            let draftSaveTimer = null;
+            function persistDraft(immediate = false) {
+                if (draftSaveTimer) {
+                    clearTimeout(draftSaveTimer);
+                    draftSaveTimer = null;
+                }
                 if (!activeTarget) {
                     State.activeRecolorDraft = null;
-                } else {
+                    Storage.saveState();
+                    return;
+                }
+                const runSave = () => {
+                    draftSaveTimer = null;
+                    if (!activeTarget) return;
                     State.activeRecolorDraft = {
                         target: activeTarget.kind === 'cells'
                         ? { kind: 'cells', title: activeTarget.title, cells: activeTarget.cells }
                         : { kind: 'extra', title: activeTarget.title, items: activeTarget.items },
                         params: { ...state }
                     };
-                }
-                Storage.saveState();
+                    Storage.saveState();
+                };
+                if (immediate) runSave();
+                else draftSaveTimer = setTimeout(runSave, 200);
             }
 
             function scheduleLivePreview() {
                 hasChanged = true;
-                persistDraft();
+                persistDraft(false);
                 if (previewRafPending) return;
                 previewRafPending = true;
                 requestAnimationFrame(() => {
@@ -5685,30 +5913,49 @@
                 const seq = ++previewSeq;
                 const opts = getFilterOpts();
                 if (activeTarget.kind === 'cells') {
-                    const outCanvas = document.createElement('canvas');
-                    outCanvas.width = CanvasEngine.compositeCanvas.width;
-                    outCanvas.height = CanvasEngine.compositeCanvas.height;
-                    const outCtx = outCanvas.getContext('2d');
-                    outCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+                    const T = Config.TILE_SIZE;
+                    const box = CanvasEngine.getBoundingBox(activeTarget.cells);
+                    const bw = box.w * T;
+                    const bh = box.h * T;
+
+                    const cropSrc = document.createElement('canvas');
+                    cropSrc.width = bw;
+                    cropSrc.height = bh;
+                    cropSrc.getContext('2d').drawImage(
+                        activeTarget.unmodifiedComposite,
+                        box.minX * T, box.minY * T, bw, bh,
+                        0, 0, bw, bh
+                    );
 
                     const filtered = document.createElement('canvas');
-                    filtered.width = outCanvas.width;
-                    filtered.height = outCanvas.height;
-                    CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, opts);
+                    filtered.width = bw;
+                    filtered.height = bh;
+                    CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
                     if (state.circleMask) {
                         const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                        CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: isMars });
+                        if (isMars) {
+                            const mCanvas = document.createElement('canvas');
+                            mCanvas.width = CanvasEngine.compositeCanvas.width;
+                            mCanvas.height = CanvasEngine.compositeCanvas.height;
+                            const mCtx = mCanvas.getContext('2d');
+                            mCtx.drawImage(filtered, box.minX * T, box.minY * T);
+                            CanvasEngine.applyCircleMask(mCtx, mCanvas.width, mCanvas.height, { radius: state.circleRadius, isMarsBall: true });
+                            filtered.getContext('2d').clearRect(0, 0, bw, bh);
+                            filtered.getContext('2d').drawImage(mCanvas, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
+                        } else {
+                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, { radius: state.circleRadius, isMarsBall: false });
+                        }
                     }
 
-                    const T = Config.TILE_SIZE;
-                    activeTarget.cells.forEach(([x, y]) => {
-                        outCtx.clearRect(x * T, y * T, T, T);
-                        outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
-                    });
-
                     const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
-                    mainCompositeCtx.clearRect(0, 0, outCanvas.width, outCanvas.height);
-                    mainCompositeCtx.drawImage(outCanvas, 0, 0);
+                    mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
+                    mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+                    activeTarget.cells.forEach(([x, y]) => {
+                        const lx = (x - box.minX) * T;
+                        const ly = (y - box.minY) * T;
+                        mainCompositeCtx.clearRect(x * T, y * T, T, T);
+                        mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
+                    });
                     redrawMainCanvas();
                     if (previewCb.checked) MapPreview.render();
                 } else if (activeTarget.kind === 'extra') {
@@ -5773,7 +6020,6 @@
                         outCanvas.width = CanvasEngine.compositeCanvas.width;
                         outCanvas.height = CanvasEngine.compositeCanvas.height;
                         const outCtx = outCanvas.getContext('2d');
-                        outCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
 
                         const filtered = document.createElement('canvas');
                         filtered.width = outCanvas.width;
@@ -5786,7 +6032,6 @@
 
                         const T = Config.TILE_SIZE;
                         activeTarget.cells.forEach(([x, y]) => {
-                            outCtx.clearRect(x * T, y * T, T, T);
                             outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
                         });
 
@@ -5939,7 +6184,7 @@
                 targetBadge.textContent = `Recoloring: ${activeTarget.title}`;
                 bar.style.display = 'flex';
                 syncToolButtonStyle();
-                persistDraft();
+                persistDraft(true);
                 redrawMainCanvas();
                 refreshAnimHighlights();
 
@@ -5985,6 +6230,13 @@
                     recolorToolBtn.style.backgroundColor = '#2a2a2a';
                 }
 
+                if (isEditing) {
+                    undoBtn.disabled = true;
+                    redoBtn.disabled = true;
+                } else {
+                    syncUndoRedoButtons();
+                }
+
                 const targetCursor = isToolMode ? RECOLOR_CURSOR : 'pointer';
                 canvasWrap.style.cursor = targetCursor;
                 document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
@@ -6013,7 +6265,7 @@
             resetSlidersBtn.addEventListener('click', async () => {
                 if (!isDefaultParams()) hasChanged = true;
                 loadParams(DEFAULT_PARAMS);
-                persistDraft();
+                persistDraft(true);
                 await renderLivePreview();
             });
             applyBtn.addEventListener('click', () => commitCurrent(true));
