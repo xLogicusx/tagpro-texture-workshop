@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.3
+// @version      1.3.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.3',
+        VERSION: '1.3.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -3306,6 +3306,7 @@
                     if (typed && entry.hash && !State.isLocalDataUrl(typed)) {
                         Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
+                            await Storage.upgradeMatchingPresetWithUrl(typed);
                             const loadedImg = await ImageLoader.loadExternalCORS(typed);
                             if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
                         }
@@ -5646,7 +5647,7 @@
             let toastTimer = null;
             let previewSeq = 0;
             let previewRafPending = false;
-            let hasChanged = false;
+            let initialParams = null;
             let editPulseRaf = null;
 
             const DEFAULT_PARAMS = {
@@ -5657,6 +5658,15 @@
             const state = { ...DEFAULT_PARAMS };
             const isDefaultParams = (p = state) =>
             p.hue === 0 && p.sat === 100 && p.bright === 100 && p.contrast === 100 && !p.tintEnabled && !p.circleMask;
+            const areParamsEqual = (a, b) => Boolean(a && b)
+            && a.hue === b.hue
+            && a.sat === b.sat
+            && a.bright === b.bright
+            && a.contrast === b.contrast
+            && Boolean(a.tintEnabled) === Boolean(b.tintEnabled)
+            && (!a.tintEnabled || (a.tintColor === b.tintColor && a.tintStrength === b.tintStrength))
+            && Boolean(a.circleMask) === Boolean(b.circleMask)
+            && (!a.circleMask || a.circleRadius === b.circleRadius);
 
             const gripHandle = el('span', { text: '⋮⋮', title: 'Drag to pop out / move Recolor bar' }, {
                 color: '#888', fontSize: '13px', cursor: 'grab', userSelect: 'none', paddingRight: '4px'
@@ -5878,7 +5888,6 @@
             }
 
             function scheduleLivePreview() {
-                hasChanged = true;
                 persistDraft(false);
                 if (previewRafPending) return;
                 previewRafPending = true;
@@ -5992,8 +6001,9 @@
 
             async function commitCurrent(closeAfter = false) {
                 if (!activeTarget) return false;
-                if (!hasChanged) {
+                if (areParamsEqual(state, initialParams)) {
                     activeTarget = null;
+                    initialParams = null;
                     loadParams(DEFAULT_PARAMS);
                     syncToolButtonStyle();
                     redrawMainCanvas();
@@ -6105,7 +6115,7 @@
             async function openForTarget(nextTarget) {
                 if (activeTarget && isSameTarget(activeTarget, nextTarget)) return;
                 if (activeTarget) await commitCurrent(false);
-                hasChanged = false;
+                initialParams = null;
                 isToolMode = true;
 
                 if (nextTarget.kind === 'cells') {
@@ -6121,6 +6131,7 @@
                     const loadedParams = { ...(firstMeta?.params || DEFAULT_PARAMS) };
                     if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
                     loadParams(loadedParams);
+                    initialParams = { ...state };
 
                     const unmodifiedComposite = document.createElement('canvas');
                     unmodifiedComposite.width = CanvasEngine.compositeCanvas.width;
@@ -6159,6 +6170,7 @@
                     const firstMeta = firstItem ? State.recolorMeta[`extra:${firstItem.file}`] : null;
                     maskRadInput.min = '14';
                     loadParams(firstMeta?.params || DEFAULT_PARAMS);
+                    initialParams = { ...state };
 
                     for (const item of nextTarget.items) {
                         const curVal = State.extraAssignments[item.file] ?? null;
@@ -6263,7 +6275,6 @@
             }
 
             resetSlidersBtn.addEventListener('click', async () => {
-                if (!isDefaultParams()) hasChanged = true;
                 loadParams(DEFAULT_PARAMS);
                 persistDraft(true);
                 await renderLivePreview();
@@ -6304,7 +6315,7 @@
 
             return {
                 bar,
-                get isToolMode() { return isToolMode; },
+                get isToolMode() { return isToolMode || Boolean(activeTarget); },
                 get isArmed() { return isToolMode && !activeTarget; },
                 get isEditing() { return Boolean(activeTarget); },
                 get activeInfo() {
