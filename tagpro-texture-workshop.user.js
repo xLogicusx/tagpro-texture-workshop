@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.6
+// @version      1.3.7
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.6',
+        VERSION: '1.3.7',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -3759,7 +3759,7 @@
         }
 
 
-        async function openPresetsDialog(onApplied) {
+        async function openPresetsDialog(onApplied, onNotice = null) {
             const closeX = el('button', { text: '✕' }, {
                 background: 'transparent', color: '#aaa', border: 'none', fontSize: '15px', cursor: 'pointer'
             });
@@ -3810,11 +3810,9 @@
                 if (!res.ok) {
                     statusMsg.style.color = '#f28b82';
                     statusMsg.textContent = res.error;
-                } else if (res.warnings.length > 0) {
-                    statusMsg.style.color = '#ffd700';
-                    statusMsg.textContent = res.warnings.join(' ');
                 } else {
                     close('loaded');
+                    if (res.warnings.length > 0 && onNotice) onNotice(res.warnings.join(' '));
                 }
             });
 
@@ -4020,9 +4018,13 @@
                             const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                             Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
                         }
-                        if (res.ok && !res.warnings.length) close('loaded');
-                        else if (!res.ok) { statusMsg.style.color = '#ff8080'; statusMsg.textContent = res.error; }
-                        else { statusMsg.style.color = '#ffd700'; statusMsg.textContent = res.warnings.join(' '); }
+                        if (!res.ok) {
+                            statusMsg.style.color = '#ff8080';
+                            statusMsg.textContent = res.error;
+                        } else {
+                            close('loaded');
+                            if (res.warnings.length > 0 && onNotice) onNotice(res.warnings.join(' '));
+                        }
                     });
 
                     const cpBtn = el('button', { className: 'tp-btn', text: 'Copy' }, { padding: '3px 7px', fontSize: '11px' });
@@ -4904,7 +4906,7 @@
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
         presetsBtn.addEventListener('click', () => {
             if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openPresetsDialog(() => syncAllUI(true));
+            Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice);
         });
         applyExportBtn.addEventListener('click', async e => {
             if (RecolorBar.isEditing) await RecolorBar.commit();
@@ -5003,6 +5005,27 @@
         let savedFlashCells = null;
         let savedFlashExtraFiles = null;
         let savedFlashTimer = null;
+
+        let workshopNoticeTimer = null;
+        const workshopNotice = el('div', {}, {
+            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
+            backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '5px',
+            padding: '6px 10px', fontSize: '11px', color: '#ffd166', lineHeight: '1.35',
+            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', boxSizing: 'border-box', cursor: 'pointer'
+        });
+        workshopNotice.title = 'Click to dismiss';
+        workshopNotice.addEventListener('click', () => {
+            workshopNotice.style.display = 'none';
+            if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+        });
+
+        function showWorkshopNotice(msg) {
+            if (!msg) return;
+            workshopNotice.textContent = `⚠️ ${msg}`;
+            workshopNotice.style.display = 'flex';
+            if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+            workshopNoticeTimer = setTimeout(() => { workshopNotice.style.display = 'none'; }, 5500);
+        }
 
         function triggerTargetSavePulse({ cells = null, files = null }) {
             if (savedFlashTimer) clearTimeout(savedFlashTimer);
@@ -6432,7 +6455,7 @@
 
         const leftPane = el('div', {}, {
             display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: '0'
-        }, [topBar, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
+        }, [topBar, workshopNotice, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
 
         const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
             padding: '3px 7px', fontSize: '11px'
