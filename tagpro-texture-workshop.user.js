@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.1
+// @version      1.3.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.1',
+        VERSION: '1.3.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -5845,7 +5845,20 @@
                 }
             }
 
+            function isSameTarget(a, b) {
+                if (!a || !b || a.kind !== b.kind) return false;
+                if (a.kind === 'cells') {
+                    if (a.cells.length !== b.cells.length) return false;
+                    const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
+                    return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
+                }
+                if (a.items.length !== b.items.length) return false;
+                const setA = new Set(a.items.map(it => it.file));
+                return b.items.every(it => setA.has(it.file));
+            }
+
             async function openForTarget(nextTarget) {
+                if (activeTarget && isSameTarget(activeTarget, nextTarget)) return;
                 if (activeTarget) await commitCurrent(false);
                 hasChanged = false;
                 isToolMode = true;
