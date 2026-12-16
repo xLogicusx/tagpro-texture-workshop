@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.2
+// @version      1.4.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.2',
+        VERSION: '1.4.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -33,6 +33,7 @@
         EXTRA_MANIFEST_TTL_MS: 7 * 24 * 60 * 60 * 1000,
         PREVIEW_OPEN_KEY: 'tp_rpg_mixer_preview_open_v1',
         PREVIEW_BG_KEY: 'tp_rpg_mixer_preview_bg_v1',
+        BALL_RESET_SEEN_KEY: 'tp_rpg_mixer_ball_reset_seen_v1',
         CUSTOM_SLUG: '__custom_import__',
         CUSTOM_EXTRA_PREFIX: '__custom_url__:',
 
@@ -2580,7 +2581,7 @@
                                 kind: 'extra',
                                 file: ap.file,
                                 isStatic: false,
-                                initialScope: ap.cooldown ? 'cooldown' : 'active',
+                                initialScope: isShift ? (ap.cooldown ? 'cooldown' : 'active') : undefined,
                                 title: isShift ? item.label : group.name,
                                 items: isShift ? [item] : group.items,
                                 isSingle: isShift,
@@ -3099,10 +3100,17 @@
                 .tp-recolor-bar-intro {
                     animation: tpActiveEditPulse 0.65s ease-in-out 2;
                 }
+                @keyframes tpResetBallsAppear {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 209, 102, 0); background-color: #2a2a2a; }
+                    50%      { box-shadow: 0 0 8px 2px rgba(255, 209, 102, 0.7); background-color: #3d3319; }
+                }
+                .tp-reset-balls-blink {
+                    animation: tpResetBallsAppear 0.55s ease-in-out 2;
+                }
+
                 .tp-resizable-dialog::-webkit-resizer {
                     background: linear-gradient(135deg, transparent 45%, #888 45%, #888 55%, transparent 55%, transparent 70%, #ffd700 70%, #ffd700 80%, transparent 80%);
                 }
-
             `;
             document.head.appendChild(style);
         }
@@ -5599,6 +5607,10 @@
                 ctx.strokeStyle = `rgba(0, 229, 255, ${pulse.toFixed(2)})`;
                 ctx.lineWidth = 2;
                 CanvasEngine.strokePerimeter(ctx, editInfo.cells);
+                if (editInfo.scopePulse) {
+                    ctx.fillStyle = 'rgba(0, 229, 255, 0.24)';
+                    editInfo.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                }
                 ctx.restore();
 
                 if (editInfo.mixedCells?.length > 0) {
@@ -5785,14 +5797,19 @@
                 itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333'))));
                 itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010'));
 
+                const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
+                const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
+
                 const activeSprite = itemBox.querySelector('.tp-mixer-anim-active');
                 const inactiveSprite = itemBox.querySelector('.tp-mixer-anim-inactive');
                 if (activeSprite) {
-                    activeSprite.style.outline = (isDirect && hoveredScope === 'active') ? '2px solid #7ee87e' : 'none';
+                    const showActOutline = (isDirect && hoveredScope === 'active') || (editScope === 'active' || (pulseExtra && editScope === 'all'));
+                    activeSprite.style.outline = showActOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
                     activeSprite.style.outlineOffset = '-2px';
                 }
                 if (inactiveSprite) {
-                    inactiveSprite.style.outline = (isDirect && hoveredScope === 'cooldown') ? '2px solid #7ee87e' : 'none';
+                    const showCdOutline = (isDirect && hoveredScope === 'cooldown') || (editScope === 'cooldown' || (pulseExtra && editScope === 'all'));
+                    inactiveSprite.style.outline = showCdOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
                     inactiveSprite.style.outlineOffset = '-2px';
                 }
             });
@@ -5910,7 +5927,7 @@
                     e.stopPropagation();
                     State.isShiftHeld = e.shiftKey;
                     const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
-                    const clickedScope = rawScope || undefined;
+                    const clickedScope = (State.isShiftHeld && rawScope) ? rawScope : undefined;
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     const targets = State.isShiftHeld ? [targetItem] : group.items;
@@ -5937,7 +5954,7 @@
                     e.stopPropagation();
                     State.isShiftHeld = e.shiftKey;
                     const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
-                    const clickedScope = rawScope || undefined;
+                    const clickedScope = (State.isShiftHeld && rawScope) ? rawScope : undefined;
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     const targets = State.isShiftHeld ? [targetItem] : group.items;
@@ -6298,6 +6315,19 @@
             let isPoppedOut = false;
             let barBorderTimer = null;
             let toastTimer = null;
+            let scopePulseActive = false;
+            let scopePulseTimer = null;
+            const triggerScopePulse = () => {
+                scopePulseActive = true;
+                if (scopePulseTimer) clearTimeout(scopePulseTimer);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                scopePulseTimer = setTimeout(() => {
+                    scopePulseActive = false;
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                }, 700);
+            };
             let previewSeq = 0;
             let previewRafPending = false;
             let initialParams = null;
@@ -6384,6 +6414,7 @@
                 padding: '8px 10px', width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '94vw',
                 boxSizing: 'border-box', transition: 'border-color 0.25s ease', zIndex: '10002'
             });
+            bar.addEventListener('contextmenu', e => e.preventDefault());
 
             function flashSavedFeedback(savedTitle, pulsePayload) {
                 saveToast.textContent = `✓ Applied to ${savedTitle}`;
@@ -6525,10 +6556,10 @@
             const conCtl = makeSlider('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
 
             const syncHueTintState = () => {
-                const heavyTint = state.tintEnabled && state.tintStrength >= 85;
-                hueCtl.wrap.style.opacity = heavyTint ? '0.45' : '1';
-                hueCtl.wrap.title = heavyTint
-                    ? 'Hue has little/no effect while Colorize / Tint strength is near 100%'
+                const tintActive = state.tintEnabled && state.tintStrength > 0;
+                hueCtl.wrap.style.opacity = tintActive ? '0.45' : '1';
+                hueCtl.wrap.title = tintActive
+                    ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
                 : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
             };
 
@@ -6668,6 +6699,7 @@
                     initialParams = extractColorParams(state);
                     redrawMainCanvas();
                     persistDraft(true);
+                    triggerScopePulse();
                     return;
                 }
 
@@ -6708,12 +6740,14 @@
                 loadParams({ ...nextParams, frameScope: nextScope });
                 initialParams = extractColorParams(state);
                 persistDraft(true);
+                triggerScopePulse();
             });
-            const frameScopeWrap = el('label', {}, {
-                display: 'none', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '600', color: '#ccc'
-            }, [el('span', { text: 'Frames:' }), frameScopeSelect]);
+            frameScopeSelect.style.minWidth = '104px';
+            const frameScopeWrap = el('div', {}, {
+                display: 'none', alignItems: 'center', marginLeft: 'auto'
+            }, [frameScopeSelect]);
             const syncScopeLabels = isFlags => {
-                frameScopeSelect.options[0].text = 'All';
+                frameScopeSelect.options[0].text = isFlags ? 'All Flags' : 'All Frames';
                 frameScopeSelect.options[1].text = isFlags ? 'In Base' : 'Active (1–4)';
                 frameScopeSelect.options[2].text = isFlags ? 'Taken' : 'Cooldown (5)';
             };
@@ -7346,6 +7380,9 @@
             }
 
             function close() {
+                if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
+                scopePulseActive = false;
+
                 if (editPulseRaf) {
                     cancelAnimationFrame(editPulseRaf);
                     editPulseRaf = null;
@@ -7415,8 +7452,8 @@
                 get activeInfo() {
                     if (!activeTarget) return null;
                     return activeTarget.kind === 'cells'
-                        ? { kind: 'cells', cells: getScopedCells(), mixedCells: activeTarget.mixedCells || [] }
-                    : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set() };
+                        ? { kind: 'cells', cells: getScopedCells(), mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
+                    : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
                 },
                 get cursor() {
                     const altActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]');
@@ -7557,21 +7594,75 @@
             title: 'Reset dragged ball positions'
         }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
 
-        const syncResetBallsBtn = () => {
-            resetBallsBtn.style.display = MapPreview.isBallMoved() ? 'inline-block' : 'none';
+        const resetBallsHint = el('div', {
+            text: '▲ Click ↺ to reset balls'
+        }, {
+            position: 'absolute',
+            top: 'calc(100% + 5px)',
+            right: '0',
+            backgroundColor: '#2b2414',
+            color: '#ffd166',
+            border: '1px solid #d4af37',
+            borderRadius: '4px',
+            padding: '3px 7px',
+            fontSize: '10.5px',
+            fontWeight: '600',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
+            zIndex: '25',
+            pointerEvents: 'none',
+            display: 'none'
+        });
+
+        let resetBallsHintTimer = null;
+        const hideResetBallsHint = () => {
+            resetBallsHint.style.display = 'none';
+            if (resetBallsHintTimer) {
+                clearTimeout(resetBallsHintTimer);
+                resetBallsHintTimer = null;
+            }
         };
+
+        const syncResetBallsBtn = () => {
+            const shouldShow = MapPreview.isBallMoved();
+            const wasHidden = resetBallsBtn.style.display === 'none';
+            resetBallsBtn.style.display = shouldShow ? 'inline-block' : 'none';
+            if (!shouldShow) {
+                hideResetBallsHint();
+                return;
+            }
+            if (wasHidden) {
+                resetBallsBtn.classList.remove('tp-reset-balls-blink');
+                void resetBallsBtn.offsetWidth;
+                resetBallsBtn.classList.add('tp-reset-balls-blink');
+
+                let alreadySeen = false;
+                try { alreadySeen = localStorage.getItem(Config.BALL_RESET_SEEN_KEY) === 'true'; } catch (_) {}
+                if (!alreadySeen) {
+                    try { localStorage.setItem(Config.BALL_RESET_SEEN_KEY, 'true'); } catch (_) {}
+                    resetBallsHint.style.display = 'block';
+                    if (resetBallsHintTimer) clearTimeout(resetBallsHintTimer);
+                    resetBallsHintTimer = setTimeout(hideResetBallsHint, 3800);
+                }
+            }
+        };
+
         resetBallsBtn.addEventListener('click', () => {
             MapPreview.resetBalls();
             syncResetBallsBtn();
         });
         syncResetBallsBtn();
 
+        const resetBallsWrap = el('div', {}, {
+            position: 'relative', display: 'inline-flex', alignItems: 'center'
+        }, [resetBallsBtn, resetBallsHint]);
+
         const previewHeader = el('div', {}, {
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             borderBottom: '1px solid #333', paddingBottom: '5px'
         }, [
             el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsBtn, cleanBtn, clutteredBtn, animToggleBtn])
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, cleanBtn, clutteredBtn, animToggleBtn])
         ]);
 
         const previewCanvasWrap = el('div', {}, {
