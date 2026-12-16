@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.4
+// @version      1.4.5
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.4',
+        VERSION: '1.4.5',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -4960,31 +4960,43 @@
             const renderBaseMiniPreview = (tilesImg, portalImg, boostImg) => {
                 const T = Config.TILE_SIZE;
                 const c = document.createElement('canvas');
-                c.width = 4 * T;
+                c.width = 5 * T;
                 c.height = 3 * T;
                 const ctx = c.getContext('2d');
                 ctx.imageSmoothingEnabled = false;
 
+                // 1. Standard floor across entire 5x3 stage
                 for (let r = 0; r < 3; r++) {
-                    ctx.drawImage(tilesImg, 5 * T, (5 + r) * T, T, T, 0, r * T, T, T);
-                    for (let col = 1; col < 4; col++) {
+                    for (let col = 0; col < 5; col++) {
                         ctx.drawImage(tilesImg, 13 * T, 4 * T, T, T, col * T, r * T, T, T);
                     }
                 }
-                ctx.drawImage(tilesImg, 14 * T, 0 * T, T, T, 1 * T, 0 * T, T, T);
-                ctx.drawImage(tilesImg, 15 * T, 0 * T, T, T, 2 * T, 0 * T, T, T);
-                ctx.drawImage(tilesImg, 12 * T, 0 * T, T, T, 3 * T, 0 * T, T, T);
-                ctx.drawImage(tilesImg, 14 * T, 1 * T, T, T, 1 * T, 1 * T, T, T);
-                ctx.drawImage(tilesImg, 15 * T, 1 * T, T, T, 2 * T, 1 * T, T, T);
-                ctx.drawImage(tilesImg, 12 * T, 4 * T, T, T, 3 * T, 1 * T, T, T);
+
+                // 2. Connected L-corner + diagonal wall showcase (6 wall tiles)
+                const wallSpots = [, [1, 0, 2, 0],
+                      , [1, 1, 0, 7],
+                      [0, 2, 5, 10]
+                ];
+                wallSpots.forEach(([dx, dy, sx, sy]) => {
+                    ctx.drawImage(tilesImg, sx * T, sy * T, T, T, dx * T, dy * T, T, T);
+                });
+
+                // 3. Key gameplay elements on the right 3x3 area
+                ctx.drawImage(tilesImg, 14 * T, 0 * T, T, T, 2 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 15 * T, 0 * T, T, T, 3 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 12 * T, 0 * T, T, T, 4 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 14 * T, 1 * T, T, T, 2 * T, 1 * T, T, T);
+                ctx.drawImage(tilesImg, 15 * T, 1 * T, T, T, 3 * T, 1 * T, T, T);
+                ctx.drawImage(tilesImg, 12 * T, 4 * T, T, T, 4 * T, 1 * T, T, T);
                 if (boostImg) ctx.drawImage(boostImg, 0, 0, T, T, 1 * T, 2 * T, T, T);
                 if (portalImg) ctx.drawImage(portalImg, 0, 0, T, T, 2 * T, 2 * T, T, T);
                 ctx.drawImage(tilesImg, 14 * T, 3 * T, T, T, 3 * T, 2 * T, T, T);
+                ctx.drawImage(tilesImg, 14 * T, 5 * T, T, T, 4 * T, 2 * T, T, T);
 
                 Object.assign(c.style, {
                     display: 'block',
-                    width: '152px',
-                    height: '114px',
+                    width: '170px',
+                    height: '102px',
                     border: '1px solid #3a3a3a',
                     borderRadius: '4px',
                     imageRendering: 'pixelated'
@@ -5020,7 +5032,7 @@
             State.packs.forEach((pack, idx) => {
                 const isSelected = idx === State.basePackIndex;
                 const holder = el('div', { className: 'tp-preview-holder' }, {
-                    minHeight: '114px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
                 });
                 const nameEl = el('div', { text: pack.name }, {
                     fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
