@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.3.7
+// @version      1.4.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.3.7',
+        VERSION: '1.4.0',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -27,6 +27,7 @@
         STORAGE_KEY: 'tp_rpg_mixer_state_v1',
         RESET_PREFS_KEY: 'tp_rpg_mixer_reset_prefs_v1',
         PRESETS_KEY: 'tp_rpg_mixer_presets_v1',
+        PRESETS_SIZE_KEY: 'tp_rpg_mixer_presets_size_v1',
         URL_CACHE_KEY: 'tp_rpg_mixer_url_cache_v1',
         EXTRA_MANIFEST_KEY: 'tp_rpg_mixer_extra_manifest_v1',
         EXTRA_MANIFEST_TTL_MS: 7 * 24 * 60 * 60 * 1000,
@@ -78,7 +79,7 @@
         ANIMATED_GROUPS: [
             {
                 id: 'portals',
-                name: 'Portals (Neutral, Red, Blue)',
+                name: 'Portals',
                 items: [
                     { file: 'portal.png', label: 'Neutral Portal', short: 'Neutral', formLabel: 'Portal' },
                     { file: 'portalred.png', label: 'Red Portal', short: 'Red', formLabel: 'Portal (Red)' },
@@ -87,7 +88,7 @@
             },
             {
                 id: 'boosts',
-                name: 'Boosts (Neutral, Red, Blue)',
+                name: 'Boosts',
                 items: [
                     { file: 'speedpad.png', label: 'Neutral Boost', short: 'Neutral', formLabel: 'Speedpad' },
                     { file: 'speedpadred.png', label: 'Red Boost', short: 'Red', formLabel: 'Speedpad (Red)' },
@@ -97,7 +98,7 @@
         ],
 
         STATIC_EXTRAS: [
-            { file: 'splats.png', label: 'Splats (840×240)', formLabel: 'Splats' },
+            { file: 'splats.png', label: 'Splats', formLabel: 'Splats' },
             {
                 file: 'gravitywell.png',
                 label: 'Gravity Well Vortex (40×40)',
@@ -137,10 +138,13 @@
         extraAssignments: {},
         customBaselineExtras: {},
         recolorMeta: {},
+        recolorDrafts: {},
+        liveExtraCanvases: {},
         hoveredCell: null,
         hoveredAnimInfo: null,
         previewHoveredTarget: null,
         isShiftHeld: false,
+        isAltHeld: false,
 
         clearCellRecolor(x, y) {
             delete this.recolorMeta[`cell:${x},${y}`];
@@ -315,6 +319,10 @@
             return p;
         }
 
+        function evictExternalCache(url) {
+            if (url) externalCache.delete(url);
+        }
+
         function checkFileDimensions(fileName, img) {
             const exp = Config.EXPECTED_DIMENSIONS[fileName];
             if (!exp || !img) return { ok: true };
@@ -431,7 +439,8 @@
             }
             if (State.isCustomUrlAssignment(val)) {
                 const img = await loadExternalCORS(val);
-                return { img, url: img ? img.src : '', sourceName: State.isLocalDataUrl(val) ? 'Local File (Needs Upload)' : 'Custom URL' };
+                const isRecolored = Boolean(State.recolorMeta[`extra:${file}`]);
+                return { img, url: img ? img.src : '', sourceName: isRecolored ? 'Recolored' : (State.isLocalDataUrl(val) ? 'Local File' : 'Custom URL') };
             }
             const pack = State.packs[val];
             if (!pack) return { img: null, url: '', sourceName: 'Default (TagPro Vanilla)' };
@@ -475,7 +484,7 @@
             return Array.from(found.values());
         }
 
-        return { loadExternalCORS, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile };
+        return { loadExternalCORS, evictExternalCache, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile };
     })();
 
     // =========================================================================
@@ -611,6 +620,12 @@
                     const srcRef = serializeSourceRef(meta.source);
                     if (srcRef === '__local_unhosted__') {
                         unhostedFiles.push(item.file);
+                    } else if (meta.activeParams || meta.cooldownParams) {
+                        recolorExtras[item.file] = {
+                            src: srcRef,
+                            ap: compactParams(meta.activeParams || {}),
+                            cp: compactParams(meta.cooldownParams || {})
+                        };
                     } else {
                         recolorExtras[item.file] = { src: srcRef, p: compactParams(meta.params || {}) };
                     }
@@ -679,15 +694,21 @@
             return slugToIdx.has(token) ? slugToIdx.get(token) : null;
         }
 
+        let onQuotaExceeded = null;
+        let quotaWarnedThisSession = false;
+        function setOnQuotaExceeded(cb) {
+            onQuotaExceeded = cb;
+        }
+
         function saveState() {
-            try {
+            const buildPayload = includeDrafts => {
                 const payload = {
                     baseSlug: State.basePack?.slug,
                     cells: {},
                     customSheets: {},
                     extras: {},
                     recolorMeta: State.recolorMeta,
-                    activeRecolor: State.activeRecolorDraft || null
+                    recolorDrafts: includeDrafts ? (State.recolorDrafts || {}) : {}
                 };
                 const sheetToId = new Map();
                 for (const [key, val] of Object.entries(State.cellAssignments)) {
@@ -714,8 +735,22 @@
                         payload.customBaselineExtras[file] = serializeAssignment(val);
                     }
                 }
-                localStorage.setItem(Config.STORAGE_KEY, JSON.stringify(payload));
-            } catch (_) {}
+                return JSON.stringify(payload);
+            };
+
+            try {
+                localStorage.setItem(Config.STORAGE_KEY, buildPayload(true));
+            } catch (_) {
+                try {
+                    State.recolorDrafts = {};
+                    localStorage.setItem(Config.STORAGE_KEY, buildPayload(false));
+                } catch (err) {
+                    if (!quotaWarnedThisSession && onQuotaExceeded) {
+                        quotaWarnedThisSession = true;
+                        onQuotaExceeded(err);
+                    }
+                }
+            }
         }
 
         async function assignBaseExtras(packIdx) {
@@ -742,7 +777,7 @@
                 if (!raw) return;
                 const saved = JSON.parse(raw);
                 State.recolorMeta = (saved.recolorMeta && typeof saved.recolorMeta === 'object') ? saved.recolorMeta : {};
-                State.activeRecolorDraft = (saved.activeRecolor && typeof saved.activeRecolor === 'object') ? saved.activeRecolor : null;
+                State.recolorDrafts = (saved.recolorDrafts && typeof saved.recolorDrafts === 'object') ? saved.recolorDrafts : {};
 
                 if (saved.customPackUrl) {
                     const customImg = await ImageLoader.loadExternalCORS(saved.customPackUrl);
@@ -759,9 +794,6 @@
                         }
                         for (const k of Object.keys(State.extraAssignments)) {
                             if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
-                        }
-                        for (const entry of Object.values(State.recolorMeta)) {
-                            if (entry && typeof entry.source === 'number') entry.source += 1;
                         }
                     }
                 }
@@ -927,7 +959,7 @@
             if (presetsUpdated) setPresets(presets);
         }
 
-        return { assignBaseExtras, saveState, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
+        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
     })();
 
     // =========================================================================
@@ -1720,7 +1752,7 @@
         }
 
         function getExtraImg(file) {
-            return extraImgCache[file] || fallbackImgCache[file] || null;
+            return State.liveExtraCanvases[file] || extraImgCache[file] || fallbackImgCache[file] || null;
         }
 
         const tintedCache = new Map();
@@ -1875,7 +1907,6 @@
 
             const drawMotionTrail = (x, y, vx, vy) => {
                 const cx = x + T / 2, cy = y + T / 2;
-                ctx.save();
                 for (let i = 1; i <= 4; i++) {
                     const t = i / 4;
                     ctx.fillStyle = `rgba(255, 255, 255, ${(0.18 * (1 - t * 0.8)).toFixed(2)})`;
@@ -1883,7 +1914,6 @@
                     ctx.arc(cx - vx * i * 7, cy - vy * i * 7, Math.max(1, 4.5 - t * 2.5), 0, Math.PI * 2);
                     ctx.fill();
                 }
-                ctx.restore();
             };
 
             // Clean + Cluttered Red & Blue balls
@@ -2012,11 +2042,12 @@
 
             // Layer 7: Reverse Hover Highlight (outside if (isCluttered) so it works in BOTH Clean and Cluttered!)
             if (!hoveredTile && externalHighlight) {
-                const { cellKeys, files, isSingle } = externalHighlight;
+                const { cellKeys, files, isSingle, scope } = externalHighlight;
                 const fill = isSingle ? 'rgba(0, 229, 255, 0.28)' : 'rgba(255, 215, 0, 0.24)';
                 const stroke = isSingle ? '#00e5ff' : '#ffd700';
 
-                const drawBox = (bx, by, bw = T, bh = T, isGhost = false) => {
+                const drawHighlightShape = (box, isGhost = false) => {
+                    const [bx, by, bw = T, bh = T, tri = null] = box;
                     ctx.save();
                     if (isGhost) {
                         ctx.setLineDash([4, 3]);
@@ -2026,9 +2057,28 @@
                         ctx.fillStyle = fill;
                         ctx.strokeStyle = stroke;
                     }
-                    ctx.fillRect(bx, by, bw, bh);
                     ctx.lineWidth = 2;
-                    ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+
+                    if (tri) {
+                        // Exposed floor triangle opposite the 45° wall half:
+                        // 1.1 (BL wall) -> TR floor, 1.2 (TL wall) -> BR floor, 1.3 (TR wall) -> BL floor, 1.4 (BR wall) -> TL floor
+                        const pts = tri === 1.1 ? [[bx, by], [bx + T, by], [bx + T, by + T]]
+                        : tri === 1.2 ? [[bx + T, by], [bx + T, by + T], [bx, by + T]]
+                        : tri === 1.3 ? [[bx, by], [bx + T, by + T], [bx, by + T]]
+                        : [[bx, by], [bx + T, by], [bx, by + T]]; // 1.4
+                        ctx.beginPath();
+                        ctx.moveTo(pts[0][0], pts[0][1]);
+                        ctx.lineTo(pts[1][0], pts[1][1]);
+                        ctx.lineTo(pts[2][0], pts[2][1]);
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.clip();
+                        ctx.lineWidth = 3;
+                        ctx.stroke();
+                    } else {
+                        ctx.fillRect(bx, by, bw, bh);
+                        ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+                    }
                     ctx.restore();
                 };
 
@@ -2040,12 +2090,19 @@
                         for (let gy = 0; gy < GRID_H; gy++) {
                             for (let gx = 0; gx < GRID_W; gx++) {
                                 const ch = ARENA_MAP[gy][gx];
-                                if (typeof ch === 'number') continue;
-                                let sx = 13, sy = 4;
-                                if (ch === 'r') { sx = 14; sy = 4; }
-                                else if (ch === 'b') { sx = 15; sy = 4; }
-                                else if (ch === 's') { sx = 13; sy = 5; }
-                                if (cellKeys.has(`${sx},${sy}`)) visibleBoxes.push([gx * T, gy * T, T, T]);
+                                if (ch === 1) continue;
+                                let sx = 13, sy = 4, tri = null;
+                                if (typeof ch === 'number') {
+                                    tri = ch;
+                                    if (gy === 2) { sx = 14; sy = 4; }
+                                    else if (gy === 14) { sx = 15; sy = 4; }
+                                    else if (gy >= 7 && gy <= 9) { sx = 13; sy = 5; }
+                                } else {
+                                    if (ch === 'r') { sx = 14; sy = 4; }
+                                    else if (ch === 'b') { sx = 15; sy = 4; }
+                                    else if (ch === 's') { sx = 13; sy = 5; }
+                                }
+                                if (cellKeys.has(`${sx},${sy}`)) visibleBoxes.push([gx * T, gy * T, T, T, tri]);
                             }
                         }
                     }
@@ -2082,6 +2139,8 @@
                 if (files && files.size > 0) {
                     for (const ap of ANIM_PLACEMENTS) {
                         if (!files.has(ap.file)) continue;
+                        if (scope === 'active' && ap.cooldown) continue;
+                        if (scope === 'cooldown' && !ap.cooldown) continue;
                         (ap.clutter && !isCluttered ? ghostBoxes : visibleBoxes).push([ap.x * T, ap.y * T, T, T]);
                     }
                     if (files.has('splats.png')) {
@@ -2090,9 +2149,9 @@
                 }
 
                 if (visibleBoxes.length > 0) {
-                    visibleBoxes.forEach(([bx, by, bw, bh]) => drawBox(bx, by, bw, bh, false));
+                    visibleBoxes.forEach(box => drawHighlightShape(box, false));
                 } else if (ghostBoxes.length > 0) {
-                    ghostBoxes.forEach(([bx, by, bw, bh]) => drawBox(bx, by, bw, bh, true));
+                    ghostBoxes.forEach(box => drawHighlightShape(box, true));
                     ctx.save();
                     ctx.font = '600 11px sans-serif';
                     const label = 'Hidden in Clean mode — switch to Cluttered to view';
@@ -2239,6 +2298,7 @@
                                 kind: 'extra',
                                 file: ap.file,
                                 isStatic: false,
+                                initialScope: ap.cooldown ? 'cooldown' : 'active',
                                 title: isShift ? item.label : group.name,
                                 items: isShift ? [item] : group.items,
                                 isSingle: isShift,
@@ -2278,9 +2338,15 @@
                 }
             }
             let sx = 13, sy = 4;
-            if (ch === 'r') { sx = 14; sy = 4; }
-            else if (ch === 'b') { sx = 15; sy = 4; }
-            else if (ch === 's') { sx = 13; sy = 5; }
+            if (typeof ch === 'number') {
+                if (gy === 2) { sx = 14; sy = 4; }
+                else if (gy === 14) { sx = 15; sy = 4; }
+                else if (gy >= 7 && gy <= 9) { sx = 13; sy = 5; }
+            } else {
+                if (ch === 'r') { sx = 14; sy = 4; }
+                else if (ch === 'b') { sx = 15; sy = 4; }
+                else if (ch === 's') { sx = 13; sy = 5; }
+            }
             return makeCellTarget(sx, sy, gx * T, gy * T);
         }
 
@@ -2363,23 +2429,76 @@
             },
             updateBallDrag(px, py) {
                 if (!activeDragBall) return false;
+                const dragged = activeDragBall.ball;
                 const targetX = px - activeDragBall.offsetX;
                 const targetY = py - activeDragBall.offsetY;
-                let curX = activeDragBall.ball.x;
-                let curY = activeDragBall.ball.y;
+                let curX = dragged.x;
+                let curY = dragged.y;
 
+                const visibleBalls = balls.filter(b => !b.clutter || isCluttered);
                 const totalDist = Math.hypot(targetX - curX, targetY - curY);
                 const steps = Math.max(1, Math.ceil(totalDist / 4));
                 const stepX = (targetX - curX) / steps;
                 const stepY = (targetY - curY) / steps;
+                const minSep = 38; // 2 * TagPro ball radius (19px)
 
                 for (let s = 0; s < steps; s++) {
                     const next = resolveWallCollisions(curX + stepX, curY + stepY);
-                    curX = next.x;
-                    curY = next.y;
+                    dragged.x = next.x;
+                    dragged.y = next.y;
+
+                    for (let pass = 0; pass < 6; pass++) {
+                        let anyOverlap = false;
+                        for (let i = 0; i < visibleBalls.length; i++) {
+                            for (let j = i + 1; j < visibleBalls.length; j++) {
+                                const a = visibleBalls[i];
+                                const b = visibleBalls[j];
+                                const dx = b.x - a.x;
+                                const dy = b.y - a.y;
+                                const dist = Math.hypot(dx, dy);
+                                if (dist >= minSep) continue;
+
+                                anyOverlap = true;
+                                const nx = dist > 0.001 ? dx / dist : 1;
+                                const ny = dist > 0.001 ? dy / dist : 0;
+                                const overlap = minSep - dist;
+
+                                // Dragged ball pushes with full weight; passive pairs split 50/50
+                                const wA = a === dragged ? 0 : (b === dragged ? 1 : 0.5);
+                                const wB = 1 - wA;
+
+                                if (wA > 0) {
+                                    const posA = resolveWallCollisions(a.x - nx * overlap * wA, a.y - ny * overlap * wA);
+                                    a.x = posA.x;
+                                    a.y = posA.y;
+                                }
+                                if (wB > 0) {
+                                    const posB = resolveWallCollisions(b.x + nx * overlap * wB, b.y + ny * overlap * wB);
+                                    b.x = posB.x;
+                                    b.y = posB.y;
+                                }
+
+                                // If pushed ball hit a wall, push the other ball back by any remaining overlap
+                                const rem = minSep - Math.hypot(b.x - a.x, b.y - a.y);
+                                if (rem > 0.01) {
+                                    if (wB > 0) {
+                                        const backA = resolveWallCollisions(a.x - nx * rem, a.y - ny * rem);
+                                        a.x = backA.x;
+                                        a.y = backA.y;
+                                    } else {
+                                        const backB = resolveWallCollisions(b.x + nx * rem, b.y + ny * rem);
+                                        b.x = backB.x;
+                                        b.y = backB.y;
+                                    }
+                                }
+                            }
+                        }
+                        if (!anyOverlap) break;
+                    }
+                    curX = dragged.x;
+                    curY = dragged.y;
                 }
-                activeDragBall.ball.x = curX;
-                activeDragBall.ball.y = curY;
+
                 if (!isAnimating) render(false);
                 return true;
             },
@@ -2494,7 +2613,7 @@
             return true;
         }
 
-        function push(onSyncButtons) {
+        function push() {
             if (isRestoring) return;
             const snap = capture();
             if (snapshotsEqual(stack[index], snap)) return;
@@ -2502,7 +2621,6 @@
             stack.push(snap);
             if (stack.length > Config.MAX_HISTORY) stack.shift();
             else index++;
-            if (onSyncButtons) onSyncButtons();
         }
 
         async function restore(snap, onRestored) {
@@ -2615,8 +2733,6 @@
                 .tp-btn-primary:hover:not(:disabled) { background-color: #4a8be5; }
                 .tp-btn-danger { background-color: #b83232; color: #fff; border: 1px solid #d9534f; font-weight: 600; }
                 .tp-btn-danger:hover:not(:disabled) { background-color: #c93b3b; }
-                .tp-btn-purple { background-color: #6b46c1; color: #fff; border: none; font-weight: 600; }
-                .tp-btn-purple:hover:not(:disabled) { background-color: #7c56d2; }
                 .tp-btn-green { background-color: #2e7d32; color: #fff; border: none; font-weight: 600; }
                 .tp-btn-green:hover:not(:disabled) { background-color: #388e3c; }
                 .tp-input {
@@ -2701,6 +2817,10 @@
                 .tp-recolor-bar-intro {
                     animation: tpActiveEditPulse 0.65s ease-in-out 2;
                 }
+                .tp-resizable-dialog::-webkit-resizer {
+                    background: linear-gradient(135deg, transparent 45%, #888 45%, #888 55%, transparent 55%, transparent 70%, #ffd700 70%, #ffd700 80%, transparent 80%);
+                }
+
             `;
             document.head.appendChild(style);
         }
@@ -2777,7 +2897,14 @@
 
             backdrop._tpClose = close;
             if (closeOnBackdrop) {
-                backdrop.addEventListener('click', e => { if (e.target === backdrop) close('backdrop'); });
+                let pointerDownOnBackdrop = false;
+                backdrop.addEventListener('pointerdown', e => {
+                    pointerDownOnBackdrop = (e.target === backdrop);
+                });
+                backdrop.addEventListener('click', e => {
+                    if (pointerDownOnBackdrop && e.target === backdrop) close('backdrop');
+                    pointerDownOnBackdrop = false;
+                });
             }
 
             dialog.appendChild(header);
@@ -3672,28 +3799,47 @@
                         continue;
                     }
 
-                    const params = expandParams(spec.p);
-                    const opts = {
-                        hue: params.hue,
-                        sat: params.sat,
-                        bright: params.bright,
-                        contrast: params.contrast,
-                        tintColor: params.tintColor,
-                        tintAlpha: params.tintEnabled ? (params.tintStrength / 100) : 0
+                    const T = Config.TILE_SIZE;
+                    const w = srcImg.naturalWidth;
+                    const h = srcImg.naturalHeight;
+                    const is5FrameSheet = w === 5 * T && h === T;
+                    const actP = expandParams(spec.ap || spec.p || {});
+                    const cdP = expandParams(spec.cp || spec.p || {});
+
+                    const renderPass = p => {
+                        const opts = {
+                            hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
+                            tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
+                        };
+                        const fc = document.createElement('canvas');
+                        fc.width = w;
+                        fc.height = h;
+                        CanvasEngine.applyColorFilterToCanvas(srcImg, fc.getContext('2d'), w, h, opts);
+                        if (p.circleMask && file !== 'splats.png') {
+                            CanvasEngine.applyCircleMask(fc.getContext('2d'), w, h, { radius: p.circleRadius });
+                        }
+                        return fc;
                     };
 
                     const c = document.createElement('canvas');
-                    c.width = srcImg.naturalWidth;
-                    c.height = srcImg.naturalHeight;
-                    CanvasEngine.applyColorFilterToCanvas(srcImg, c.getContext('2d'), c.width, c.height, opts);
-                    if (params.circleMask && file !== 'splats.png') {
-                        CanvasEngine.applyCircleMask(c.getContext('2d'), c.width, c.height, { radius: params.circleRadius });
+                    c.width = w;
+                    c.height = h;
+                    const outCtx = c.getContext('2d');
+                    if (is5FrameSheet) {
+                        outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                        outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                    } else {
+                        outCtx.drawImage(renderPass(actP), 0, 0);
                     }
 
                     const dataUrl = c.toDataURL('image/png');
                     await ImageLoader.loadExternalCORS(dataUrl);
                     State.extraAssignments[file] = dataUrl;
-                    State.recolorMeta[`extra:${file}`] = { source: srcVal, params: { ...params } };
+                    State.recolorMeta[`extra:${file}`] = {
+                        source: srcVal,
+                        activeParams: { ...actP },
+                        cooldownParams: { ...cdP }
+                    };
                 }
             }
 
@@ -3758,18 +3904,50 @@
             });
         }
 
-
         async function openPresetsDialog(onApplied, onNotice = null) {
             const closeX = el('button', { text: '✕' }, {
                 background: 'transparent', color: '#aaa', border: 'none', fontSize: '15px', cursor: 'pointer'
             });
+            let presetsResizeObserver = null;
             const { dialog, close } = createSubDialog({
                 title: 'Mix Presets & Share Codes',
                 titleColor: '#ffd700',
                 borderColor: '#d4af37',
                 width: '480px',
+                onClose: () => presetsResizeObserver?.disconnect(),
                 headerRight: closeX
             });
+            dialog.classList.add('tp-resizable-dialog');
+
+            let savedSize = null;
+            try {
+                const rawSize = localStorage.getItem(Config.PRESETS_SIZE_KEY);
+                if (rawSize) savedSize = JSON.parse(rawSize);
+            } catch (_) {}
+
+            Object.assign(dialog.style, {
+                padding: '12px 14px 10px 14px',
+                gap: '10px',
+                resize: 'both',
+                overflow: 'hidden',
+                minWidth: '420px',
+                minHeight: '300px',
+                ...(savedSize?.w ? { width: `${Math.min(Math.round(window.innerWidth * 0.92), Math.max(420, savedSize.w))}px` } : {}),
+                ...(savedSize?.h ? { height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(300, savedSize.h))}px` } : {})
+            });
+
+            if (typeof ResizeObserver !== 'undefined') {
+                let initialized = false;
+                presetsResizeObserver = new ResizeObserver(() => {
+                    if (!initialized) { initialized = true; return; }
+                    const w = Math.round(dialog.offsetWidth);
+                    const h = Math.round(dialog.offsetHeight);
+                    if (w >= 420 && h >= 300) {
+                        try { localStorage.setItem(Config.PRESETS_SIZE_KEY, JSON.stringify({ w, h })); } catch (_) {}
+                    }
+                });
+                presetsResizeObserver.observe(dialog);
+            }
             closeX.addEventListener('click', () => close('close'));
 
             const currentCode = await ShareCodec.encode();
@@ -3786,7 +3964,9 @@
                     setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
                 } catch (_) {
                     shareBox.select();
-                    document.execCommand('copy');
+                    const ok = document.execCommand && document.execCommand('copy');
+                    copyBtn.textContent = ok ? 'Copied!' : 'Press Ctrl+C';
+                    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
                 }
             });
 
@@ -3799,7 +3979,7 @@
                 flex: '1', fontSize: '11px', fontFamily: 'monospace'
             });
             const loadCodeBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' });
-            const statusMsg = el('div', {}, { fontSize: '11px', color: '#f28b82', minHeight: '14px' });
+            const statusMsg = el('div', {}, { fontSize: '11px', color: '#f28b82', display: 'none' });
 
             loadCodeBtn.addEventListener('click', async () => {
                 loadCodeBtn.disabled = true;
@@ -3808,6 +3988,7 @@
                 loadCodeBtn.disabled = false;
                 loadCodeBtn.textContent = 'Load';
                 if (!res.ok) {
+                    statusMsg.style.display = 'block';
                     statusMsg.style.color = '#f28b82';
                     statusMsg.textContent = res.error;
                 } else {
@@ -3825,7 +4006,7 @@
             const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1' });
             const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' });
             const presetListBox = el('div', {}, {
-                display: 'flex', flexDirection: 'column', gap: '0px', maxHeight: '170px', overflowY: 'auto'
+                display: 'flex', flexDirection: 'column', gap: '0px', flex: '1', minHeight: '110px', overflowY: 'auto'
             });
 
             nameInput.addEventListener('keydown', e => {
@@ -3922,12 +4103,29 @@
                         color: '#666', fontSize: '12px', cursor: 'grab', userSelect: 'none', paddingRight: '2px', lineHeight: '1'
                     });
 
-                    const nameSpan = el('span', { text: item.name }, {
-                        fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1'
+                    const nameSpan = el('span', { text: item.name, title: 'Double-click to rename' }, {
+                        fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', cursor: 'text'
                     });
+                    nameSpan.addEventListener('dblclick', () => renameBtn.click());
 
-                    const renameBtn = el('button', { className: 'tp-btn', text: '📝', title: 'Rename preset' }, {
-                        padding: '3px 6px', fontSize: '11px', lineHeight: '1'
+                    const renameBtn = el('button', { text: '📝', title: 'Rename preset' }, {
+                        background: 'transparent',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '3px 4px',
+                        fontSize: '11px',
+                        lineHeight: '1',
+                        cursor: 'pointer',
+                        opacity: '0.72',
+                        transition: 'opacity 0.12s ease, background-color 0.12s ease'
+                    });
+                    renameBtn.addEventListener('mouseenter', () => {
+                        renameBtn.style.opacity = '1';
+                        renameBtn.style.backgroundColor = '#2a2a2a';
+                    });
+                    renameBtn.addEventListener('mouseleave', () => {
+                        renameBtn.style.opacity = '0.72';
+                        renameBtn.style.backgroundColor = 'transparent';
                     });
                     renameBtn.addEventListener('click', () => {
                         const renameInput = el('input', {
@@ -4020,12 +4218,26 @@
                         }
                         if (!res.ok) {
                             statusMsg.style.color = '#ff8080';
+                            statusMsg.style.display = 'block';
                             statusMsg.textContent = res.error;
                         } else {
                             close('loaded');
                             if (res.warnings.length > 0 && onNotice) onNotice(res.warnings.join(' '));
                         }
                     });
+
+                    const overwriteBtn = el('button', {
+                        className: 'tp-btn',
+                        text: '💾',
+                        title: 'Overwrite this preset (or save as a numbered copy) with your current mix'
+                    }, {
+                        padding: '3px 6px',
+                        fontSize: '11px',
+                        lineHeight: '1',
+                        backgroundColor: '#3a1a1a',
+                        borderColor: '#8a3232'
+                    });
+                    overwriteBtn.addEventListener('click', () => savePresetByName(item.name));
 
                     const cpBtn = el('button', { className: 'tp-btn', text: 'Copy' }, { padding: '3px 7px', fontSize: '11px' });
                     cpBtn.addEventListener('click', async () => {
@@ -4035,6 +4247,7 @@
                             setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
                         } catch (_) {
                             statusMsg.style.color = '#ff8080';
+                            statusMsg.style.display = 'block';
                             statusMsg.textContent = 'Could not copy to clipboard.';
                         }
                     });
@@ -4042,11 +4255,35 @@
                     const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
                         background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
                     });
+                    delBtn.addEventListener('mouseenter', () => { delBtn.style.color = '#ff8080'; });
+                    delBtn.addEventListener('mouseleave', () => { delBtn.style.color = '#888'; });
                     delBtn.addEventListener('click', () => {
-                        const updated = Storage.getPresets();
-                        updated.splice(idx, 1);
-                        Storage.setPresets(updated);
-                        renderPresetList();
+                        const { dialog: confirmDlg, close: closeConfirm } = createSubDialog({
+                            title: 'Delete Preset',
+                            titleColor: '#ff8080',
+                            borderColor: '#b83232',
+                            width: '360px'
+                        });
+                        const confirmMsg = el('div', {}, { fontSize: '12px', color: '#ccc', lineHeight: '1.45' }, [
+                            'Are you sure you want to delete ', el('b', { text: `"${item.name}"` }, { color: '#fff' }),
+                            '? This cannot be undone.'
+                        ]);
+                        const cancelDelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+                        cancelDelBtn.addEventListener('click', () => closeConfirm('cancel'));
+
+                        const doDelBtn = el('button', { className: 'tp-btn tp-btn-danger', text: 'Delete' });
+                        doDelBtn.addEventListener('click', () => {
+                            const updated = Storage.getPresets();
+                            updated.splice(idx, 1);
+                            Storage.setPresets(updated);
+                            closeConfirm('delete');
+                            renderPresetList();
+                        });
+
+                        confirmDlg.append(
+                            confirmMsg,
+                            el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelDelBtn, doDelBtn])
+                        );
                     });
 
                     const row = el('div', { draggable: true, 'data-preset-row': 'true' }, {
@@ -4057,8 +4294,9 @@
                         padding: '5px 8px'
                     }, [
                         dragHandle,
+                        renameBtn,
                         nameSpan,
-                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [renameBtn, useBtn, cpBtn, delBtn])
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [overwriteBtn, cpBtn, useBtn, delBtn])
                     ]);
 
                     row.addEventListener('dragstart', e => {
@@ -4079,8 +4317,7 @@
                 });
             };
 
-            savePresetBtn.addEventListener('click', async () => {
-                const rawName = nameInput.value.trim() || `${State.basePack.name} Mix`;
+            async function savePresetByName(rawName, clearInput = false) {
                 const list = Storage.getPresets();
                 const existingIdx = list.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
                 const code = await ShareCodec.encode();
@@ -4110,15 +4347,20 @@
                 }
 
                 Storage.setPresets(list);
-                nameInput.value = '';
+                if (clearInput) nameInput.value = '';
                 renderPresetList();
+            }
+
+            savePresetBtn.addEventListener('click', () => {
+                const rawName = nameInput.value.trim() || `${State.basePack.name} Mix`;
+                savePresetByName(rawName, true);
             });
 
             renderPresetList();
             dialog.append(
                 shareSection,
                 loadSection,
-                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '10px' }, [
+                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '10px', flex: '1', minHeight: '0' }, [
                     el('span', { text: 'Saved Presets' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
                     el('div', {}, { display: 'flex', gap: '6px' }, [nameInput, savePresetBtn]),
                     presetListBox
@@ -4228,7 +4470,7 @@
             searchInput.focus();
         }
 
-        function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback, onRecolor = null) {
+        function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback, onRecolor = null, scope = null) {
             const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
             const recolorBtn = onRecolor ? el('button', {
@@ -4240,6 +4482,8 @@
                 color: '#ffd700',
                 fontWeight: '600'
             }) : null;
+
+            const isSingleScope = (scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && !isStaticExtra;
 
             let observer;
             const { dialog, close } = createSubDialog({
@@ -4257,6 +4501,33 @@
                     onRecolor();
                 });
             }
+
+            const applyScopedExtraSwap = async (file, newImg) => {
+                const T = Config.TILE_SIZE;
+                const w = 5 * T;
+                const h = T;
+                const curRes = await ImageLoader.resolveExtraAssignment(file);
+                const baseImg = curRes.img || await ImageLoader.loadExternalCORS(`/images/${file}`);
+
+                const out = document.createElement('canvas');
+                out.width = w;
+                out.height = h;
+                const outCtx = out.getContext('2d');
+                if (baseImg) outCtx.drawImage(baseImg, 0, 0, w, h);
+
+                if (scope === 'active') {
+                    outCtx.clearRect(0, 0, 4 * T, T);
+                    if (newImg) outCtx.drawImage(newImg, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                } else if (scope === 'cooldown') {
+                    outCtx.clearRect(4 * T, 0, T, T);
+                    if (newImg) outCtx.drawImage(newImg, 4 * T, 0, T, T, 4 * T, 0, T, T);
+                }
+
+                const dataUrl = out.toDataURL('image/png');
+                await ImageLoader.loadExternalCORS(dataUrl);
+                State.extraAssignments[file] = dataUrl;
+                State.clearExtraRecolor(file);
+            };
 
             const grid = el('div', {}, {
                 display: 'grid',
@@ -4280,7 +4551,7 @@
                 emptyMsg.style.display = visible === 0 ? 'block' : 'none';
             };
 
-            const isDefaultSelected = targetItems.every(it => State.extraAssignments[it.file] === null);
+            const isDefaultSelected = !isSingleScope && targetItems.every(it => State.extraAssignments[it.file] === null);
             const defaultCard = el('div', { className: `tp-picker-card${isDefaultSelected ? ' is-selected' : ''}` }, {}, [
                 el('div', { text: 'No custom file' }, {
                     minHeight: '48px', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -4290,8 +4561,13 @@
                     fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isDefaultSelected ? '#8ce68c' : '#ddd'
                 })
             ]);
-            defaultCard.addEventListener('click', () => {
-                targetItems.forEach(it => { State.extraAssignments[it.file] = null; });
+            defaultCard.addEventListener('click', async () => {
+                if (isSingleScope) {
+                    const vanillaImg = await ImageLoader.loadExternalCORS(`/images/${targetItems[0].file}`);
+                    await applyScopedExtraSwap(targetItems[0].file, vanillaImg);
+                } else {
+                    targetItems.forEach(it => { State.extraAssignments[it.file] = null; });
+                }
                 onSelectCallback();
                 close('select');
             });
@@ -4311,7 +4587,11 @@
                     expectedFiles: targetItems.map(it => it.file)
                 });
                 if (!imported) return;
-                targetItems.forEach(it => { State.extraAssignments[it.file] = imported.url; });
+                if (isSingleScope) {
+                    await applyScopedExtraSwap(targetItems[0].file, imported.img);
+                } else {
+                    targetItems.forEach(it => { State.extraAssignments[it.file] = imported.url; });
+                }
                 onSelectCallback();
                 close('select');
             });
@@ -4340,6 +4620,14 @@
                             row.appendChild(el('img', { src: imgs[0].src }, {
                                 height: '46px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated'
                             }));
+                        } else if (isSingleScope) {
+                            const url = imgs[0]?.src || '';
+                            const cls = scope === 'cooldown' ? 'tp-mixer-anim-inactive' : 'tp-mixer-anim-active';
+                            const singleDiv = el('div', { className: cls }, {
+                                width: '48px', height: '48px', backgroundColor: url ? 'transparent' : '#222'
+                            });
+                            setSafeBgUrl(singleDiv, url);
+                            row.appendChild(singleDiv);
                         } else {
                             const size = targetItems.length > 1 ? '32px' : '48px';
                             targetItems.forEach((it, i) => {
@@ -4356,10 +4644,14 @@
                             });
                         }
 
-                        card.addEventListener('click', () => {
-                            targetItems.forEach((it, i) => {
-                                if (imgs[i]) State.extraAssignments[it.file] = idx;
-                            });
+                        card.addEventListener('click', async () => {
+                            if (isSingleScope && imgs[0]) {
+                                await applyScopedExtraSwap(targetItems[0].file, imgs[0]);
+                            } else {
+                                targetItems.forEach((it, i) => {
+                                    if (imgs[i]) State.extraAssignments[it.file] = idx;
+                                });
+                            }
                             onSelectCallback();
                             close('select');
                         });
@@ -4370,7 +4662,7 @@
 
             State.packs.forEach((pack, idx) => {
                 if (pack.slug === Config.CUSTOM_SLUG) return;
-                const isSelected = targetItems.every(it => State.extraAssignments[it.file] === idx);
+                const isSelected = !isSingleScope && targetItems.every(it => State.extraAssignments[it.file] === idx);
                 const row = el('div', { className: 'tp-extra-row' }, {
                     display: 'flex', gap: '6px', justifyContent: 'center', alignItems: 'center', minHeight: '48px'
                 });
@@ -4554,7 +4846,7 @@
         });
 
         const modal = el('div', {}, {
-            backgroundColor: '#1e1e1e', border: '2px solid #444', borderRadius: '8px', padding: '16px',
+            backgroundColor: '#1e1e1e', border: '2px solid #444', borderRadius: '8px', padding: '10px 12px 8px 12px',
             width: 'fit-content', maxWidth: '96vw', maxHeight: '95vh', overflowY: 'auto',
             boxShadow: '0 10px 30px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column', gap: '10px'
         });
@@ -4629,7 +4921,10 @@
         function syncAllUI(pushHistory = false) {
             syncQueue = syncQueue.then(async () => {
                 State.pruneRecolorMeta();
-                if (pushHistory) HistoryManager.push();
+                if (pushHistory) {
+                    if (!RecolorBar.isEditing) State.recolorDrafts = {};
+                    HistoryManager.push();
+                }
                 Storage.saveState();
                 syncUndoRedoButtons();
                 syncResetButtonState();
@@ -4662,6 +4957,9 @@
                 }
                 for (const k of Object.keys(State.extraAssignments)) {
                     if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                }
+                for (const entry of Object.values(State.recolorMeta)) {
+                    if (entry && typeof entry.source === 'number') entry.source += 1;
                 }
             }
             return customIdx;
@@ -4702,11 +5000,12 @@
                 for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = customIdx;
             }
             State.customBaselineExtras = { ...State.extraAssignments };
-            syncAllUI(true);
             if (url && !State.isLocalDataUrl(url)) {
+                CanvasEngine.rebuildComposite();
                 const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 Storage.saveCachedUrlForHash(hash, url);
             }
+            syncAllUI(true);
         }
 
         function filterBaseMenu(rawQuery) {
@@ -4783,7 +5082,20 @@
 
         baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
         const onDocClickCloseBase = e => { if (isBaseMenuOpen && !baseDropdownWrap.contains(e.target)) setBaseMenuOpen(false); };
-        const onWinBlurCloseBase = () => { if (isBaseMenuOpen) setBaseMenuOpen(false); };
+        const onWinBlurCloseBase = () => {
+            if (isBaseMenuOpen) setBaseMenuOpen(false);
+            if (State.previewHoveredTarget) {
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+            }
+            if (State.isAltHeld || State.isShiftHeld) {
+                State.isAltHeld = false;
+                State.isShiftHeld = false;
+                RecolorBar.syncCursors();
+            }
+        };
         document.addEventListener('click', onDocClickCloseBase);
         window.addEventListener('blur', onWinBlurCloseBase);
 
@@ -4990,12 +5302,13 @@
                 return;
             }
             if (State.hoveredAnimInfo) {
-                const { group, item } = State.hoveredAnimInfo;
+                const { group, item, scope } = State.hoveredAnimInfo;
                 const targetFiles = State.isShiftHeld ? [item.file] : group.items.map(it => it.file);
                 MapPreview.setExternalHighlight({
                     cellKeys: null,
                     files: new Set(targetFiles),
-                    isSingle: State.isShiftHeld
+                    isSingle: State.isShiftHeld,
+                    scope: State.isShiftHeld ? scope : null
                 });
                 return;
             }
@@ -5026,6 +5339,10 @@
             if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
             workshopNoticeTimer = setTimeout(() => { workshopNotice.style.display = 'none'; }, 5500);
         }
+
+        Storage.setOnQuotaExceeded(() => {
+            showWorkshopNotice('Browser storage limit reached—new edits work in this session, but save a Preset / Share Code or Apply before refreshing.');
+        });
 
         function triggerTargetSavePulse({ cells = null, files = null }) {
             if (savedFlashTimer) clearTimeout(savedFlashTimer);
@@ -5065,6 +5382,14 @@
                 ctx.lineWidth = 2;
                 CanvasEngine.strokePerimeter(ctx, editInfo.cells);
                 ctx.restore();
+
+                if (editInfo.mixedCells?.length > 0) {
+                    ctx.save();
+                    ctx.strokeStyle = '#ffd166';
+                    ctx.lineWidth = 2;
+                    CanvasEngine.strokePerimeter(ctx, editInfo.mixedCells);
+                    ctx.restore();
+                }
             }
 
             if (savedFlashCells && savedFlashCells.length > 0) {
@@ -5152,18 +5477,27 @@
             tooltip.innerHTML = '';
 
             if (State.isShiftHeld) {
+                const scope = State.hoveredAnimInfo.scope;
+                const scopeTag = scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '');
                 const resolved = await ImageLoader.resolveExtraAssignment(item.file);
                 tooltip.style.borderColor = '#7ee87e';
                 tooltip.append(
-                    el('div', { text: `${item.label} (${item.file})` }, { fontWeight: '700', color: '#7ee87e', fontSize: '13px', textAlign: 'center' }),
+                    el('div', { text: `${item.label}${scopeTag} (${item.file})` }, { fontWeight: '700', color: '#7ee87e', fontSize: '13px', textAlign: 'center' }),
                     el('div', { text: `Source: ${resolved.sourceName}` }, { fontSize: '11px', color: resolved.img ? '#bbb' : '#999', textAlign: 'center' })
                 );
                 if (resolved.img) {
-                    const active = el('div', { className: 'tp-mixer-anim-active' }, { width: '72px', height: '72px' });
-                    const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '72px', height: '72px' });
-                    setSafeBgUrl(active, resolved.url);
-                    setSafeBgUrl(inactive, resolved.url);
-                    tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, [active, inactive]));
+                    const rowChildren = [];
+                    if (scope !== 'cooldown') {
+                        const active = el('div', { className: 'tp-mixer-anim-active' }, { width: '72px', height: '72px' });
+                        setSafeBgUrl(active, resolved.url);
+                        rowChildren.push(active);
+                    }
+                    if (scope !== 'active') {
+                        const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '72px', height: '72px' });
+                        setSafeBgUrl(inactive, resolved.url);
+                        rowChildren.push(inactive);
+                    }
+                    tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
                 }
             } else {
                 const resolvedList = await Promise.all(group.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
@@ -5197,6 +5531,11 @@
                     pairsRow
                 );
             }
+            tooltip.append(
+                el('div', { text: 'Click: swap • Right-click: recolor' }, {
+                    fontSize: '10px', color: '#888', textAlign: 'center'
+                })
+            );
             tooltip.style.display = 'flex';
         }
 
@@ -5219,11 +5558,25 @@
             document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
                 const isFlashing = savedFlashExtraFiles?.has(itemBox.dataset.file);
                 const isEditingItem = editFiles?.size === 1 && editFiles.has(itemBox.dataset.file);
+                const isMixedSubItem = Boolean(RecolorBar.activeInfo?.mixedFiles?.has(itemBox.dataset.file));
                 const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && State.isShiftHeld;
+                const hoveredScope = isDirect ? State.hoveredAnimInfo.scope : null;
                 const isPreviewItem = pExtraFile === itemBox.dataset.file;
+
                 itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
-                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isDirect ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333')));
-                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : (isDirect ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010'));
+                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333'))));
+                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010'));
+
+                const activeSprite = itemBox.querySelector('.tp-mixer-anim-active');
+                const inactiveSprite = itemBox.querySelector('.tp-mixer-anim-inactive');
+                if (activeSprite) {
+                    activeSprite.style.outline = (isDirect && hoveredScope === 'active') ? '2px solid #7ee87e' : 'none';
+                    activeSprite.style.outlineOffset = '-2px';
+                }
+                if (inactiveSprite) {
+                    inactiveSprite.style.outline = (isDirect && hoveredScope === 'cooldown') ? '2px solid #7ee87e' : 'none';
+                    inactiveSprite.style.outlineOffset = '-2px';
+                }
             });
             document.querySelectorAll('.tp-static-extra-box').forEach(slotBox => {
                 const isFlashing = savedFlashExtraFiles?.has(slotBox.dataset.file);
@@ -5297,23 +5650,27 @@
                 const isAllDefault = group.items.every(item => State.extraAssignments[item.file] === null);
                 const groupBox = el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id });
 
-                const getHoveredItem = e => {
+                const getHoveredInfo = e => {
                     const hoveredCard = e.target.closest('.tp-anim-item-box');
-                    if (hoveredCard) {
-                        return group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0];
-                    }
-                    return group.items[0];
+                    const item = hoveredCard
+                    ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
+                    : group.items[0];
+                    const scope = e.target.closest('.tp-mixer-anim-inactive')
+                    ? 'cooldown'
+                    : (e.target.closest('.tp-mixer-anim-active') ? 'active' : null);
+                    return { item, scope };
                 };
 
                 groupBox.addEventListener('mousemove', e => {
-                    const targetItem = getHoveredItem(e);
+                    const { item: targetItem, scope: targetScope } = getHoveredInfo(e);
                     const changed = !State.hoveredAnimInfo
                     || State.hoveredAnimInfo.group.id !== group.id
                     || State.hoveredAnimInfo.item.file !== targetItem.file
+                    || State.hoveredAnimInfo.scope !== targetScope
                     || e.shiftKey !== State.isShiftHeld;
 
                     State.isShiftHeld = e.shiftKey;
-                    State.hoveredAnimInfo = { group, item: targetItem };
+                    State.hoveredAnimInfo = { group, item: targetItem, scope: targetScope };
 
                     if (changed) {
                         refreshAnimHighlights();
@@ -5334,13 +5691,17 @@
                 groupBox.addEventListener('click', e => {
                     e.stopPropagation();
                     State.isShiftHeld = e.shiftKey;
-                    const targetItem = getHoveredItem(e);
+                    const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
+                    const clickedScope = rawScope || undefined;
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     const targets = State.isShiftHeld ? [targetItem] : group.items;
-                    const label = State.isShiftHeld ? targetItem.label : group.name;
+                    const scopeTag = (State.isShiftHeld && clickedScope)
+                    ? (clickedScope === 'cooldown' ? ' (Cooldown)' : ' (Active)')
+                    : '';
+                    const label = State.isShiftHeld ? `${targetItem.label}${scopeTag}` : group.name;
                     if (RecolorBar.isToolMode || e.altKey) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets });
+                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope });
                         return;
                     }
                     Dialogs.openExtraPickerSubwindow(
@@ -5348,8 +5709,22 @@
                         targets,
                         false,
                         () => syncAllUI(true),
-                        () => RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets })
+                        () => RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }),
+                        State.isShiftHeld ? clickedScope : null
                     );
+                });
+
+                groupBox.addEventListener('contextmenu', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    State.isShiftHeld = e.shiftKey;
+                    const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
+                    const clickedScope = rawScope || undefined;
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    const targets = State.isShiftHeld ? [targetItem] : group.items;
+                    const label = State.isShiftHeld ? targetItem.label : group.name;
+                    RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope });
                 });
 
                 if (isAllDefault) {
@@ -5433,6 +5808,7 @@
                 });
 
                 ImageLoader.resolveExtraAssignment(item.file).then(res => {
+                    thumbHolder.innerHTML = '';
                     if (!res.img) {
                         if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
                         thumbHolder.appendChild(el('span', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' }));
@@ -5484,6 +5860,11 @@
                             border: '1px solid #444', background: '#1e1e1e'
                         }));
                     }
+                    tooltip.append(
+                        el('div', { text: 'Click: swap • Right-click: recolor' }, {
+                            fontSize: '10px', color: '#888', textAlign: 'center'
+                        })
+                    );
                     tooltip.style.display = 'flex';
                     positionTooltip(e);
                 });
@@ -5512,6 +5893,14 @@
                         () => RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] })
                     );
                 });
+                slotBox.addEventListener('contextmenu', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    MapPreview.setExternalHighlight(null);
+                    RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] });
+                });
                 attachFileDropZone(slotBox, [item.file], async res => {
                     State.extraAssignments[item.file] = res.dataUrl;
                     syncAllUI(true);
@@ -5522,6 +5911,14 @@
         }
 
         const onKeyChange = e => {
+            const hasSubModal = Boolean(document.querySelector('[data-tp-submodal="true"]'));
+            if (e.key === 'Alt' && !hasSubModal) {
+                e.preventDefault();
+            }
+            if (e.altKey !== State.isAltHeld) {
+                State.isAltHeld = e.altKey && !hasSubModal;
+                RecolorBar.syncCursors();
+            }
             if (e.shiftKey !== State.isShiftHeld) {
                 State.isShiftHeld = e.shiftKey;
                 if (State.hoveredCell) {
@@ -5564,7 +5961,7 @@
                 if (key === 'z' && !e.shiftKey) {
                     e.preventDefault();
                     HistoryManager.undo(() => syncAllUI(false));
-                } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+                } else if ((key === 'y' && !e.metaKey) || (key === 'z' && e.shiftKey)) {
                     e.preventDefault();
                     HistoryManager.redo(() => syncAllUI(false));
                 }
@@ -5622,9 +6019,18 @@
 
         mainCanvas.addEventListener('contextmenu', async e => {
             e.preventDefault();
+            State.isShiftHeld = e.shiftKey;
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
+
+            if (e.shiftKey) {
+                const active = getActiveSelection();
+                if (!active) return;
+                RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells });
+                return;
+            }
+
             const entries = await Dialogs.gatherExportableEntries();
             Dialogs.openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile: cleanupModal });
         });
@@ -5641,6 +6047,7 @@
             window.removeEventListener('keyup', onKeyChange);
             document.removeEventListener('click', onDocClickCloseBase);
             window.removeEventListener('blur', onWinBlurCloseBase);
+            Storage.setOnQuotaExceeded(null);
             RecolorBar.destroy();
             tooltip.remove();
             backdrop.remove();
@@ -5673,6 +6080,7 @@
             let previewSeq = 0;
             let previewRafPending = false;
             let initialParams = null;
+            let savedMetaSnapshot = null;
             let editPulseRaf = null;
 
             const DEFAULT_PARAMS = {
@@ -5680,7 +6088,7 @@
                 tintEnabled: false, tintColor: '#00e5ff', tintStrength: 60,
                 circleMask: false, circleRadius: 19
             };
-            const state = { ...DEFAULT_PARAMS };
+            const state = { ...DEFAULT_PARAMS, frameScope: 'all' };
             const isDefaultParams = (p = state) =>
             p.hue === 0 && p.sat === 100 && p.bright === 100 && p.contrast === 100 && !p.tintEnabled && !p.circleMask;
             const areParamsEqual = (a, b) => Boolean(a && b)
@@ -5692,6 +6100,15 @@
             && (!a.tintEnabled || (a.tintColor === b.tintColor && a.tintStrength === b.tintStrength))
             && Boolean(a.circleMask) === Boolean(b.circleMask)
             && (!a.circleMask || a.circleRadius === b.circleRadius);
+            const extractColorParams = (p = state) => ({
+                hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
+                tintEnabled: p.tintEnabled, tintColor: p.tintColor, tintStrength: p.tintStrength,
+                circleMask: p.circleMask, circleRadius: p.circleRadius
+            });
+            const toFilterOpts = p => ({
+                hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
+                tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
+            });
 
             const gripHandle = el('span', { text: '⋮⋮', title: 'Drag to pop out / move Recolor bar' }, {
                 color: '#888', fontSize: '13px', cursor: 'grab', userSelect: 'none', paddingRight: '4px'
@@ -5703,6 +6120,14 @@
                 fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
                 border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
                 transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
+            });
+            const mixedEditBadge = el('span', {
+                text: '⚠️ Mixed edits — Done overwrites all',
+                title: 'Items in this group currently have different color edits; clicking Done will apply these settings to all of them'
+            }, {
+                display: 'none', fontSize: '10px', fontWeight: '600', color: '#ffd166',
+                backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '4px',
+                padding: '1px 6px', whiteSpace: 'nowrap', flexShrink: '0'
             });
 
             const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
@@ -5724,6 +6149,10 @@
 
             function flashSavedFeedback(savedTitle, pulsePayload) {
                 saveToast.textContent = `✓ Applied to ${savedTitle}`;
+                saveToast.style.color = '#8ce68c';
+                saveToast.style.backgroundColor = '#1c3320';
+                saveToast.style.borderColor = '#3c6e44';
+                saveToast.style.boxShadow = 'none';
                 saveToast.style.opacity = '1';
                 bar.style.borderColor = '#5cb85c';
                 if (toastTimer) clearTimeout(toastTimer);
@@ -5731,6 +6160,23 @@
                 toastTimer = setTimeout(() => { saveToast.style.opacity = '0'; }, 1900);
                 barBorderTimer = setTimeout(() => { bar.style.borderColor = '#00e5ff'; }, 900);
                 triggerTargetSavePulse(pulsePayload);
+            }
+
+            function flashInfoToast(msg) {
+                saveToast.textContent = msg;
+                saveToast.style.color = '#ffe082';
+                saveToast.style.backgroundColor = '#3a2a12';
+                saveToast.style.borderColor = '#d4af37';
+                saveToast.style.boxShadow = '0 0 8px rgba(255, 209, 102, 0.45)';
+                saveToast.style.opacity = '1';
+                bar.style.borderColor = '#ffd166';
+                if (toastTimer) clearTimeout(toastTimer);
+                if (barBorderTimer) clearTimeout(barBorderTimer);
+                toastTimer = setTimeout(() => {
+                    saveToast.style.opacity = '0';
+                    saveToast.style.boxShadow = 'none';
+                }, 4000);
+                barBorderTimer = setTimeout(() => { bar.style.borderColor = '#00e5ff'; }, 1400);
             }
 
             function dockInline() {
@@ -5760,7 +6206,9 @@
                 const rect = bar.getBoundingClientRect();
                 popOutAt(rect.left, rect.top);
             };
+            const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
             window.addEventListener('resize', onWinResizeClamp);
+            window.addEventListener('beforeunload', onBeforeUnloadFlush);
 
             let dragStart = null;
             gripHandle.addEventListener('pointerdown', e => {
@@ -5829,6 +6277,9 @@
             const conCtl = makeSlider('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
 
             const tintCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
+            const tintLabel = el('label', { title: 'Right-click to reset Colorize / Tint' }, {
+                display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
+            }, [tintCb, el('span', { text: 'Colorize / Tint' })]);
             const tintPicker = el('input', { type: 'color', value: state.tintColor }, {
                 width: '24px', height: '20px', padding: '0', border: '1px solid #555', background: 'none', cursor: 'pointer'
             });
@@ -5848,12 +6299,29 @@
                 tintValSpan.textContent = `${state.tintStrength}%`;
                 scheduleLivePreview();
             };
-            [tintCb, tintPicker, tintStrInput, tintValSpan].forEach(node => {
+            const resetTintStrengthOnly = e => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (state.tintStrength === DEFAULT_PARAMS.tintStrength) return;
+                state.tintStrength = DEFAULT_PARAMS.tintStrength;
+                tintStrInput.value = String(state.tintStrength);
+                tintValSpan.textContent = `${state.tintStrength}%`;
+                scheduleLivePreview();
+            };
+            [tintLabel, tintPicker].forEach(node => {
                 node.title = 'Right-click to reset Colorize / Tint';
                 node.addEventListener('contextmenu', resetTintSection);
             });
+            [tintStrInput, tintValSpan].forEach(node => {
+                node.title = 'Right-click or double-click to reset Tint Strength to 60%';
+                node.addEventListener('contextmenu', resetTintStrengthOnly);
+                node.addEventListener('dblclick', resetTintStrengthOnly);
+            });
 
             const maskCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
+            const maskLabel = el('label', { title: 'Punch out square background into a transparent circle • Right-click to reset' }, {
+                display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
+            }, [maskCb, el('span', { text: 'Circle Mask' })]);
             const maskRadInput = el('input', { type: 'range', min: '14', max: '20', step: '0.5', value: String(state.circleRadius) }, {
                 width: '60px', accentColor: '#ffd700', cursor: 'pointer'
             });
@@ -5869,10 +6337,63 @@
                 maskValSpan.textContent = `${defaultRad}px`;
                 scheduleLivePreview();
             };
-            [maskCb, maskRadInput, maskValSpan].forEach(node => {
+            [maskLabel, maskRadInput, maskValSpan].forEach(node => {
                 node.title = 'Right-click to reset Circle Mask';
                 node.addEventListener('contextmenu', resetMaskSection);
             });
+
+            const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames of 200×40 portal/boost sheets to recolor' }, {
+                padding: '1px 4px', fontSize: '11px', height: '22px', cursor: 'pointer'
+            }, [
+                el('option', { value: 'all', text: 'All' }),
+                el('option', { value: 'active', text: 'Active (1–4)' }),
+                el('option', { value: 'cooldown', text: 'Cooldown (5)' })
+            ]);
+            frameScopeSelect.addEventListener('change', async () => {
+                const nextScope = frameScopeSelect.value;
+                const prevScope = state.frameScope || 'all';
+                if (nextScope === prevScope || !activeTarget || activeTarget.kind !== 'extra') return;
+
+                if (!areParamsEqual(state, initialParams)) {
+                    const curColor = extractColorParams(state);
+                    for (const item of activeTarget.items) {
+                        const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        if (prevScope === 'active') existing.active = { ...curColor };
+                        else if (prevScope === 'cooldown') existing.cooldown = { ...curColor };
+                        else { existing.active = { ...curColor }; existing.cooldown = { ...curColor }; }
+                        activeTarget.scopeParams.set(item.file, existing);
+
+                        const bothDefault = isDefaultParams(existing.active) && isDefaultParams(existing.cooldown);
+                        if (bothDefault) {
+                            State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                            State.clearExtraRecolor(item.file);
+                        } else {
+                            State.recolorMeta[`extra:${item.file}`] = {
+                                source: activeTarget.origSources.get(item.file) ?? null,
+                                activeParams: { ...existing.active },
+                                cooldownParams: { ...existing.cooldown }
+                            };
+                        }
+                        activeTarget.prevAssignments.set(item.file, State.extraAssignments[item.file] ?? null);
+                    }
+                    await syncAllUI(true);
+                    savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
+                    const scopeLabel = prevScope === 'active' ? 'Active' : (prevScope === 'cooldown' ? 'Cooldown' : 'All');
+                    flashSavedFeedback(`${activeTarget.title} (${scopeLabel})`, { files: activeTarget.items.map(it => it.file) });
+                }
+
+                state.frameScope = nextScope;
+                const firstFile = activeTarget.items[0]?.file;
+                const firstScoped = activeTarget.scopeParams.get(firstFile) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                const nextParams = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                loadParams({ ...nextParams, frameScope: nextScope });
+                initialParams = extractColorParams(state);
+                persistDraft(true);
+            });
+            const frameScopeWrap = el('label', {}, {
+                display: 'none', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '600', color: '#ccc'
+            }, [el('span', { text: 'Frames:' }), frameScopeSelect]);
+
 
             maskCb.addEventListener('change', () => { state.circleMask = maskCb.checked; scheduleLivePreview(); });
             maskRadInput.addEventListener('input', () => {
@@ -5886,30 +6407,44 @@
             tintPicker.addEventListener('input', () => { state.tintColor = tintPicker.value; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
             tintStrInput.addEventListener('input', () => { state.tintStrength = Number(tintStrInput.value); tintValSpan.textContent = `${state.tintStrength}%`; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
 
+            const getTargetDraftKey = t => {
+                if (!t) return null;
+                if (t.kind === 'cells') return `cells:${t.cells.map(([x, y]) => `${x},${y}`).sort().join(';')}`;
+                return `extra:${t.items.map(it => it.file).sort().join(';')}`;
+            };
+
             let draftSaveTimer = null;
             function persistDraft(immediate = false) {
                 if (draftSaveTimer) {
                     clearTimeout(draftSaveTimer);
                     draftSaveTimer = null;
                 }
-                if (!activeTarget) {
-                    State.activeRecolorDraft = null;
-                    Storage.saveState();
-                    return;
-                }
+                const key = getTargetDraftKey(activeTarget);
+                if (!key) return;
                 const runSave = () => {
                     draftSaveTimer = null;
                     if (!activeTarget) return;
-                    State.activeRecolorDraft = {
-                        target: activeTarget.kind === 'cells'
-                        ? { kind: 'cells', title: activeTarget.title, cells: activeTarget.cells }
-                        : { kind: 'extra', title: activeTarget.title, items: activeTarget.items },
-                        params: { ...state }
-                    };
+                    if (areParamsEqual(state, initialParams)) {
+                        delete State.recolorDrafts[key];
+                    } else {
+                        State.recolorDrafts[key] = { ...state };
+                    }
                     Storage.saveState();
                 };
                 if (immediate) runSave();
                 else draftSaveTimer = setTimeout(runSave, 200);
+            }
+
+            function clearCurrentDraft() {
+                if (draftSaveTimer) {
+                    clearTimeout(draftSaveTimer);
+                    draftSaveTimer = null;
+                }
+                const key = getTargetDraftKey(activeTarget);
+                if (key && State.recolorDrafts[key]) {
+                    delete State.recolorDrafts[key];
+                    Storage.saveState();
+                }
             }
 
             function scheduleLivePreview() {
@@ -5931,16 +6466,10 @@
                 tintStrInput.value = String(state.tintStrength);
                 tintValSpan.textContent = `${state.tintStrength}%`;
                 maskCb.checked = state.circleMask; maskRadInput.value = String(state.circleRadius); maskValSpan.textContent = `${state.circleRadius}px`;
+                frameScopeSelect.value = state.frameScope || 'all';
             };
 
-            const getFilterOpts = () => ({
-                hue: state.hue,
-                sat: state.sat,
-                bright: state.bright,
-                contrast: state.contrast,
-                tintColor: state.tintColor,
-                tintAlpha: state.tintEnabled ? (state.tintStrength / 100) : 0
-            });
+            const getFilterOpts = () => toFilterOpts(state);
 
             async function renderLivePreview() {
                 if (!activeTarget) return;
@@ -5993,41 +6522,89 @@
                     redrawMainCanvas();
                     if (previewCb.checked) MapPreview.render();
                 } else if (activeTarget.kind === 'extra') {
-                    const nextAssignments = {};
+                    const T = Config.TILE_SIZE;
+                    const scope = state.frameScope || 'all';
+                    const curColor = extractColorParams(state);
+                    const now = performance.now();
+                    const shouldSyncThumb = (now - (activeTarget.lastThumbSync || 0)) >= 120;
+                    if (shouldSyncThumb) activeTarget.lastThumbSync = now;
+
+                    let thumbsChanged = false;
                     for (const item of activeTarget.items) {
                         const snapImg = activeTarget.extraSnapshots.get(item.file);
                         if (!snapImg) continue;
-                        if (isDefaultParams()) {
-                            nextAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                        const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        const actP = (scope === 'active' || scope === 'all') ? curColor : savedScoped.active;
+                        const cdP = (scope === 'cooldown' || scope === 'all') ? curColor : savedScoped.cooldown;
+
+                        if (isDefaultParams(actP) && isDefaultParams(cdP)) {
+                            delete State.liveExtraCanvases[item.file];
+                            const orig = activeTarget.origSources.get(item.file) ?? null;
+                            if (State.extraAssignments[item.file] !== orig) {
+                                const prevUrl = State.extraAssignments[item.file];
+                                if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
+                                State.extraAssignments[item.file] = orig;
+                                thumbsChanged = true;
+                            }
                             continue;
                         }
-                        const c = document.createElement('canvas');
-                        c.width = snapImg.naturalWidth;
-                        c.height = snapImg.naturalHeight;
-                        CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), c.width, c.height, opts);
-                        if (state.circleMask && item.file !== 'splats.png') {
-                            CanvasEngine.applyCircleMask(c.getContext('2d'), c.width, c.height, { radius: state.circleRadius });
+
+                        const w = snapImg.naturalWidth;
+                        const h = snapImg.naturalHeight;
+                        const is5FrameSheet = w === 5 * T && h === T;
+
+                        const renderPass = p => {
+                            if (isDefaultParams(p)) return snapImg;
+                            const c = document.createElement('canvas');
+                            c.width = w;
+                            c.height = h;
+                            CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), w, h, toFilterOpts(p));
+                            if (p.circleMask && item.file !== 'splats.png') {
+                                CanvasEngine.applyCircleMask(c.getContext('2d'), w, h, { radius: p.circleRadius });
+                            }
+                            return c;
+                        };
+
+                        let out = State.liveExtraCanvases[item.file];
+                        if (!out || out.width !== w || out.height !== h) {
+                            out = document.createElement('canvas');
+                            out.width = w;
+                            out.height = h;
+                            State.liveExtraCanvases[item.file] = out;
+                        }
+                        const outCtx = out.getContext('2d');
+                        outCtx.clearRect(0, 0, w, h);
+                        if (is5FrameSheet) {
+                            outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                            outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                        } else {
+                            outCtx.drawImage(renderPass(actP), 0, 0);
                         }
 
-                        const dataUrl = c.toDataURL('image/png');
-                        await ImageLoader.loadExternalCORS(dataUrl);
-                        if (seq !== previewSeq || !activeTarget) return;
-                        nextAssignments[item.file] = dataUrl;
+                        if (shouldSyncThumb) {
+                            const prevUrl = State.extraAssignments[item.file];
+                            const dataUrl = out.toDataURL('image/png');
+                            await ImageLoader.loadExternalCORS(dataUrl);
+                            if (seq !== previewSeq || !activeTarget) return;
+                            if (State.isLocalDataUrl(prevUrl) && prevUrl !== dataUrl) {
+                                ImageLoader.evictExternalCache(prevUrl);
+                            }
+                            State.extraAssignments[item.file] = dataUrl;
+                            thumbsChanged = true;
+                        }
                     }
-                    Object.assign(State.extraAssignments, nextAssignments);
-                    refreshBottomBars();
-                    if (previewCb.checked) {
-                        await MapPreview.refreshExtras();
-                        if (seq !== previewSeq || !activeTarget) return;
-                        MapPreview.render();
-                    }
+
+                    if (thumbsChanged) refreshBottomBars();
+                    if (previewCb.checked) MapPreview.render();
                 }
             }
 
             async function commitCurrent(closeAfter = false) {
                 if (!activeTarget) return false;
+                clearCurrentDraft();
                 if (areParamsEqual(state, initialParams)) {
                     activeTarget = null;
+                    State.liveExtraCanvases = {};
                     initialParams = null;
                     loadParams(DEFAULT_PARAMS);
                     syncToolButtonStyle();
@@ -6042,7 +6619,7 @@
                 ? { cells: activeTarget.cells }
                 : { files: activeTarget.items.map(it => it.file) };
                 const resetToOriginal = isDefaultParams();
-                const savedParams = { ...state };
+                const savedParams = extractColorParams(state);
 
                 if (activeTarget.kind === 'cells') {
                     if (resetToOriginal) {
@@ -6082,20 +6659,35 @@
                         });
                     }
                 } else if (activeTarget.kind === 'extra') {
+                    const scope = state.frameScope || 'all';
                     for (const item of activeTarget.items) {
-                        if (resetToOriginal) {
+                        const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        if (scope === 'active') existing.active = { ...savedParams };
+                        else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
+                        else { existing.active = { ...savedParams }; existing.cooldown = { ...savedParams }; }
+
+                        if (isDefaultParams(existing.active) && isDefaultParams(existing.cooldown)) {
                             State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
                             State.clearExtraRecolor(item.file);
                         } else {
+                            const liveCanvas = State.liveExtraCanvases[item.file];
+                            if (liveCanvas) {
+                                const finalUrl = liveCanvas.toDataURL('image/png');
+                                await ImageLoader.loadExternalCORS(finalUrl);
+                                State.extraAssignments[item.file] = finalUrl;
+                            }
                             State.recolorMeta[`extra:${item.file}`] = {
                                 source: activeTarget.origSources.get(item.file) ?? null,
-                                params: { ...savedParams }
+                                activeParams: { ...existing.active },
+                                cooldownParams: { ...existing.cooldown }
                             };
                         }
                     }
                 }
 
                 activeTarget = null;
+                State.liveExtraCanvases = {};
+                savedMetaSnapshot = null;
                 loadParams(DEFAULT_PARAMS);
                 syncToolButtonStyle();
                 await syncAllUI(true);
@@ -6106,10 +6698,12 @@
 
             async function revertCurrent() {
                 if (!activeTarget) return;
+                State.liveExtraCanvases = {};
                 if (activeTarget.kind === 'cells') {
                     for (const [key, val] of activeTarget.prevAssignments.entries()) {
                         State.cellAssignments[key] = val;
                     }
+                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
                     CanvasEngine.rebuildComposite();
                     redrawMainCanvas();
                     if (previewCb.checked) MapPreview.render();
@@ -6117,6 +6711,7 @@
                     for (const item of activeTarget.items) {
                         State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
                     }
+                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
                     refreshBottomBars();
                     if (previewCb.checked) {
                         await MapPreview.refreshExtras();
@@ -6132,6 +6727,7 @@
                     const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
                     return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
                 }
+                if ((a.initialScope || '') !== (b.initialScope || '')) return false;
                 if (a.items.length !== b.items.length) return false;
                 const setA = new Set(a.items.map(it => it.file));
                 return b.items.every(it => setA.has(it.file));
@@ -6141,6 +6737,7 @@
                 if (activeTarget && isSameTarget(activeTarget, nextTarget)) return;
                 if (activeTarget) await commitCurrent(false);
                 initialParams = null;
+                savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
                 isToolMode = true;
 
                 if (nextTarget.kind === 'cells') {
@@ -6153,10 +6750,10 @@
                     const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
                     const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
                     maskRadInput.min = isPhysicsBall ? '19' : '14';
-                    const loadedParams = { ...(firstMeta?.params || DEFAULT_PARAMS) };
+                    const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
                     if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
                     loadParams(loadedParams);
-                    initialParams = { ...state };
+                    initialParams = extractColorParams(state);
 
                     const unmodifiedComposite = document.createElement('canvas');
                     unmodifiedComposite.width = CanvasEngine.compositeCanvas.width;
@@ -6170,7 +6767,10 @@
                         prevAssignments.set(key, curVal);
 
                         const meta = State.recolorMeta[`cell:${key}`];
-                        const origVal = meta ? meta.source : curVal;
+                        let origVal = meta ? meta.source : curVal;
+                        if (typeof origVal === 'number' && !State.packs[origVal]) {
+                            origVal = State.basePackIndex;
+                        }
                         origSources.set(key, origVal);
 
                         if (meta) {
@@ -6179,7 +6779,7 @@
                                 const cImg = await ImageLoader.loadExternalCORS(origVal);
                                 if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
                             } else {
-                                const pImg = await ImageLoader.loadPackImage(State.packs[origVal]);
+                                const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
                                 if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
                             }
                         }
@@ -6190,12 +6790,19 @@
                     const prevAssignments = new Map();
                     const origSources = new Map();
                     const extraSnapshots = new Map();
+                    const scopeParams = new Map();
 
-                    const firstItem = nextTarget.items.at(0);
-                    const firstMeta = firstItem ? State.recolorMeta[`extra:${firstItem.file}`] : null;
-                    maskRadInput.min = '14';
-                    loadParams(firstMeta?.params || DEFAULT_PARAMS);
-                    initialParams = { ...state };
+                    const getScopedFromMeta = meta => {
+                        if (!meta) return { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        if (meta.activeParams || meta.cooldownParams) {
+                            return {
+                                active: { ...DEFAULT_PARAMS, ...(meta.activeParams || {}) },
+                                cooldown: { ...DEFAULT_PARAMS, ...(meta.cooldownParams || {}) }
+                            };
+                        }
+                        const legacy = { ...DEFAULT_PARAMS, ...(meta.params || {}) };
+                        return { active: { ...legacy }, cooldown: { ...legacy } };
+                    };
 
                     for (const item of nextTarget.items) {
                         const curVal = State.extraAssignments[item.file] ?? null;
@@ -6204,6 +6811,7 @@
                         const meta = State.recolorMeta[`extra:${item.file}`];
                         const origVal = meta ? meta.source : curVal;
                         origSources.set(item.file, origVal);
+                        scopeParams.set(item.file, getScopedFromMeta(meta));
 
                         let origImg = null;
                         if (origVal === null) {
@@ -6215,7 +6823,48 @@
                         }
                         if (origImg) extraSnapshots.set(item.file, origImg);
                     }
-                    activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots };
+
+                    const firstScoped = scopeParams.get(nextTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                    const hasSplit = !areParamsEqual(firstScoped.active, firstScoped.cooldown);
+                    const initScope = nextTarget.initialScope || (hasSplit ? 'active' : 'all');
+                    const initParams = initScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                    maskRadInput.min = '14';
+                    loadParams({ ...initParams, frameScope: initScope });
+                    initialParams = extractColorParams(state);
+                    activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots, scopeParams };
+                }
+
+                let hasMixedEdits = false;
+                const mixedCells = [];
+                const mixedFiles = new Set();
+                if (nextTarget.kind === 'cells' && nextTarget.cells.length > 1) {
+                    const firstP = State.recolorMeta[`cell:${nextTarget.cells[0][0]},${nextTarget.cells[0][1]}`]?.params || DEFAULT_PARAMS;
+                    nextTarget.cells.forEach(([cx, cy]) => {
+                        const p = State.recolorMeta[`cell:${cx},${cy}`]?.params || DEFAULT_PARAMS;
+                        if (!areParamsEqual(firstP, p)) mixedCells.push([cx, cy]);
+                    });
+                    hasMixedEdits = mixedCells.length > 0;
+                } else if (nextTarget.kind === 'extra' && nextTarget.items.length > 1) {
+                    const firstScoped = activeTarget.scopeParams.get(nextTarget.items[0].file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                    nextTarget.items.forEach(it => {
+                        const sc = activeTarget.scopeParams.get(it.file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                        if (!areParamsEqual(firstScoped.active, sc.active) || !areParamsEqual(firstScoped.cooldown, sc.cooldown)) {
+                            mixedFiles.add(it.file);
+                        }
+                    });
+                    hasMixedEdits = mixedFiles.size > 0;
+                }
+                activeTarget.mixedCells = mixedCells;
+                activeTarget.mixedFiles = mixedFiles;
+                mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
+                const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
+                frameScopeWrap.style.display = isAnimSheetTarget ? 'inline-flex' : 'none';
+
+                const draftKey = getTargetDraftKey(nextTarget);
+                const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
+                const hasRestoredDraft = Boolean(savedDraft && !areParamsEqual(savedDraft, initialParams));
+                if (hasRestoredDraft) {
+                    loadParams(savedDraft);
                 }
 
                 targetBadge.textContent = `Recoloring: ${activeTarget.title}`;
@@ -6224,9 +6873,12 @@
                 void bar.offsetWidth;
                 bar.classList.add('tp-recolor-bar-intro');
                 syncToolButtonStyle();
-                persistDraft(true);
                 redrawMainCanvas();
                 refreshAnimHighlights();
+                if (hasRestoredDraft) {
+                    flashInfoToast('↺ Restored unsaved draft');
+                    renderLivePreview();
+                }
 
                 if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
                 if (activeTarget.kind === 'cells') {
@@ -6277,7 +6929,9 @@
                     syncUndoRedoButtons();
                 }
 
-                const targetCursor = isToolMode ? RECOLOR_CURSOR : 'pointer';
+                const altCursorActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]');
+                const showRecolorCursor = isToolMode || altCursorActive;
+                const targetCursor = showRecolorCursor ? RECOLOR_CURSOR : 'pointer';
                 canvasWrap.style.cursor = targetCursor;
                 document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
                     box.style.cursor = targetCursor;
@@ -6291,15 +6945,16 @@
                     editPulseRaf = null;
                 }
                 activeTarget = null;
+                State.liveExtraCanvases = {};
                 isToolMode = false;
                 syncToolButtonStyle();
                 redrawMainCanvas();
                 refreshAnimHighlights();
                 loadParams(DEFAULT_PARAMS);
+                mixedEditBadge.style.display = 'none';
+                frameScopeWrap.style.display = 'none';
                 bar.style.display = 'none';
                 dockInline();
-                State.activeRecolorDraft = null;
-                Storage.saveState();
             }
 
             resetSlidersBtn.addEventListener('click', async () => {
@@ -6309,6 +6964,7 @@
             });
             applyBtn.addEventListener('click', () => commitCurrent(true));
             cancelBtn.addEventListener('click', async () => {
+                clearCurrentDraft();
                 await revertCurrent();
                 close();
             });
@@ -6319,25 +6975,22 @@
                     targetBadge,
                     saveToast,
                     el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto' }, [
-                        dockBtn, resetSlidersBtn, cancelBtn, applyBtn
+                        mixedEditBadge, dockBtn, resetSlidersBtn, cancelBtn, applyBtn
                     ])
                 ]),
                 el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px 14px' }, [
                     hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
                 ]),
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #2e323b', paddingTop: '5px' }, [
-                    el('label', {}, { display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer' }, [
-                        tintCb, el('span', { text: 'Colorize / Tint' })
-                    ]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #2e323b', paddingTop: '5px', height: '22px' }, [
+                    tintLabel,
                     tintPicker,
                     tintStrInput,
                     tintValSpan,
                     el('span', { text: '|' }, { color: '#3b404c', margin: '0 2px' }),
-                    el('label', { title: 'Punch out square background into a transparent circle' }, {
-                        display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
-                    }, [maskCb, el('span', { text: 'Circle Mask' })]),
+                    maskLabel,
                     maskRadInput,
-                    maskValSpan
+                    maskValSpan,
+                    frameScopeWrap
                 ])
             );
 
@@ -6349,10 +7002,13 @@
                 get activeInfo() {
                     if (!activeTarget) return null;
                     return activeTarget.kind === 'cells'
-                        ? { kind: 'cells', cells: activeTarget.cells }
-                    : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)) };
+                        ? { kind: 'cells', cells: activeTarget.cells, mixedCells: activeTarget.mixedCells || [] }
+                    : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set() };
                 },
-                get cursor() { return isToolMode ? RECOLOR_CURSOR : 'pointer'; },
+                get cursor() {
+                    const altActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]');
+                    return (isToolMode || altActive) ? RECOLOR_CURSOR : 'pointer';
+                },
                 setToolMode(val) {
                     isToolMode = Boolean(val);
                     syncToolButtonStyle();
@@ -6360,18 +7016,13 @@
                         commitCurrent(true);
                     }
                 },
+                syncCursors: syncToolButtonStyle,
                 openForTarget,
-                async restoreDraft() {
-                    const draft = State.activeRecolorDraft;
-                    if (!draft?.target) return;
-                    await openForTarget(draft.target);
-                    loadParams(draft.params);
-                    await renderLivePreview();
-                },
                 commit: () => commitCurrent(true),
                 close,
                 destroy() {
                     window.removeEventListener('resize', onWinResizeClamp);
+                    window.removeEventListener('beforeunload', onBeforeUnloadFlush);
                 }
             };
         })();
@@ -6424,7 +7075,7 @@
         const recolorToolBtn = el('button', {
             className: 'tp-btn',
             text: '🎨 Recolor',
-            title: 'Toggle Recolor tool (or Alt+Click any tile/extra/preview item)'
+            title: 'Toggle Recolor tool (or Alt+Click anywhere / Right-Click extras & map preview)'
         }, { padding: '5px 8px', whiteSpace: 'nowrap' });
         recolorToolBtn.addEventListener('click', () => RecolorBar.setToolMode(!RecolorBar.isToolMode));
 
@@ -6445,16 +7096,17 @@
             width: topBarWidth, maxWidth: '100%', borderBottom: '1px solid #333', paddingBottom: '10px'
         }, [headerTopRow, controls]);
         const footerLegend = el('div', {}, {
-            display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '18px', fontSize: '11px',
-            color: '#999', borderTop: '1px solid #333', paddingTop: '8px', width: topBarWidth, maxWidth: '100%'
+            display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '6px 14px', fontSize: '11px',
+            color: '#999', borderTop: '1px solid #333', paddingTop: '8px', marginTop: 'auto', width: topBarWidth, maxWidth: '100%'
         }, [
             el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700' }), ' Swap Group']),
-            el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Swap Single Tile']),
+            el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Single Tile / Frame']),
+            el('span', {}, {}, [el('b', { text: 'Alt + Click:' }, { color: '#00e5ff' }), ' Recolor']),
             el('span', {}, {}, [el('b', { text: 'Shift + Apply:' }, { color: '#7ab8ff' }), ' Export / Download'])
         ]);
 
         const leftPane = el('div', {}, {
-            display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: '0'
+            display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px', flexShrink: '0'
         }, [topBar, workshopNotice, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
 
         const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
@@ -6470,7 +7122,7 @@
 
         const previewCaption = el('div', {
             text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
-        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.35' });
+        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.15' });
 
         function syncClutterButtons() {
             const c = MapPreview.isCluttered;
@@ -6503,7 +7155,7 @@
 
         const previewHeader = el('div', {}, {
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-            borderBottom: '1px solid #333', paddingBottom: '8px'
+            borderBottom: '1px solid #333', paddingBottom: '5px'
         }, [
             el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
             el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsBtn, cleanBtn, clutteredBtn, animToggleBtn])
@@ -6531,7 +7183,8 @@
             const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
             const overBall = Boolean(MapPreview.findBallAt(px, py));
 
-            MapPreview.canvas.style.cursor = RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer');
+            const showRecolor = RecolorBar.isToolMode || (State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]'));
+            MapPreview.canvas.style.cursor = showRecolor ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer');
             State.previewHoveredTarget = hit;
             MapPreview.setHoveredTile(hit ? hit.highlight : null);
             redrawMainCanvas();
@@ -6549,7 +7202,7 @@
                 el('div', { text: hit.title }, {
                     fontWeight: '700', color: hit.isSingle ? '#7ee87e' : '#ffd700', fontSize: '13px', textAlign: 'center'
                 }),
-                el('div', { text: overBall ? 'Click to swap • Drag to move' : 'Click to swap' }, {
+                el('div', { text: overBall ? 'Click: swap • Right-click: recolor • Drag: move' : 'Click: swap • Right-click: recolor' }, {
                     fontSize: '11px', color: '#bbb', textAlign: 'center'
                 })
             );
@@ -6666,7 +7319,7 @@
                 );
             } else if (hit.kind === 'extra') {
                 if (RecolorBar.isToolMode || e.altKey) {
-                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items });
+                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope });
                     return;
                 }
                 Dialogs.openExtraPickerSubwindow(
@@ -6674,8 +7327,32 @@
                     hit.items,
                     hit.isStatic,
                     () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items })
+                    () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
                 );
+            }
+        });
+
+        MapPreview.canvas.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            State.isShiftHeld = e.shiftKey;
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+            const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
+            if (!hit) return;
+
+            State.previewHoveredTarget = null;
+            MapPreview.setHoveredTile(null);
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+
+            if (hit.kind === 'cells') {
+                RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells });
+            } else if (hit.kind === 'extra') {
+                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope });
             }
         });
 
@@ -6683,9 +7360,9 @@
             display: isPreviewOpenInit ? 'flex' : 'none',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            gap: '10px',
+            gap: '5px',
             borderLeft: '1px solid #383838',
-            paddingLeft: '14px',
+            paddingLeft: '12px',
             flexShrink: '0'
         }, [previewHeader, previewCanvasWrap, previewCaption]);
 
@@ -6705,13 +7382,13 @@
 
         modal.style.flexDirection = 'row';
         modal.style.alignItems = 'stretch';
-        modal.style.gap = '14px';
+        modal.style.gap = '12px';
         modal.append(leftPane, rightPreviewPane);
         backdrop.appendChild(modal);
         document.body.appendChild(backdrop);
 
-        await syncAllUI(true);
-        await RecolorBar.restoreDraft();
+        HistoryManager.push();
+        await syncAllUI(false);
         if (previewCb.checked) MapPreview.startLoop();
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
