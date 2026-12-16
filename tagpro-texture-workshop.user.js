@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.3
+// @version      1.4.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.3',
+        VERSION: '1.4.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -4927,8 +4927,133 @@
             openPresetsDialog,
             openCellsPickerSubwindow,
             openExtraPickerSubwindow,
-            openCustomAssetImportDialog
+            openCustomAssetImportDialog,
+            openBasePackPickerSubwindow
         };
+
+        function openBasePackPickerSubwindow(onSelectPack) {
+            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '170px' });
+            const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
+
+            let observer;
+            const { dialog, close } = createSubDialog({
+                title: 'Select Base Texture Pack',
+                titleColor: '#ffd700',
+                borderColor: '#d4af37',
+                width: '820px',
+                onClose: () => observer?.disconnect(),
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [searchInput, closeSub])
+            });
+            closeSub.addEventListener('click', () => close('cancel'));
+
+            const grid = el('div', {}, {
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                gap: '10px',
+                overflowY: 'auto',
+                padding: '4px'
+            });
+            const emptyMsg = el('div', { text: 'No matching packs' }, {
+                display: 'none', textAlign: 'center', color: '#888', fontSize: '12px', fontStyle: 'italic', padding: '20px'
+            });
+
+            const renderBaseMiniPreview = (tilesImg, portalImg, boostImg) => {
+                const T = Config.TILE_SIZE;
+                const c = document.createElement('canvas');
+                c.width = 4 * T;
+                c.height = 3 * T;
+                const ctx = c.getContext('2d');
+                ctx.imageSmoothingEnabled = false;
+
+                for (let r = 0; r < 3; r++) {
+                    ctx.drawImage(tilesImg, 5 * T, (5 + r) * T, T, T, 0, r * T, T, T);
+                    for (let col = 1; col < 4; col++) {
+                        ctx.drawImage(tilesImg, 13 * T, 4 * T, T, T, col * T, r * T, T, T);
+                    }
+                }
+                ctx.drawImage(tilesImg, 14 * T, 0 * T, T, T, 1 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 15 * T, 0 * T, T, T, 2 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 12 * T, 0 * T, T, T, 3 * T, 0 * T, T, T);
+                ctx.drawImage(tilesImg, 14 * T, 1 * T, T, T, 1 * T, 1 * T, T, T);
+                ctx.drawImage(tilesImg, 15 * T, 1 * T, T, T, 2 * T, 1 * T, T, T);
+                ctx.drawImage(tilesImg, 12 * T, 4 * T, T, T, 3 * T, 1 * T, T, T);
+                if (boostImg) ctx.drawImage(boostImg, 0, 0, T, T, 1 * T, 2 * T, T, T);
+                if (portalImg) ctx.drawImage(portalImg, 0, 0, T, T, 2 * T, 2 * T, T, T);
+                ctx.drawImage(tilesImg, 14 * T, 3 * T, T, T, 3 * T, 2 * T, T, T);
+
+                Object.assign(c.style, {
+                    display: 'block',
+                    width: '152px',
+                    height: '114px',
+                    border: '1px solid #3a3a3a',
+                    borderRadius: '4px',
+                    imageRendering: 'pixelated'
+                });
+                return c;
+            };
+
+            const cardEntries = [];
+            observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const card = entry.target;
+                    observer.unobserve(card);
+
+                    const pack = State.packs[Number(card.dataset.packIdx)];
+                    const holder = card.querySelector('.tp-preview-holder');
+                    Promise.all([
+                        ImageLoader.loadPackImage(pack),
+                        ImageLoader.loadExtraImage(pack, 'portal.png'),
+                        ImageLoader.loadExtraImage(pack, 'speedpad.png')
+                    ]).then(([tilesImg, portalImg, boostImg]) => {
+                        if (!tilesImg) {
+                            holder.textContent = 'Unavailable';
+                            holder.style.fontSize = '11px';
+                            holder.style.color = '#777';
+                            return;
+                        }
+                        holder.appendChild(renderBaseMiniPreview(tilesImg, portalImg, boostImg));
+                    });
+                });
+            }, { root: grid, rootMargin: '120px' });
+
+            State.packs.forEach((pack, idx) => {
+                const isSelected = idx === State.basePackIndex;
+                const holder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '114px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                });
+                const nameEl = el('div', { text: pack.name }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
+                });
+                const card = el('div', {
+                    className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
+                    'data-pack-idx': String(idx)
+                }, {}, [holder, nameEl]);
+
+                card.addEventListener('click', async () => {
+                    close('select');
+                    await onSelectPack(idx);
+                });
+
+                grid.appendChild(card);
+                observer.observe(card);
+                cardEntries.push({ el: card, nameLower: pack.name.toLowerCase() });
+            });
+
+            searchInput.addEventListener('input', () => {
+                const q = searchInput.value.trim().toLowerCase();
+                let visible = 0;
+                cardEntries.forEach(({ el: card, nameLower }) => {
+                    const match = nameLower.includes(q);
+                    card.style.display = match ? 'flex' : 'none';
+                    if (match) visible++;
+                });
+                emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+            });
+
+            dialog.append(grid, emptyMsg);
+            searchInput.focus();
+        }
     })();
 
     // =========================================================================
@@ -5086,8 +5211,8 @@
 
         const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
         const baseBtn = el('button', { type: 'button' }, {
-            backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px',
-            padding: '5px 8px', fontSize: '12px', width: '165px', cursor: 'pointer',
+            backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px 0 0 4px',
+            padding: '5px 8px', fontSize: '12px', width: '148px', cursor: 'pointer',
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', textAlign: 'left'
         }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
 
@@ -5324,9 +5449,29 @@
         window.addEventListener('blur', onWinBlurCloseBase);
 
         const baseDropdownWrap = el('div', {}, { position: 'relative', display: 'inline-block' }, [baseBtn, baseMenu]);
+        const browseBaseBtn = el('button', {
+            type: 'button',
+            className: 'tp-btn',
+            text: '▦',
+            title: 'Browse Base packs visually'
+        }, {
+            padding: '5px 8px',
+            fontSize: '12px',
+            lineHeight: '1',
+            color: '#ffd700',
+            borderColor: '#555',
+            borderRadius: '0 4px 4px 0',
+            marginLeft: '-1px'
+        });
+        browseBaseBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            setBaseMenuOpen(false);
+            Dialogs.openBasePackPickerSubwindow(selectBasePack);
+        });
+
         const baseWrapper = el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
             el('span', { text: 'Base:' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
-            baseDropdownWrap
+            el('div', {}, { display: 'inline-flex', alignItems: 'stretch' }, [baseDropdownWrap, browseBaseBtn])
         ]);
         syncBaseDropdownOptions();
 
