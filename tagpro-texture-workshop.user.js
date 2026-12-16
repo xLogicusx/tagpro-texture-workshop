@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.0
+// @version      1.4.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.0',
+        VERSION: '1.4.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -687,11 +687,98 @@
         }
 
         function deserializeAssignment(token, slugToIdx) {
+            if (typeof token === 'number' && State.packs[token]) return token;
             if (!token || token === '__default__') return null;
             if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                 return token.slice(Config.CUSTOM_EXTRA_PREFIX.length);
             }
             return slugToIdx.has(token) ? slugToIdx.get(token) : null;
+        }
+
+        function serializeRecolorData() {
+            const cellBuckets = new Map();
+            const extraRecipes = {};
+
+            for (const [key, entry] of Object.entries(State.recolorMeta || {})) {
+                if (!entry || typeof entry !== 'object') continue;
+                const srcToken = serializeAssignment(entry.source);
+                if (key.startsWith('cell:')) {
+                    const [x, y] = key.slice(5).split(',').map(Number);
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+                    const p = entry.params || {};
+                    const bKey = `${srcToken}|${JSON.stringify(p)}`;
+                    let bucket = cellBuckets.get(bKey);
+                    if (!bucket) {
+                        bucket = { src: srcToken, p, cells: [] };
+                        cellBuckets.set(bKey, bucket);
+                    }
+                    bucket.cells.push(y * Config.COLS + x);
+                } else if (key.startsWith('extra:')) {
+                    const file = key.slice(6);
+                    extraRecipes[file] = { ...entry, source: srcToken };
+                }
+            }
+
+            return {
+                buckets: Array.from(cellBuckets.values()),
+                extras: extraRecipes
+            };
+        }
+
+        function deserializeRecolorData(saved, slugToIdx) {
+            const metaOut = {};
+            const cellItemsToBake = [];
+            const extraItemsToBake = [];
+
+            // New compact bucketed format (v1.4.1+)
+            if (Array.isArray(saved.recolorBuckets)) {
+                for (const bucket of saved.recolorBuckets) {
+                    if (!bucket || !Array.isArray(bucket.cells)) continue;
+                    const source = deserializeAssignment(bucket.src, slugToIdx);
+                    const params = bucket.p || {};
+                    for (const flat of bucket.cells) {
+                        const x = flat % Config.COLS;
+                        const y = Math.floor(flat / Config.COLS);
+                        if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
+                            metaOut[`cell:${x},${y}`] = { source, params: { ...params } };
+                            cellItemsToBake.push({ x, y, source, params });
+                        }
+                    }
+                }
+            }
+
+            if (saved.recolorExtras && typeof saved.recolorExtras === 'object') {
+                for (const [file, entry] of Object.entries(saved.recolorExtras)) {
+                    if (!entry || typeof entry !== 'object') continue;
+                    const source = deserializeAssignment(entry.source, slugToIdx);
+                    metaOut[`extra:${file}`] = { ...entry, source };
+                    const actP = entry.activeParams || entry.params || {};
+                    const cdP = entry.cooldownParams || actP;
+                    extraItemsToBake.push({ file, source, activeParams: actP, cooldownParams: cdP });
+                }
+            }
+
+            // Backward compatibility with flat recolorMeta format
+            if (saved.recolorMeta && typeof saved.recolorMeta === 'object') {
+                for (const [key, entry] of Object.entries(saved.recolorMeta)) {
+                    if (!entry || typeof entry !== 'object') continue;
+                    const source = deserializeAssignment(entry.source, slugToIdx);
+                    metaOut[key] = { ...entry, source };
+                    if (key.startsWith('cell:')) {
+                        const [x, y] = key.slice(5).split(',').map(Number);
+                        if (Number.isFinite(x) && Number.isFinite(y)) {
+                            cellItemsToBake.push({ x, y, source, params: entry.params || {} });
+                        }
+                    } else if (key.startsWith('extra:')) {
+                        const file = key.slice(6);
+                        const actP = entry.activeParams || entry.params || {};
+                        const cdP = entry.cooldownParams || actP;
+                        extraItemsToBake.push({ file, source, activeParams: actP, cooldownParams: cdP });
+                    }
+                }
+            }
+
+            return { metaOut, cellItemsToBake, extraItemsToBake };
         }
 
         let onQuotaExceeded = null;
@@ -702,29 +789,38 @@
 
         function saveState() {
             const buildPayload = includeDrafts => {
+                const { buckets, extras: recolorExtras } = serializeRecolorData();
                 const payload = {
                     baseSlug: State.basePack?.slug,
                     cells: {},
                     customSheets: {},
                     extras: {},
-                    recolorMeta: State.recolorMeta,
+                    recolorBuckets: buckets,
+                    recolorExtras,
                     recolorDrafts: includeDrafts ? (State.recolorDrafts || {}) : {}
                 };
                 const sheetToId = new Map();
                 for (const [key, val] of Object.entries(State.cellAssignments)) {
                     if (State.isCellCustom(val)) {
-                        let id = sheetToId.get(val);
-                        if (!id) {
-                            id = `c${sheetToId.size}`;
-                            sheetToId.set(val, id);
-                            payload.customSheets[id] = val;
+                        const meta = State.recolorMeta[`cell:${key}`];
+                        if (!meta || State.isLocalDataUrl(meta.source)) {
+                            let id = sheetToId.get(val);
+                            if (!id) {
+                                id = `c${sheetToId.size}`;
+                                sheetToId.set(val, id);
+                                payload.customSheets[id] = val;
+                            }
+                            payload.cells[key] = `@custom:${id}`;
                         }
-                        payload.cells[key] = `@custom:${id}`;
-                    } else if (State.packs[val]) {
+                    } else if (State.packs[val] && val !== State.basePackIndex) {
                         payload.cells[key] = State.packs[val].slug;
                     }
                 }
                 for (const [file, val] of Object.entries(State.extraAssignments)) {
+                    const meta = State.recolorMeta[`extra:${file}`];
+                    if (State.isLocalDataUrl(val) && meta && !State.isLocalDataUrl(meta.source)) {
+                        continue;
+                    }
                     payload.extras[file] = serializeAssignment(val);
                 }
                 const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
@@ -776,7 +872,6 @@
                 const raw = localStorage.getItem(Config.STORAGE_KEY);
                 if (!raw) return;
                 const saved = JSON.parse(raw);
-                State.recolorMeta = (saved.recolorMeta && typeof saved.recolorMeta === 'object') ? saved.recolorMeta : {};
                 State.recolorDrafts = (saved.recolorDrafts && typeof saved.recolorDrafts === 'object') ? saved.recolorDrafts : {};
 
                 if (saved.customPackUrl) {
@@ -799,14 +894,19 @@
                 }
 
                 const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                const { metaOut, cellItemsToBake, extraItemsToBake } = deserializeRecolorData(saved, slugToIdx);
+                State.recolorMeta = metaOut;
+
                 if (saved.baseSlug && slugToIdx.has(saved.baseSlug)) {
                     State.basePackIndex = slugToIdx.get(saved.baseSlug);
                 }
                 const usedIndices = new Set([State.basePackIndex]);
                 const customUrlPromises = [];
                 const customSheets = (saved.customSheets && typeof saved.customSheets === 'object') ? saved.customSheets : {};
+
                 if (saved.cells) {
                     for (const [key, token] of Object.entries(saved.cells)) {
+                        if (token === '@recolor') continue;
                         const resolvedCell = (typeof token === 'string' && token.startsWith('@custom:'))
                         ? customSheets[token.slice(8)]
                         : token;
@@ -820,8 +920,10 @@
                         }
                     }
                 }
+
                 if (saved.extras) {
                     for (const [file, token] of Object.entries(saved.extras)) {
+                        if (token === '@recolor') continue;
                         const resolved = deserializeAssignment(token, slugToIdx);
                         State.extraAssignments[file] = resolved;
                         if (State.isCustomUrlAssignment(resolved)) {
@@ -841,8 +943,22 @@
                     ...Array.from(usedIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
                     ...customUrlPromises
                 ]);
+
+                if (cellItemsToBake.length > 0 || extraItemsToBake.length > 0) {
+                    const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                        cellItems: cellItemsToBake,
+                        extraItems: extraItemsToBake
+                    });
+                    bakedCells.forEach(({ x, y, dataUrl }) => {
+                        State.cellAssignments[`${x},${y}`] = dataUrl;
+                    });
+                    bakedExtras.forEach(({ file, dataUrl }) => {
+                        State.extraAssignments[file] = dataUrl;
+                    });
+                }
             } catch (_) {}
         }
+
 
         function getPresets() {
             try {
@@ -1016,8 +1132,11 @@
             if (pendingCustomUrls.size > 0) {
                 const notifyCb = onCustomImgLoaded;
                 pendingCustomUrls.forEach(url => {
-                    ImageLoader.loadExternalCORS(url).then(loaded => {
+                    ImageLoader.loadExternalCORS(url).then(async loaded => {
                         if (loaded) {
+                            if (typeof loaded.decode === 'function') {
+                                try { await loaded.decode(); } catch (_) {}
+                            }
                             customCellImgCache.set(url, loaded);
                             rebuildComposite();
                             if (notifyCb) notifyCb();
@@ -1193,11 +1312,159 @@
             }
         }
 
+        async function bakeRecoloredAssets({ cellItems = [], extraItems = [] } = {}) {
+            const T = Config.TILE_SIZE;
+            const toOpts = p => ({
+                hue: Number(p?.hue) || 0,
+                sat: p?.sat !== undefined ? Number(p.sat) : 100,
+                bright: p?.bright !== undefined ? Number(p.bright) : 100,
+                contrast: p?.contrast !== undefined ? Number(p.contrast) : 100,
+                tintColor: p?.tintColor || '#00e5ff',
+                tintAlpha: p?.tintEnabled ? ((p.tintStrength !== undefined ? Number(p.tintStrength) : 60) / 100) : 0
+            });
+
+            // 1. Group cells by (source + params) so identical recipes share a single baked sheet
+            const cellBuckets = new Map();
+            for (const { x, y, source, params } of cellItems) {
+                const srcKey = typeof source === 'number' ? `idx:${source}` : `url:${source}`;
+                const bucketKey = `${srcKey}|${JSON.stringify(params || {})}`;
+                let bucket = cellBuckets.get(bucketKey);
+                if (!bucket) {
+                    bucket = { source, params: params || {}, coords: [] };
+                    cellBuckets.set(bucketKey, bucket);
+                }
+                bucket.coords.push([x, y]);
+            }
+
+            const bakedCells = [];
+            for (const bucket of cellBuckets.values()) {
+                let srcImg = null;
+                if (typeof bucket.source === 'string') {
+                    srcImg = await ImageLoader.loadExternalCORS(bucket.source);
+                } else if (typeof bucket.source === 'number' && State.packs[bucket.source]) {
+                    srcImg = await ImageLoader.loadPackImage(State.packs[bucket.source]);
+                }
+                if (!srcImg) continue;
+
+                const params = bucket.params;
+                const opts = toOpts(params);
+                const srcCanvas = document.createElement('canvas');
+                srcCanvas.width = Config.COLS * T;
+                srcCanvas.height = Config.ROWS * T;
+                srcCanvas.getContext('2d').drawImage(srcImg, 0, 0, srcCanvas.width, srcCanvas.height);
+
+                const isMarsCell = ([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10);
+                const marsCoords = bucket.coords.filter(isMarsCell);
+                const hasFullMars = marsCoords.length === 4;
+                const stdCoords = hasFullMars ? bucket.coords.filter(c => !isMarsCell(c)) : bucket.coords;
+
+                const outCanvas = document.createElement('canvas');
+                outCanvas.width = srcCanvas.width;
+                outCanvas.height = srcCanvas.height;
+                const outCtx = outCanvas.getContext('2d');
+
+                if (stdCoords.length > 0) {
+                    const filtered = document.createElement('canvas');
+                    filtered.width = srcCanvas.width;
+                    filtered.height = srcCanvas.height;
+                    applyColorFilterToCanvas(srcCanvas, filtered.getContext('2d'), filtered.width, filtered.height, opts);
+                    if (params.circleMask) {
+                        applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, {
+                            radius: params.circleRadius !== undefined ? Number(params.circleRadius) : 19,
+                            isMarsBall: false
+                        });
+                    }
+                    stdCoords.forEach(([x, y]) => {
+                        outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                    });
+                }
+
+                if (hasFullMars) {
+                    const marsFiltered = document.createElement('canvas');
+                    marsFiltered.width = srcCanvas.width;
+                    marsFiltered.height = srcCanvas.height;
+                    applyColorFilterToCanvas(srcCanvas, marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, opts);
+                    if (params.circleMask) {
+                        applyCircleMask(marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, {
+                            radius: params.circleRadius !== undefined ? Number(params.circleRadius) : 19,
+                            isMarsBall: true
+                        });
+                    }
+                    marsCoords.forEach(([x, y]) => {
+                        outCtx.drawImage(marsFiltered, x * T, y * T, T, T, x * T, y * T, T, T);
+                    });
+                }
+
+                const dataUrl = outCanvas.toDataURL('image/png');
+                const bakedImg = await ImageLoader.loadExternalCORS(dataUrl);
+                if (bakedImg) {
+                    if (typeof bakedImg.decode === 'function') {
+                        try { await bakedImg.decode(); } catch (_) {}
+                    }
+                    registerCustomCellImage(dataUrl, bakedImg);
+                }
+                bucket.coords.forEach(([x, y]) => {
+                    bakedCells.push({ x, y, dataUrl, source: bucket.source, params });
+                });
+            }
+
+            // 2. Bake extras (supports Active 1–4 & Cooldown 5 split)
+            const bakedExtras = [];
+            for (const { file, source, activeParams, cooldownParams } of extraItems) {
+                let srcImg = null;
+                if (source === null || source === undefined) {
+                    srcImg = await ImageLoader.loadExternalCORS(`/images/${file}`);
+                } else if (typeof source === 'string') {
+                    srcImg = await ImageLoader.loadExternalCORS(source);
+                } else if (typeof source === 'number' && State.packs[source]) {
+                    srcImg = await ImageLoader.loadExtraImage(State.packs[source], file);
+                }
+                if (!srcImg) continue;
+
+                const w = srcImg.naturalWidth;
+                const h = srcImg.naturalHeight;
+                const is5FrameSheet = w === 5 * T && h === T;
+                const actP = activeParams || {};
+                const cdP = cooldownParams || actP;
+
+                const renderPass = p => {
+                    const fc = document.createElement('canvas');
+                    fc.width = w;
+                    fc.height = h;
+                    applyColorFilterToCanvas(srcImg, fc.getContext('2d'), w, h, toOpts(p));
+                    if (p.circleMask && file !== 'splats.png') {
+                        applyCircleMask(fc.getContext('2d'), w, h, {
+                            radius: p.circleRadius !== undefined ? Number(p.circleRadius) : 19
+                        });
+                    }
+                    return fc;
+                };
+
+                const c = document.createElement('canvas');
+                c.width = w;
+                c.height = h;
+                const outCtx = c.getContext('2d');
+                if (is5FrameSheet) {
+                    outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                    outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                } else {
+                    outCtx.drawImage(renderPass(actP), 0, 0);
+                }
+
+                const dataUrl = c.toDataURL('image/png');
+                await ImageLoader.loadExternalCORS(dataUrl);
+                bakedExtras.push({ file, dataUrl, source, activeParams: actP, cooldownParams: cdP });
+            }
+
+            return { bakedCells, bakedExtras };
+        }
+
         return {
             compositeCanvas,
             registerCustomCellImage,
             setOnCustomImgLoaded,
             rebuildComposite,
+            bakeRecoloredAssets,
             applyColorFilterToCanvas,
             applyCircleMask,
             strokePerimeter,
@@ -3696,151 +3963,85 @@
                 circleRadius: p.cr !== undefined ? Number(p.cr) : 19
             });
 
+            const cellItemsToBake = [];
             if (Array.isArray(data.rc)) {
-                const T = Config.TILE_SIZE;
                 for (const group of data.rc) {
                     if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
                     let srcVal = null;
-                    let srcImg = null;
                     if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
-                        srcImg = await ImageLoader.loadExternalCORS(srcVal);
                     } else if (slugToIdx.has(group.src)) {
                         srcVal = slugToIdx.get(group.src);
-                        srcImg = await ImageLoader.loadPackImage(State.packs[srcVal]);
-                    }
-                    if (!srcImg) {
+                    } else {
                         warnings.push(`Skipped recolored tiles from missing pack "${group.src}".`);
                         continue;
                     }
 
                     const params = expandParams(group.p);
-                    const opts = {
-                        hue: params.hue,
-                        sat: params.sat,
-                        bright: params.bright,
-                        contrast: params.contrast,
-                        tintColor: params.tintColor,
-                        tintAlpha: params.tintEnabled ? (params.tintStrength / 100) : 0
-                    };
-
-                    const srcCanvas = document.createElement('canvas');
-                    srcCanvas.width = Config.COLS * T;
-                    srcCanvas.height = Config.ROWS * T;
-                    srcCanvas.getContext('2d').drawImage(srcImg, 0, 0, srcCanvas.width, srcCanvas.height);
-
-                    const coords = group.cells
-                    .map(flat => [flat % Config.COLS, Math.floor(flat / Config.COLS)])
-                    .filter(([x, y]) => x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS);
-
-                    const isMarsCell = ([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10);
-                    const marsCoords = coords.filter(isMarsCell);
-                    const hasFullMars = marsCoords.length === 4;
-                    const stdCoords = hasFullMars ? coords.filter(c => !isMarsCell(c)) : coords;
-
-                    const outCanvas = document.createElement('canvas');
-                    outCanvas.width = srcCanvas.width;
-                    outCanvas.height = srcCanvas.height;
-                    const outCtx = outCanvas.getContext('2d');
-
-                    if (stdCoords.length > 0) {
-                        const filtered = document.createElement('canvas');
-                        filtered.width = srcCanvas.width;
-                        filtered.height = srcCanvas.height;
-                        CanvasEngine.applyColorFilterToCanvas(srcCanvas, filtered.getContext('2d'), filtered.width, filtered.height, opts);
-                        if (params.circleMask) {
-                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: params.circleRadius, isMarsBall: false });
-                        }
-                        stdCoords.forEach(([x, y]) => {
-                            outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
-                        });
-                    }
-
-                    if (hasFullMars) {
-                        const marsFiltered = document.createElement('canvas');
-                        marsFiltered.width = srcCanvas.width;
-                        marsFiltered.height = srcCanvas.height;
-                        CanvasEngine.applyColorFilterToCanvas(srcCanvas, marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, opts);
-                        if (params.circleMask) {
-                            CanvasEngine.applyCircleMask(marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, { radius: params.circleRadius, isMarsBall: true });
-                        }
-                        marsCoords.forEach(([x, y]) => {
-                            outCtx.drawImage(marsFiltered, x * T, y * T, T, T, x * T, y * T, T, T);
-                        });
-                    }
-
-                    const dataUrl = outCanvas.toDataURL('image/png');
-                    const bakedImg = await ImageLoader.loadExternalCORS(dataUrl);
-                    if (bakedImg) CanvasEngine.registerCustomCellImage(dataUrl, bakedImg);
-                    coords.forEach(([x, y]) => {
-                        State.cellAssignments[`${x},${y}`] = dataUrl;
-                        State.recolorMeta[`cell:${x},${y}`] = { source: srcVal, params: { ...params } };
+                    group.cells
+                        .map(flat => [flat % Config.COLS, Math.floor(flat / Config.COLS)])
+                        .filter(([x, y]) => x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS)
+                        .forEach(([x, y]) => {
+                        cellItemsToBake.push({ x, y, source: srcVal, params });
                     });
                 }
             }
 
+            const extraItemsToBake = [];
             if (data.re && typeof data.re === 'object') {
                 for (const [file, spec] of Object.entries(data.re)) {
                     if (!(file in State.extraAssignments) || !spec) continue;
                     let srcVal = null;
-                    let srcImg = null;
                     if (spec.src === null) {
                         srcVal = null;
-                        srcImg = await ImageLoader.loadExternalCORS(`/images/${file}`);
                     } else if (typeof spec.src === 'string' && spec.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = spec.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
-                        srcImg = await ImageLoader.loadExternalCORS(srcVal);
                     } else if (slugToIdx.has(spec.src)) {
                         srcVal = slugToIdx.get(spec.src);
-                        srcImg = await ImageLoader.loadExtraImage(State.packs[srcVal], file);
-                    }
-                    if (!srcImg) {
+                    } else {
                         warnings.push(`Skipped recolored ${file} (missing source).`);
                         continue;
                     }
 
-                    const T = Config.TILE_SIZE;
-                    const w = srcImg.naturalWidth;
-                    const h = srcImg.naturalHeight;
-                    const is5FrameSheet = w === 5 * T && h === T;
                     const actP = expandParams(spec.ap || spec.p || {});
                     const cdP = expandParams(spec.cp || spec.p || {});
+                    extraItemsToBake.push({ file, source: srcVal, activeParams: actP, cooldownParams: cdP });
+                }
+            }
 
-                    const renderPass = p => {
-                        const opts = {
-                            hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
-                            tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
-                        };
-                        const fc = document.createElement('canvas');
-                        fc.width = w;
-                        fc.height = h;
-                        CanvasEngine.applyColorFilterToCanvas(srcImg, fc.getContext('2d'), w, h, opts);
-                        if (p.circleMask && file !== 'splats.png') {
-                            CanvasEngine.applyCircleMask(fc.getContext('2d'), w, h, { radius: p.circleRadius });
-                        }
-                        return fc;
-                    };
+            if (cellItemsToBake.length > 0 || extraItemsToBake.length > 0) {
+                const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                    cellItems: cellItemsToBake,
+                    extraItems: extraItemsToBake
+                });
 
-                    const c = document.createElement('canvas');
-                    c.width = w;
-                    c.height = h;
-                    const outCtx = c.getContext('2d');
-                    if (is5FrameSheet) {
-                        outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
-                        outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
-                    } else {
-                        outCtx.drawImage(renderPass(actP), 0, 0);
+                const bakedCellSet = new Set();
+                bakedCells.forEach(({ x, y, dataUrl, source, params }) => {
+                    State.cellAssignments[`${x},${y}`] = dataUrl;
+                    State.recolorMeta[`cell:${x},${y}`] = { source, params: { ...params } };
+                    bakedCellSet.add(`${x},${y}`);
+                });
+                cellItemsToBake.forEach(({ x, y, source }) => {
+                    if (!bakedCellSet.has(`${x},${y}`)) {
+                        warnings.push(`Skipped recolored tile (${x + 1},${y + 1}) (failed to load source "${source}").`);
                     }
+                });
 
-                    const dataUrl = c.toDataURL('image/png');
-                    await ImageLoader.loadExternalCORS(dataUrl);
+                const bakedExtraSet = new Set();
+                bakedExtras.forEach(({ file, dataUrl, source, activeParams, cooldownParams }) => {
                     State.extraAssignments[file] = dataUrl;
                     State.recolorMeta[`extra:${file}`] = {
-                        source: srcVal,
-                        activeParams: { ...actP },
-                        cooldownParams: { ...cdP }
+                        source,
+                        activeParams: { ...activeParams },
+                        cooldownParams: { ...cooldownParams }
                     };
-                }
+                    bakedExtraSet.add(file);
+                });
+                extraItemsToBake.forEach(({ file }) => {
+                    if (!bakedExtraSet.has(file)) {
+                        warnings.push(`Skipped recolored ${file} (missing source).`);
+                    }
+                });
             }
 
             if (Array.isArray(data.uh) && data.uh.length > 0) {
@@ -5261,6 +5462,8 @@
             borderRadius: '6px', padding: '10px', boxShadow: '0 6px 20px rgba(0,0,0,0.85)', zIndex: '10002'
         });
         document.body.appendChild(tooltip);
+        const prevBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
 
         function positionTooltip(e) {
             const pad = 16;
@@ -6005,7 +6208,7 @@
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
             if (RecolorBar.isToolMode || e.altKey) {
-                RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells });
+                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells });
                 return;
             }
             Dialogs.openCellsPickerSubwindow(
@@ -6013,7 +6216,7 @@
                 active.title,
                 active.cells,
                 () => syncAllUI(true),
-                () => RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells })
+                () => RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells })
             );
         });
 
@@ -6027,7 +6230,7 @@
             if (e.shiftKey) {
                 const active = getActiveSelection();
                 if (!active) return;
-                RecolorBar.openForTarget({ kind: 'cells', title: active.title, cells: active.cells });
+                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells });
                 return;
             }
 
@@ -6051,23 +6254,26 @@
             RecolorBar.destroy();
             tooltip.remove();
             backdrop.remove();
+            document.body.style.overflow = prevBodyOverflow;
         }
 
         closeBtn.addEventListener('click', cleanupModal);
         backdrop.addEventListener('click', e => {
-            if (RecolorBar.isArmed) {
-                const clickedValidTarget = e.target === mainCanvas
-                || e.target === MapPreview.canvas
-                || e.target.closest('.tp-anim-group-box, .tp-static-extra-box')
-                || recolorToolBtn.contains(e.target);
-
-                if (!clickedValidTarget) {
+            if (e.target === backdrop) {
+                if (RecolorBar.isArmed) {
                     RecolorBar.setToolMode(false);
                     return;
                 }
+                cleanupModal();
             }
-            if (e.target === backdrop) cleanupModal();
         });
+        backdrop.addEventListener('contextmenu', e => {
+            if (RecolorBar.isArmed) {
+                e.preventDefault();
+                e.stopPropagation();
+                RecolorBar.setToolMode(false);
+            }
+        }, true);
         backdrop.addEventListener('dragover', e => e.preventDefault());
         backdrop.addEventListener('drop', e => e.preventDefault());
 
@@ -6122,12 +6328,19 @@
                 transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
             });
             const mixedEditBadge = el('span', {
-                text: '⚠️ Mixed edits — Done overwrites all',
-                title: 'Items in this group currently have different color edits; clicking Done will apply these settings to all of them'
+                text: '⚠ Mixed edits',
+                title: 'Mixed edits — clicking Done will overwrite individual edits across all items in this group'
             }, {
-                display: 'none', fontSize: '10px', fontWeight: '600', color: '#ffd166',
-                backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '4px',
-                padding: '1px 6px', whiteSpace: 'nowrap', flexShrink: '0'
+                display: 'none',
+                fontSize: '10.5px',
+                fontWeight: '600',
+                color: '#ffd166',
+                backgroundColor: '#3a2e12',
+                border: '1px solid #8a6d24',
+                borderRadius: '4px',
+                padding: '2px 6px',
+                whiteSpace: 'nowrap',
+                flexShrink: '0'
             });
 
             const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
@@ -6251,18 +6464,28 @@
                     valSpan.textContent = `${defaultVal}${unit}`;
                     scheduleLivePreview();
                 };
-                input.addEventListener('input', () => {
-                    setter(Number(input.value));
-                    valSpan.textContent = `${getter()}${unit}`;
+                const applyVal = raw => {
+                    const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
+                    if (clamped === getter()) return;
+                    setter(clamped);
+                    input.value = String(clamped);
+                    valSpan.textContent = `${clamped}${unit}`;
                     scheduleLivePreview();
-                });
-                const wrap = el('label', { title: `Right-click or double-click to reset ${label}` }, {
+                };
+                input.addEventListener('input', () => applyVal(Number(input.value)));
+                const wrap = el('label', { title: `Scroll to nudge (±${step}${unit}, Shift ±${step * 5}${unit}) • Right-click or double-click to reset ${label}` }, {
                     display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#ccc'
                 }, [
                     el('span', { text: label }, { minWidth: '52px', fontWeight: '600' }),
                     input,
                     valSpan
                 ]);
+                wrap.addEventListener('wheel', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const dir = e.deltaY < 0 ? 1 : -1;
+                    applyVal(getter() + dir * step * (e.shiftKey ? 5 : 1));
+                }, { passive: false });
                 wrap.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
                 wrap.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
                 return {
@@ -6352,7 +6575,69 @@
             frameScopeSelect.addEventListener('change', async () => {
                 const nextScope = frameScopeSelect.value;
                 const prevScope = state.frameScope || 'all';
-                if (nextScope === prevScope || !activeTarget || activeTarget.kind !== 'extra') return;
+                if (nextScope === prevScope || !activeTarget) return;
+
+                if (activeTarget.kind === 'cells') {
+                    if (activeTarget.id !== 'flags') return;
+                    const prevCells = getScopedCells();
+                    if (!areParamsEqual(state, initialParams) && prevCells.length > 0) {
+                        const savedParams = extractColorParams(state);
+                        if (isDefaultParams()) {
+                            prevCells.forEach(([x, y]) => {
+                                State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
+                                State.clearCellRecolor(x, y);
+                            });
+                        } else {
+                            const outCanvas = document.createElement('canvas');
+                            outCanvas.width = CanvasEngine.compositeCanvas.width;
+                            outCanvas.height = CanvasEngine.compositeCanvas.height;
+                            const outCtx = outCanvas.getContext('2d');
+
+                            const filtered = document.createElement('canvas');
+                            filtered.width = outCanvas.width;
+                            filtered.height = outCanvas.height;
+                            CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, getFilterOpts());
+                            if (state.circleMask) {
+                                CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: false });
+                            }
+
+                            const T = Config.TILE_SIZE;
+                            prevCells.forEach(([x, y]) => {
+                                outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                            });
+
+                            const dataUrl = outCanvas.toDataURL('image/png');
+                            const img = await ImageLoader.loadExternalCORS(dataUrl);
+                            if (img) CanvasEngine.registerCustomCellImage(dataUrl, img);
+                            prevCells.forEach(([x, y]) => {
+                                State.cellAssignments[`${x},${y}`] = dataUrl;
+                                State.recolorMeta[`cell:${x},${y}`] = {
+                                    source: activeTarget.origSources.get(`${x},${y}`),
+                                    params: { ...savedParams }
+                                };
+                            });
+                        }
+                        prevCells.forEach(([x, y]) => {
+                            activeTarget.prevAssignments.set(`${x},${y}`, State.cellAssignments[`${x},${y}`]);
+                        });
+                        await syncAllUI(true);
+                        savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
+                        const scopeLabel = prevScope === 'active' ? 'In Base' : (prevScope === 'cooldown' ? 'Taken' : 'All');
+                        flashSavedFeedback(`${activeTarget.title} (${scopeLabel})`, { cells: prevCells });
+                    }
+
+                    state.frameScope = nextScope;
+                    const nextCells = getScopedCells();
+                    const firstCell = nextCells.at(0) || activeTarget.cells.at(0);
+                    const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
+                    loadParams({ ...DEFAULT_PARAMS, ...(firstMeta?.params || {}), frameScope: nextScope });
+                    initialParams = extractColorParams(state);
+                    redrawMainCanvas();
+                    persistDraft(true);
+                    return;
+                }
+
+                if (activeTarget.kind !== 'extra') return;
 
                 if (!areParamsEqual(state, initialParams)) {
                     const curColor = extractColorParams(state);
@@ -6393,7 +6678,17 @@
             const frameScopeWrap = el('label', {}, {
                 display: 'none', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: '600', color: '#ccc'
             }, [el('span', { text: 'Frames:' }), frameScopeSelect]);
-
+            const syncScopeLabels = isFlags => {
+                frameScopeSelect.options[0].text = 'All';
+                frameScopeSelect.options[1].text = isFlags ? 'In Base' : 'Active (1–4)';
+                frameScopeSelect.options[2].text = isFlags ? 'Taken' : 'Cooldown (5)';
+            };
+            const getScopedCells = () => {
+                if (!activeTarget || activeTarget.kind !== 'cells') return [];
+                if (activeTarget.id !== 'flags' || state.frameScope === 'all') return activeTarget.cells;
+                const targetRow = state.frameScope === 'active' ? 1 : 2;
+                return activeTarget.cells.filter(([, y]) => y === targetRow);
+            };
 
             maskCb.addEventListener('change', () => { state.circleMask = maskCb.checked; scheduleLivePreview(); });
             maskRadInput.addEventListener('input', () => {
@@ -6406,6 +6701,34 @@
             tintCb.addEventListener('change', () => { state.tintEnabled = tintCb.checked; scheduleLivePreview(); });
             tintPicker.addEventListener('input', () => { state.tintColor = tintPicker.value; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
             tintStrInput.addEventListener('input', () => { state.tintStrength = Number(tintStrInput.value); tintValSpan.textContent = `${state.tintStrength}%`; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
+
+            tintStrInput.addEventListener('wheel', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                const dir = e.deltaY < 0 ? 1 : -1;
+                const next = Math.max(0, Math.min(100, state.tintStrength + dir * (e.shiftKey ? 5 : 1)));
+                if (next === state.tintStrength && state.tintEnabled) return;
+                state.tintStrength = next;
+                tintStrInput.value = String(next);
+                tintValSpan.textContent = `${next}%`;
+                if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; }
+                scheduleLivePreview();
+            }, { passive: false });
+
+            maskRadInput.addEventListener('wheel', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                const minR = Number(maskRadInput.min);
+                const maxR = Number(maskRadInput.max);
+                const dir = e.deltaY < 0 ? 1 : -1;
+                const next = Math.max(minR, Math.min(maxR, Math.round((state.circleRadius + dir * (e.shiftKey ? 1 : 0.5)) * 2) / 2));
+                if (next === state.circleRadius && state.circleMask) return;
+                state.circleRadius = next;
+                maskRadInput.value = String(next);
+                maskValSpan.textContent = `${next}px`;
+                if (!state.circleMask) { state.circleMask = true; maskCb.checked = true; }
+                scheduleLivePreview();
+            }, { passive: false });
 
             const getTargetDraftKey = t => {
                 if (!t) return null;
@@ -6476,8 +6799,10 @@
                 const seq = ++previewSeq;
                 const opts = getFilterOpts();
                 if (activeTarget.kind === 'cells') {
+                    const targetCells = getScopedCells();
+                    if (!targetCells.length) return;
                     const T = Config.TILE_SIZE;
-                    const box = CanvasEngine.getBoundingBox(activeTarget.cells);
+                    const box = CanvasEngine.getBoundingBox(targetCells);
                     const bw = box.w * T;
                     const bh = box.h * T;
 
@@ -6513,7 +6838,7 @@
                     const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
                     mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
                     mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
-                    activeTarget.cells.forEach(([x, y]) => {
+                    targetCells.forEach(([x, y]) => {
                         const lx = (x - box.minX) * T;
                         const ly = (y - box.minY) * T;
                         mainCompositeCtx.clearRect(x * T, y * T, T, T);
@@ -6615,15 +6940,16 @@
                 }
 
                 const savedTitle = activeTarget.title;
+                const scopedCells = activeTarget.kind === 'cells' ? getScopedCells() : null;
                 const pulsePayload = activeTarget.kind === 'cells'
-                ? { cells: activeTarget.cells }
+                ? { cells: scopedCells }
                 : { files: activeTarget.items.map(it => it.file) };
                 const resetToOriginal = isDefaultParams();
                 const savedParams = extractColorParams(state);
 
                 if (activeTarget.kind === 'cells') {
                     if (resetToOriginal) {
-                        activeTarget.cells.forEach(([x, y]) => {
+                        scopedCells.forEach(([x, y]) => {
                             State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
                             State.clearCellRecolor(x, y);
                         });
@@ -6638,19 +6964,19 @@
                         filtered.height = outCanvas.height;
                         CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, getFilterOpts());
                         if (state.circleMask) {
-                            const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                            const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
                             CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: isMars });
                         }
 
                         const T = Config.TILE_SIZE;
-                        activeTarget.cells.forEach(([x, y]) => {
+                        scopedCells.forEach(([x, y]) => {
                             outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
                         });
 
                         const dataUrl = outCanvas.toDataURL('image/png');
                         const img = await ImageLoader.loadExternalCORS(dataUrl);
                         if (img) CanvasEngine.registerCustomCellImage(dataUrl, img);
-                        activeTarget.cells.forEach(([x, y]) => {
+                        scopedCells.forEach(([x, y]) => {
                             State.cellAssignments[`${x},${y}`] = dataUrl;
                             State.recolorMeta[`cell:${x},${y}`] = {
                                 source: activeTarget.origSources.get(`${x},${y}`),
@@ -6858,7 +7184,17 @@
                 activeTarget.mixedFiles = mixedFiles;
                 mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
                 const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
-                frameScopeWrap.style.display = isAnimSheetTarget ? 'inline-flex' : 'none';
+                const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
+                syncScopeLabels(isFlagsGroup);
+                frameScopeWrap.style.display = ((isAnimSheetTarget && !nextTarget.initialScope) || isFlagsGroup) ? 'inline-flex' : 'none';
+                if (isFlagsGroup) {
+                    const row1P = State.recolorMeta['cell:13,1']?.params || DEFAULT_PARAMS;
+                    const row2P = State.recolorMeta['cell:13,2']?.params || DEFAULT_PARAMS;
+                    if (!areParamsEqual(row1P, row2P)) {
+                        loadParams({ ...row1P, frameScope: 'active' });
+                        initialParams = extractColorParams(state);
+                    }
+                }
 
                 const draftKey = getTargetDraftKey(nextTarget);
                 const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
@@ -7002,7 +7338,7 @@
                 get activeInfo() {
                     if (!activeTarget) return null;
                     return activeTarget.kind === 'cells'
-                        ? { kind: 'cells', cells: activeTarget.cells, mixedCells: activeTarget.mixedCells || [] }
+                        ? { kind: 'cells', cells: getScopedCells(), mixedCells: activeTarget.mixedCells || [] }
                     : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set() };
                 },
                 get cursor() {
@@ -7307,7 +7643,7 @@
 
             if (hit.kind === 'cells') {
                 if (RecolorBar.isToolMode || e.altKey) {
-                    RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells });
+                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells });
                     return;
                 }
                 Dialogs.openCellsPickerSubwindow(
@@ -7315,7 +7651,7 @@
                     hit.title,
                     hit.cells,
                     () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells })
+                    () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
                 );
             } else if (hit.kind === 'extra') {
                 if (RecolorBar.isToolMode || e.altKey) {
@@ -7350,7 +7686,7 @@
             tooltip.style.left = '-9999px';
 
             if (hit.kind === 'cells') {
-                RecolorBar.openForTarget({ kind: 'cells', title: hit.title, cells: hit.cells });
+                RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells });
             } else if (hit.kind === 'extra') {
                 RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope });
             }
