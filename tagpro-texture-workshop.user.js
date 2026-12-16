@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.1
+// @version      1.4.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.1',
+        VERSION: '1.4.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -365,7 +365,13 @@
                 pack.imgPromise = new Promise(resolve => {
                     const img = new Image();
                     img.crossOrigin = 'anonymous';
-                    img.onload = () => { pack.img = img; resolve(img); };
+                    img.onload = async () => {
+                        if (typeof img.decode === 'function') {
+                            try { await img.decode(); } catch (_) {}
+                        }
+                        pack.img = img;
+                        resolve(img);
+                    };
                     img.onerror = () => { pack.imgPromise = null; resolve(null); };
                     img.src = pack.url;
                 });
@@ -899,6 +905,11 @@
 
                 if (saved.baseSlug && slugToIdx.has(saved.baseSlug)) {
                     State.basePackIndex = slugToIdx.get(saved.baseSlug);
+                    for (let y = 0; y < Config.ROWS; y++) {
+                        for (let x = 0; x < Config.COLS; x++) {
+                            State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                        }
+                    }
                 }
                 const usedIndices = new Set([State.basePackIndex]);
                 const customUrlPromises = [];
@@ -938,6 +949,10 @@
                         State.customBaselineExtras[file] = deserializeAssignment(token, slugToIdx);
                     }
                 }
+
+                Object.values(State.cellAssignments).forEach(v => {
+                    if (typeof v === 'number') usedIndices.add(v);
+                });
 
                 await Promise.all([
                     ...Array.from(usedIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])),
@@ -6291,7 +6306,7 @@
 
             const DEFAULT_PARAMS = {
                 hue: 0, sat: 100, bright: 100, contrast: 100,
-                tintEnabled: false, tintColor: '#00e5ff', tintStrength: 60,
+                tintEnabled: false, tintColor: '#00e5ff', tintStrength: 0,
                 circleMask: false, circleRadius: 19
             };
             const state = { ...DEFAULT_PARAMS, frameScope: 'all' };
@@ -6346,7 +6361,17 @@
             const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
                 padding: '2px 7px', fontSize: '11px', display: 'none', whiteSpace: 'nowrap'
             });
-            const resetSlidersBtn = el('button', { className: 'tp-btn', text: 'Reset' }, { padding: '2px 8px', fontSize: '11px' });
+            const revertOpenBtn = el('button', {
+                className: 'tp-btn',
+                text: '↺ Revert',
+                title: 'Revert sliders back to how this item looked when you opened Recolor',
+                disabled: true
+            }, { padding: '2px 7px', fontSize: '11px' });
+            const resetSlidersBtn = el('button', {
+                className: 'tp-btn',
+                text: 'Zero',
+                title: 'Reset all sliders & masks back to neutral defaults (0° / 100%)'
+            }, { padding: '2px 8px', fontSize: '11px' });
             const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
                 padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
                 border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
@@ -6499,6 +6524,14 @@
             const briCtl = makeSlider('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
             const conCtl = makeSlider('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
 
+            const syncHueTintState = () => {
+                const heavyTint = state.tintEnabled && state.tintStrength >= 85;
+                hueCtl.wrap.style.opacity = heavyTint ? '0.45' : '1';
+                hueCtl.wrap.title = heavyTint
+                    ? 'Hue has little/no effect while Colorize / Tint strength is near 100%'
+                : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
+            };
+
             const tintCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
             const tintLabel = el('label', { title: 'Right-click to reset Colorize / Tint' }, {
                 display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
@@ -6512,23 +6545,24 @@
             const tintValSpan = el('span', { text: `${state.tintStrength}%` }, { fontSize: '11px', color: '#bbb', minWidth: '30px' });
             const resetTintSection = e => {
                 e.preventDefault();
-                if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === DEFAULT_PARAMS.tintStrength) return;
+                if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
                 state.tintEnabled = false;
                 state.tintColor = DEFAULT_PARAMS.tintColor;
-                state.tintStrength = DEFAULT_PARAMS.tintStrength;
+                state.tintStrength = 0;
                 tintCb.checked = false;
                 tintPicker.value = state.tintColor;
-                tintStrInput.value = String(state.tintStrength);
-                tintValSpan.textContent = `${state.tintStrength}%`;
+                tintStrInput.value = '0';
+                tintValSpan.textContent = '0%';
                 scheduleLivePreview();
             };
             const resetTintStrengthOnly = e => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (state.tintStrength === DEFAULT_PARAMS.tintStrength) return;
-                state.tintStrength = DEFAULT_PARAMS.tintStrength;
-                tintStrInput.value = String(state.tintStrength);
-                tintValSpan.textContent = `${state.tintStrength}%`;
+                const targetStr = state.tintEnabled ? 60 : 0;
+                if (state.tintStrength === targetStr) return;
+                state.tintStrength = targetStr;
+                tintStrInput.value = String(targetStr);
+                tintValSpan.textContent = `${targetStr}%`;
                 scheduleLivePreview();
             };
             [tintLabel, tintPicker].forEach(node => {
@@ -6536,7 +6570,7 @@
                 node.addEventListener('contextmenu', resetTintSection);
             });
             [tintStrInput, tintValSpan].forEach(node => {
-                node.title = 'Right-click or double-click to reset Tint Strength to 60%';
+                node.title = 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset';
                 node.addEventListener('contextmenu', resetTintStrengthOnly);
                 node.addEventListener('dblclick', resetTintStrengthOnly);
             });
@@ -6698,20 +6732,51 @@
                 scheduleLivePreview();
             });
 
-            tintCb.addEventListener('change', () => { state.tintEnabled = tintCb.checked; scheduleLivePreview(); });
-            tintPicker.addEventListener('input', () => { state.tintColor = tintPicker.value; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
-            tintStrInput.addEventListener('input', () => { state.tintStrength = Number(tintStrInput.value); tintValSpan.textContent = `${state.tintStrength}%`; if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; } scheduleLivePreview(); });
+            tintCb.addEventListener('change', () => {
+                state.tintEnabled = tintCb.checked;
+                if (state.tintEnabled && state.tintStrength === 0) {
+                    state.tintStrength = 60;
+                    tintStrInput.value = '60';
+                    tintValSpan.textContent = '60%';
+                } else if (!state.tintEnabled) {
+                    state.tintStrength = 0;
+                    tintStrInput.value = '0';
+                    tintValSpan.textContent = '0%';
+                }
+                scheduleLivePreview();
+            });
+            tintPicker.addEventListener('input', () => {
+                state.tintColor = tintPicker.value;
+                if (!state.tintEnabled) {
+                    state.tintEnabled = true;
+                    tintCb.checked = true;
+                    if (state.tintStrength === 0) {
+                        state.tintStrength = 60;
+                        tintStrInput.value = '60';
+                        tintValSpan.textContent = '60%';
+                    }
+                }
+                scheduleLivePreview();
+            });
+            tintStrInput.addEventListener('input', () => {
+                state.tintStrength = Number(tintStrInput.value);
+                tintValSpan.textContent = `${state.tintStrength}%`;
+                state.tintEnabled = state.tintStrength > 0;
+                tintCb.checked = state.tintEnabled;
+                scheduleLivePreview();
+            });
 
             tintStrInput.addEventListener('wheel', e => {
                 e.preventDefault();
                 e.stopPropagation();
                 const dir = e.deltaY < 0 ? 1 : -1;
                 const next = Math.max(0, Math.min(100, state.tintStrength + dir * (e.shiftKey ? 5 : 1)));
-                if (next === state.tintStrength && state.tintEnabled) return;
+                if (next === state.tintStrength) return;
                 state.tintStrength = next;
                 tintStrInput.value = String(next);
                 tintValSpan.textContent = `${next}%`;
-                if (!state.tintEnabled) { state.tintEnabled = true; tintCb.checked = true; }
+                state.tintEnabled = next > 0;
+                tintCb.checked = state.tintEnabled;
                 scheduleLivePreview();
             }, { passive: false });
 
@@ -6772,6 +6837,8 @@
 
             function scheduleLivePreview() {
                 persistDraft(false);
+                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+                syncHueTintState();
                 if (previewRafPending) return;
                 previewRafPending = true;
                 requestAnimationFrame(() => {
@@ -6790,6 +6857,8 @@
                 tintValSpan.textContent = `${state.tintStrength}%`;
                 maskCb.checked = state.circleMask; maskRadInput.value = String(state.circleRadius); maskValSpan.textContent = `${state.circleRadius}px`;
                 frameScopeSelect.value = state.frameScope || 'all';
+                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+                syncHueTintState();
             };
 
             const getFilterOpts = () => toFilterOpts(state);
@@ -7078,6 +7147,7 @@
                     maskRadInput.min = isPhysicsBall ? '19' : '14';
                     const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
                     if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
+                    if (isMars && !firstMeta?.params?.circleMask) loadedParams.circleRadius = 20;
                     loadParams(loadedParams);
                     initialParams = extractColorParams(state);
 
@@ -7293,6 +7363,13 @@
                 dockInline();
             }
 
+            revertOpenBtn.addEventListener('click', async () => {
+                if (!initialParams) return;
+                loadParams({ ...initialParams, frameScope: state.frameScope });
+                persistDraft(true);
+                await renderLivePreview();
+            });
+
             resetSlidersBtn.addEventListener('click', async () => {
                 loadParams(DEFAULT_PARAMS);
                 persistDraft(true);
@@ -7311,7 +7388,7 @@
                     targetBadge,
                     saveToast,
                     el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto' }, [
-                        mixedEditBadge, dockBtn, resetSlidersBtn, cancelBtn, applyBtn
+                        mixedEditBadge, dockBtn, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
                     ])
                 ]),
                 el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px 14px' }, [
