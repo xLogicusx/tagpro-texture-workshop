@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.5
+// @version      1.4.5.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        none
@@ -19,7 +19,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.5',
+        VERSION: '1.4.5.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1111,8 +1111,13 @@
             onCustomImgLoaded = cb;
         }
 
-        function registerCustomCellImage(dataUrl, img) {
-            if (dataUrl && img) customCellImgCache.set(dataUrl, img);
+        function registerCustomCellImage(dataUrl, img, box = null) {
+            if (!dataUrl || !img) return;
+            customCellImgCache.set(dataUrl, {
+                img,
+                minX: box ? box.minX : 0,
+                minY: box ? box.minY : 0
+            });
         }
 
         function rebuildComposite() {
@@ -1123,11 +1128,13 @@
                 for (let x = 0; x < Config.COLS; x++) {
                     const val = State.cellAssignments[`${x},${y}`];
                     if (State.isCellCustom(val)) {
-                        const cImg = customCellImgCache.get(val);
-                        if (cImg) {
+                        const entry = customCellImgCache.get(val);
+                        if (entry && entry.img) {
+                            const sx = (x - entry.minX) * Config.TILE_SIZE;
+                            const sy = (y - entry.minY) * Config.TILE_SIZE;
                             compositeCtx.drawImage(
-                                cImg,
-                                x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                                entry.img,
+                                sx, sy, Config.TILE_SIZE, Config.TILE_SIZE,
                                 x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE
                             );
                         } else {
@@ -1153,7 +1160,9 @@
                             if (typeof loaded.decode === 'function') {
                                 try { await loaded.decode(); } catch (_) {}
                             }
-                            customCellImgCache.set(url, loaded);
+                            if (!customCellImgCache.has(url)) {
+                                customCellImgCache.set(url, { img: loaded, minX: 0, minY: 0 });
+                            }
                             rebuildComposite();
                             if (notifyCb) notifyCb();
                         }
@@ -1196,7 +1205,7 @@
             targetCtx.restore();
         }
 
-        function applyCircleMask(targetCtx, width, height, { radius = 19, isMarsBall = false } = {}) {
+        function applyCircleMask(targetCtx, width, height, { radius = 19, isMarsBall = false, marsOrigin = null } = {}) {
             const feather = 0.75;
             if (maskScratch.width !== width || maskScratch.height !== height) {
                 maskScratch.width = width;
@@ -1218,7 +1227,9 @@
 
             if (isMarsBall) {
                 const T = Config.TILE_SIZE;
-                drawMaskCircle(13 * T, 10 * T, radius * 2);
+                const cx = marsOrigin ? marsOrigin.x : 13 * T;
+                const cy = marsOrigin ? marsOrigin.y : 10 * T;
+                drawMaskCircle(cx, cy, radius * 2);
             } else {
                 const tileDim = Config.TILE_SIZE;
                 for (let y = 0; y < height; y += tileDim) {
@@ -1364,10 +1375,14 @@
 
                 const params = bucket.params;
                 const opts = toOpts(params);
-                const srcCanvas = document.createElement('canvas');
-                srcCanvas.width = Config.COLS * T;
-                srcCanvas.height = Config.ROWS * T;
-                srcCanvas.getContext('2d').drawImage(srcImg, 0, 0, srcCanvas.width, srcCanvas.height);
+                const box = getBoundingBox(bucket.coords);
+                const bw = box.w * T;
+                const bh = box.h * T;
+
+                const cropCanvas = document.createElement('canvas');
+                cropCanvas.width = bw;
+                cropCanvas.height = bh;
+                cropCanvas.getContext('2d').drawImage(srcImg, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
 
                 const isMarsCell = ([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10);
                 const marsCoords = bucket.coords.filter(isMarsCell);
@@ -1375,39 +1390,44 @@
                 const stdCoords = hasFullMars ? bucket.coords.filter(c => !isMarsCell(c)) : bucket.coords;
 
                 const outCanvas = document.createElement('canvas');
-                outCanvas.width = srcCanvas.width;
-                outCanvas.height = srcCanvas.height;
+                outCanvas.width = bw;
+                outCanvas.height = bh;
                 const outCtx = outCanvas.getContext('2d');
 
                 if (stdCoords.length > 0) {
                     const filtered = document.createElement('canvas');
-                    filtered.width = srcCanvas.width;
-                    filtered.height = srcCanvas.height;
-                    applyColorFilterToCanvas(srcCanvas, filtered.getContext('2d'), filtered.width, filtered.height, opts);
+                    filtered.width = bw;
+                    filtered.height = bh;
+                    applyColorFilterToCanvas(cropCanvas, filtered.getContext('2d'), bw, bh, opts);
                     if (params.circleMask) {
-                        applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, {
+                        applyCircleMask(filtered.getContext('2d'), bw, bh, {
                             radius: params.circleRadius !== undefined ? Number(params.circleRadius) : 19,
                             isMarsBall: false
                         });
                     }
                     stdCoords.forEach(([x, y]) => {
-                        outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                        const lx = (x - box.minX) * T;
+                        const ly = (y - box.minY) * T;
+                        outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
                     });
                 }
 
                 if (hasFullMars) {
                     const marsFiltered = document.createElement('canvas');
-                    marsFiltered.width = srcCanvas.width;
-                    marsFiltered.height = srcCanvas.height;
-                    applyColorFilterToCanvas(srcCanvas, marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, opts);
+                    marsFiltered.width = bw;
+                    marsFiltered.height = bh;
+                    applyColorFilterToCanvas(cropCanvas, marsFiltered.getContext('2d'), bw, bh, opts);
                     if (params.circleMask) {
-                        applyCircleMask(marsFiltered.getContext('2d'), marsFiltered.width, marsFiltered.height, {
+                        applyCircleMask(marsFiltered.getContext('2d'), bw, bh, {
                             radius: params.circleRadius !== undefined ? Number(params.circleRadius) : 19,
-                            isMarsBall: true
+                            isMarsBall: true,
+                            marsOrigin: { x: (13 - box.minX) * T, y: (10 - box.minY) * T }
                         });
                     }
                     marsCoords.forEach(([x, y]) => {
-                        outCtx.drawImage(marsFiltered, x * T, y * T, T, T, x * T, y * T, T, T);
+                        const lx = (x - box.minX) * T;
+                        const ly = (y - box.minY) * T;
+                        outCtx.drawImage(marsFiltered, lx, ly, T, T, lx, ly, T, T);
                     });
                 }
 
@@ -1417,7 +1437,7 @@
                     if (typeof bakedImg.decode === 'function') {
                         try { await bakedImg.decode(); } catch (_) {}
                     }
-                    registerCustomCellImage(dataUrl, bakedImg);
+                    registerCustomCellImage(dataUrl, bakedImg, box);
                 }
                 bucket.coords.forEach(([x, y]) => {
                     bakedCells.push({ x, y, dataUrl, source: bucket.source, params });
@@ -2929,17 +2949,29 @@
 
                 const neededIndices = new Set([State.basePackIndex]);
                 const urlPromises = [];
+                const customTokenCoords = new Map();
                 for (const [key, token] of Object.entries(snap.cellsRef)) {
                     if (State.isCellCustom(token)) {
                         State.cellAssignments[key] = token;
-                        urlPromises.push(ImageLoader.loadExternalCORS(token).then(img => {
-                            if (img) CanvasEngine.registerCustomCellImage(token, img);
-                        }));
+                        const [cx, cy] = key.split(',').map(Number);
+                        if (Number.isFinite(cx) && Number.isFinite(cy)) {
+                            let arr = customTokenCoords.get(token);
+                            if (!arr) { arr = []; customTokenCoords.set(token, arr); }
+                            arr.push([cx, cy]);
+                        }
                     } else {
                         const idx = slugToIdx.get(token) ?? State.basePackIndex;
                         State.cellAssignments[key] = idx;
                         neededIndices.add(idx);
                     }
+                }
+                for (const [token, coords] of customTokenCoords.entries()) {
+                    urlPromises.push(ImageLoader.loadExternalCORS(token).then(img => {
+                        if (img) {
+                            const isCropped = img.naturalWidth !== Config.COLS * Config.TILE_SIZE || img.naturalHeight !== Config.ROWS * Config.TILE_SIZE;
+                            CanvasEngine.registerCustomCellImage(token, img, isCropped ? CanvasEngine.getBoundingBox(coords) : null);
+                        }
+                    }));
                 }
 
                 for (const item of Config.ALL_EXTRA_ITEMS) {
@@ -4814,7 +4846,7 @@
                 if (isSingleScope) {
                     await applyScopedExtraSwap(targetItems[0].file, imported.img);
                 } else {
-                    targetItems.forEach(it => { State.extraAssignments[it.file] = imported.url; });
+                    targetItems.forEach(it => { State.extraAssignments[it.file] = imported.url; State.clearExtraRecolor(it.file); });
                 }
                 onSelectCallback();
                 close('select');
@@ -5715,12 +5747,20 @@
             if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
         });
 
-        function showWorkshopNotice(msg) {
+        function showWorkshopNotice(msg, actionBtn = null, autoDismissMs = 5500) {
             if (!msg) return;
-            workshopNotice.textContent = `⚠️ ${msg}`;
+            workshopNotice.onclick = null;
+            workshopNotice.innerHTML = '';
+            workshopNotice.appendChild(el('span', { text: `⚠️ ${msg}` }, { flex: '1' }));
+            if (actionBtn) workshopNotice.appendChild(actionBtn);
             workshopNotice.style.display = 'flex';
-            if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-            workshopNoticeTimer = setTimeout(() => { workshopNotice.style.display = 'none'; }, 5500);
+            if (workshopNoticeTimer) {
+                clearTimeout(workshopNoticeTimer);
+                workshopNoticeTimer = null;
+            }
+            if (autoDismissMs > 0) {
+                workshopNoticeTimer = setTimeout(() => { workshopNotice.style.display = 'none'; }, autoDismissMs);
+            }
         }
 
         Storage.setOnQuotaExceeded(() => {
@@ -6127,7 +6167,7 @@
                     });
 
                     attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
-                        group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; });
+                        group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; State.clearExtraRecolor(it.file); });
                         syncAllUI(true);
                     });
 
@@ -6180,6 +6220,7 @@
 
                     attachFileDropZone(itemBox, [item.file], async res => {
                         State.extraAssignments[item.file] = res.dataUrl;
+                        State.clearExtraRecolor(item.file);
                         syncAllUI(true);
                     });
 
@@ -6295,6 +6336,7 @@
                 });
                 attachFileDropZone(slotBox, [item.file], async res => {
                     State.extraAssignments[item.file] = res.dataUrl;
+                    State.clearExtraRecolor(item.file);
                     syncAllUI(true);
                 });
 
@@ -6487,6 +6529,8 @@
             };
             let previewSeq = 0;
             let previewRafPending = false;
+            let thumbSyncTimer = null;
+
             let initialParams = null;
             let savedMetaSnapshot = null;
             let editPulseRaf = null;
@@ -6714,10 +6758,15 @@
 
             const syncHueTintState = () => {
                 const tintActive = state.tintEnabled && state.tintStrength > 0;
-                hueCtl.wrap.style.opacity = tintActive ? '0.45' : '1';
+                const dimOpacity = tintActive ? '0.45' : '1';
+                hueCtl.wrap.style.opacity = dimOpacity;
+                satCtl.wrap.style.opacity = dimOpacity;
                 hueCtl.wrap.title = tintActive
                     ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
                 : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
+                satCtl.wrap.title = tintActive
+                    ? 'Saturation has reduced/no effect while Colorize / Tint is enabled'
+                : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
             };
 
             const tintCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
@@ -6810,27 +6859,37 @@
                                 State.clearCellRecolor(x, y);
                             });
                         } else {
-                            const outCanvas = document.createElement('canvas');
-                            outCanvas.width = CanvasEngine.compositeCanvas.width;
-                            outCanvas.height = CanvasEngine.compositeCanvas.height;
-                            const outCtx = outCanvas.getContext('2d');
+                            const T = Config.TILE_SIZE;
+                            const box = CanvasEngine.getBoundingBox(prevCells);
+                            const bw = box.w * T;
+                            const bh = box.h * T;
+
+                            const cropSrc = document.createElement('canvas');
+                            cropSrc.width = bw;
+                            cropSrc.height = bh;
+                            cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
 
                             const filtered = document.createElement('canvas');
-                            filtered.width = outCanvas.width;
-                            filtered.height = outCanvas.height;
-                            CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, getFilterOpts());
+                            filtered.width = bw;
+                            filtered.height = bh;
+                            CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
                             if (state.circleMask) {
-                                CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: false });
+                                CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, { radius: state.circleRadius, isMarsBall: false });
                             }
 
-                            const T = Config.TILE_SIZE;
+                            const outCanvas = document.createElement('canvas');
+                            outCanvas.width = bw;
+                            outCanvas.height = bh;
+                            const outCtx = outCanvas.getContext('2d');
                             prevCells.forEach(([x, y]) => {
-                                outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                                const lx = (x - box.minX) * T;
+                                const ly = (y - box.minY) * T;
+                                outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
                             });
 
                             const dataUrl = outCanvas.toDataURL('image/png');
                             const img = await ImageLoader.loadExternalCORS(dataUrl);
-                            if (img) CanvasEngine.registerCustomCellImage(dataUrl, img);
+                            if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
                             prevCells.forEach(([x, y]) => {
                                 State.cellAssignments[`${x},${y}`] = dataUrl;
                                 State.recolorMeta[`cell:${x},${y}`] = {
@@ -7056,7 +7115,6 @@
 
             async function renderLivePreview() {
                 if (!activeTarget) return;
-                const seq = ++previewSeq;
                 const opts = getFilterOpts();
                 if (activeTarget.kind === 'cells') {
                     const targetCells = getScopedCells();
@@ -7081,18 +7139,11 @@
                     CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
                     if (state.circleMask) {
                         const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                        if (isMars) {
-                            const mCanvas = document.createElement('canvas');
-                            mCanvas.width = CanvasEngine.compositeCanvas.width;
-                            mCanvas.height = CanvasEngine.compositeCanvas.height;
-                            const mCtx = mCanvas.getContext('2d');
-                            mCtx.drawImage(filtered, box.minX * T, box.minY * T);
-                            CanvasEngine.applyCircleMask(mCtx, mCanvas.width, mCanvas.height, { radius: state.circleRadius, isMarsBall: true });
-                            filtered.getContext('2d').clearRect(0, 0, bw, bh);
-                            filtered.getContext('2d').drawImage(mCanvas, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
-                        } else {
-                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, { radius: state.circleRadius, isMarsBall: false });
-                        }
+                        CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
+                            radius: state.circleRadius,
+                            isMarsBall: isMars,
+                            marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
+                        });
                     }
 
                     const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
@@ -7110,11 +7161,7 @@
                     const T = Config.TILE_SIZE;
                     const scope = state.frameScope || 'all';
                     const curColor = extractColorParams(state);
-                    const now = performance.now();
-                    const shouldSyncThumb = (now - (activeTarget.lastThumbSync || 0)) >= 120;
-                    if (shouldSyncThumb) activeTarget.lastThumbSync = now;
-
-                    let thumbsChanged = false;
+                    const pendingThumbFiles = [];
                     for (const item of activeTarget.items) {
                         const snapImg = activeTarget.extraSnapshots.get(item.file);
                         if (!snapImg) continue;
@@ -7129,7 +7176,7 @@
                                 const prevUrl = State.extraAssignments[item.file];
                                 if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
                                 State.extraAssignments[item.file] = orig;
-                                thumbsChanged = true;
+                                refreshBottomBars();
                             }
                             continue;
                         }
@@ -7165,21 +7212,50 @@
                         } else {
                             outCtx.drawImage(renderPass(actP), 0, 0);
                         }
-
-                        if (shouldSyncThumb) {
-                            const prevUrl = State.extraAssignments[item.file];
-                            const dataUrl = out.toDataURL('image/png');
-                            await ImageLoader.loadExternalCORS(dataUrl);
-                            if (seq !== previewSeq || !activeTarget) return;
-                            if (State.isLocalDataUrl(prevUrl) && prevUrl !== dataUrl) {
-                                ImageLoader.evictExternalCache(prevUrl);
-                            }
-                            State.extraAssignments[item.file] = dataUrl;
-                            thumbsChanged = true;
-                        }
+                        pendingThumbFiles.push({ file: item.file, canvas: out });
                     }
 
-                    if (thumbsChanged) refreshBottomBars();
+                    if (pendingThumbFiles.length > 0) {
+                        const applyLiveThumbs = () => {
+                            for (const { file, canvas } of pendingThumbFiles) {
+                                const dataUrl = canvas.toDataURL('image/png');
+                                const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
+                                if (itemBox) {
+                                    const act = itemBox.querySelector('.tp-mixer-anim-active');
+                                    const inact = itemBox.querySelector('.tp-mixer-anim-inactive');
+                                    if (act) setSafeBgUrl(act, dataUrl);
+                                    if (inact) setSafeBgUrl(inact, dataUrl);
+                                }
+                                const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
+                                if (staticBox) {
+                                    const thumb = staticBox.querySelector('div[style*="background-size"]');
+                                    if (thumb) setSafeBgUrl(thumb, dataUrl);
+                                }
+                            }
+                        };
+
+                        if (thumbSyncTimer) clearTimeout(thumbSyncTimer);
+                        const targetRef = activeTarget;
+                        if (!activeTarget.lastThumbPaint || (performance.now() - activeTarget.lastThumbPaint) >= 32) {
+                            activeTarget.lastThumbPaint = performance.now();
+                            applyLiveThumbs();
+                        }
+                        thumbSyncTimer = setTimeout(async () => {
+                            thumbSyncTimer = null;
+                            if (activeTarget !== targetRef) return;
+                            applyLiveThumbs();
+                            for (const { file, canvas } of pendingThumbFiles) {
+                                const prevUrl = State.extraAssignments[file];
+                                const dataUrl = canvas.toDataURL('image/png');
+                                await ImageLoader.loadExternalCORS(dataUrl);
+                                if (activeTarget !== targetRef) return;
+                                if (State.isLocalDataUrl(prevUrl) && prevUrl !== dataUrl) {
+                                    ImageLoader.evictExternalCache(prevUrl);
+                                }
+                                State.extraAssignments[file] = dataUrl;
+                            }
+                        }, 140);
+                    }
                     if (previewCb.checked) MapPreview.render();
                 }
             }
@@ -7214,28 +7290,42 @@
                             State.clearCellRecolor(x, y);
                         });
                     } else {
-                        const outCanvas = document.createElement('canvas');
-                        outCanvas.width = CanvasEngine.compositeCanvas.width;
-                        outCanvas.height = CanvasEngine.compositeCanvas.height;
-                        const outCtx = outCanvas.getContext('2d');
+                        const T = Config.TILE_SIZE;
+                        const box = CanvasEngine.getBoundingBox(scopedCells);
+                        const bw = box.w * T;
+                        const bh = box.h * T;
+
+                        const cropSrc = document.createElement('canvas');
+                        cropSrc.width = bw;
+                        cropSrc.height = bh;
+                        cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
 
                         const filtered = document.createElement('canvas');
-                        filtered.width = outCanvas.width;
-                        filtered.height = outCanvas.height;
-                        CanvasEngine.applyColorFilterToCanvas(activeTarget.unmodifiedComposite, filtered.getContext('2d'), filtered.width, filtered.height, getFilterOpts());
+                        filtered.width = bw;
+                        filtered.height = bh;
+                        CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
                         if (state.circleMask) {
                             const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), filtered.width, filtered.height, { radius: state.circleRadius, isMarsBall: isMars });
+                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
+                                radius: state.circleRadius,
+                                isMarsBall: isMars,
+                                marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
+                            });
                         }
 
-                        const T = Config.TILE_SIZE;
+                        const outCanvas = document.createElement('canvas');
+                        outCanvas.width = bw;
+                        outCanvas.height = bh;
+                        const outCtx = outCanvas.getContext('2d');
                         scopedCells.forEach(([x, y]) => {
-                            outCtx.drawImage(filtered, x * T, y * T, T, T, x * T, y * T, T, T);
+                            const lx = (x - box.minX) * T;
+                            const ly = (y - box.minY) * T;
+                            outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
                         });
 
                         const dataUrl = outCanvas.toDataURL('image/png');
                         const img = await ImageLoader.loadExternalCORS(dataUrl);
-                        if (img) CanvasEngine.registerCustomCellImage(dataUrl, img);
+                        if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
                         scopedCells.forEach(([x, y]) => {
                             State.cellAssignments[`${x},${y}`] = dataUrl;
                             State.recolorMeta[`cell:${x},${y}`] = {
@@ -7539,6 +7629,8 @@
             function close() {
                 if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
                 scopePulseActive = false;
+
+                if (thumbSyncTimer) { clearTimeout(thumbSyncTimer); thumbSyncTimer = null; }
 
                 if (editPulseRaf) {
                     cancelAnimationFrame(editPulseRaf);
@@ -8048,8 +8140,88 @@
         backdrop.appendChild(modal);
         document.body.appendChild(backdrop);
 
+        const resolveDraftTarget = draftKey => {
+            if (!draftKey) return null;
+            if (draftKey.startsWith('cells:')) {
+                const coords = draftKey.slice(6).split(';').filter(Boolean).map(s => s.split(',').map(Number));
+                if (!coords.length) return null;
+                if (coords.length === 1) {
+                    const [x, y] = coords[0];
+                    const title = Config.SINGLE_TILE_NAMES[`${x},${y}`]
+                    || (x < 12 ? `Wall Tile (Row ${y + 1}, Col ${x + 1})` : `Tile (Row ${y + 1}, Col ${x + 1})`);
+                    return { kind: 'cells', id: `single_${x}_${y}`, title, cells: coords };
+                }
+                const matchedGroup = Config.EXACT_GROUPS.find(g => g.cells.length === coords.length && g.cells.every(([gx, gy]) => coords.some(([cx, cy]) => cx === gx && cy === gy)));
+                return { kind: 'cells', id: matchedGroup?.id || 'custom_cells', title: matchedGroup?.name || 'Custom Selection', cells: coords };
+            }
+            if (draftKey.startsWith('extra:')) {
+                const files = draftKey.slice(6).split(';').filter(Boolean);
+                if (!files.length) return null;
+                const matchedAnim = Config.ANIMATED_GROUPS.find(g => g.items.length === files.length && g.items.every(it => files.includes(it.file)));
+                if (matchedAnim) return { kind: 'extra', title: matchedAnim.name, items: matchedAnim.items };
+                const allExtras = Config.ALL_EXTRA_ITEMS;
+                const items = files.map(f => allExtras.find(it => it.file === f)).filter(Boolean);
+                if (!items.length) return null;
+                return { kind: 'extra', title: items.length === 1 ? items[0].label : 'Extras', items };
+            }
+            return null;
+        };
+
         HistoryManager.push();
         await syncAllUI(false);
+
+        const draftKeys = Object.keys(State.recolorDrafts || {});
+        if (draftKeys.length > 0) {
+            const latestKey = draftKeys[draftKeys.length - 1];
+            const target = resolveDraftTarget(latestKey);
+            if (target) {
+                const extraCount = draftKeys.length > 1 ? ` (+${draftKeys.length - 1} more)` : '';
+                const discardLink = el('button', {
+                    type: 'button',
+                    text: draftKeys.length > 1 ? 'Discard All' : 'Discard',
+                    title: 'Clear saved recolor draft(s)'
+                }, {
+                    background: 'none', border: 'none', color: '#ff9e80', cursor: 'pointer',
+                    padding: '0 2px', textDecoration: 'underline', fontSize: '11px', fontWeight: '600', flexShrink: '0'
+                });
+                discardLink.addEventListener('click', e => {
+                    e.stopPropagation();
+                    State.recolorDrafts = {};
+                    Storage.saveState();
+                    workshopNotice.onclick = null;
+                    workshopNotice.style.display = 'none';
+                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+                });
+
+                const dismissLink = el('button', {
+                    type: 'button',
+                    text: '✕',
+                    title: 'Hide banner (keeps draft saved)'
+                }, {
+                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                    padding: '0 2px 0 6px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+                });
+                dismissLink.addEventListener('click', e => {
+                    e.stopPropagation();
+                    workshopNotice.onclick = null;
+                    workshopNotice.style.display = 'none';
+                });
+
+                const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
+
+                showWorkshopNotice(
+                    `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
+                    rightActions,
+                    0
+                );
+                workshopNotice.onclick = () => {
+                    workshopNotice.onclick = null;
+                    workshopNotice.style.display = 'none';
+                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+                    RecolorBar.openForTarget(target);
+                };
+            }
+        }
         if (previewCb.checked) MapPreview.startLoop();
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
