@@ -5532,11 +5532,6 @@
                 el('div', {}, { display: 'flex', gap: '4px' }, [pasteBox, loadCodeBtn])
             ]);
 
-            const loadSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0' }, [
-                el('span', { text: 'Load Share Code' }, { fontSize: '11px', fontWeight: '600', color: '#9aa2b8' }),
-                el('div', {}, { display: 'flex', gap: '4px' }, [pasteBox, loadCodeBtn])
-            ]);
-
             const codesGrid = el('div', {}, {
                 display: 'grid',
                 gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
