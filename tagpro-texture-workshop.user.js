@@ -3,10 +3,12 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      1.4.5.1
+// @version      2.0.0
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @connect      catbox.moe
+// @connect      files.catbox.moe
 // @downloadURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.user.js
 // @updateURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.meta.js
 // ==/UserScript==
@@ -19,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '1.4.5.1',
+        VERSION: '2.0.0',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -28,12 +30,16 @@
         RESET_PREFS_KEY: 'tp_rpg_mixer_reset_prefs_v1',
         PRESETS_KEY: 'tp_rpg_mixer_presets_v1',
         PRESETS_SIZE_KEY: 'tp_rpg_mixer_presets_size_v1',
+        PRESET_GROUPS_KEY: 'tp_rpg_mixer_preset_groups_v1',
+        PRESET_BINS_KEY: 'tp_rpg_mixer_preset_bins_v1',
         URL_CACHE_KEY: 'tp_rpg_mixer_url_cache_v1',
         EXTRA_MANIFEST_KEY: 'tp_rpg_mixer_extra_manifest_v1',
         EXTRA_MANIFEST_TTL_MS: 7 * 24 * 60 * 60 * 1000,
         PREVIEW_OPEN_KEY: 'tp_rpg_mixer_preview_open_v1',
         PREVIEW_BG_KEY: 'tp_rpg_mixer_preview_bg_v1',
         BALL_RESET_SEEN_KEY: 'tp_rpg_mixer_ball_reset_seen_v1',
+        STAMP_DRAWER_WIDTH_KEY: 'tp_rpg_mixer_stamp_drawer_w_v1',
+        STAMP_DRAWER_TOP_KEY: 'tp_rpg_mixer_stamp_drawer_top_v1',
         CUSTOM_SLUG: '__custom_import__',
         CUSTOM_EXTRA_PREFIX: '__custom_url__:',
 
@@ -102,7 +108,7 @@
             { file: 'splats.png', label: 'Splats', formLabel: 'Splats' },
             {
                 file: 'gravitywell.png',
-                label: 'Gravity Well Vortex (40×40)',
+                label: 'Gravity Well Vortex',
                 formLabel: 'Gravity Well',
                 badge: 'Unused in-game',
                 legacyNote: 'TagPro now renders the Gravity Well swirl using dynamic black particles rather than gravitywell.png (only the center tile in tiles.png is still drawn in-game).'
@@ -491,7 +497,39 @@
             return Array.from(found.values());
         }
 
-        return { loadExternalCORS, evictExternalCache, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile };
+        function uploadBlobToHost(blob, filename) {
+            if (typeof GM_xmlhttpRequest !== 'function') {
+                return Promise.resolve({ ok: false, error: 'Auto-upload requires Tampermonkey/Violentmonkey GM_xmlhttpRequest.' });
+            }
+            if (!blob) {
+                return Promise.resolve({ ok: false, error: `Could not read image data for ${filename}.` });
+            }
+
+            return new Promise(resolve => {
+                const form = new FormData();
+                form.append('reqtype', 'fileupload');
+                form.append('fileToUpload', blob, filename);
+
+                GM_xmlhttpRequest({
+                    method: 'POST',
+                    url: 'https://catbox.moe/user/api.php',
+                    data: form,
+                    timeout: 25000,
+                    onload: res => {
+                        const url = String(res.responseText || '').trim();
+                        if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.(png|jpg|jpeg|gif|webp)$/i.test(url)) {
+                            resolve({ ok: true, url });
+                        } else {
+                            resolve({ ok: false, error: `Host returned unexpected response (HTTP ${res.status}).` });
+                        }
+                    },
+                    onerror: () => resolve({ ok: false, error: 'Network error reaching Catbox.moe.' }),
+                    ontimeout: () => resolve({ ok: false, error: 'Upload timed out after 25s.' })
+                });
+            });
+        }
+
+        return { loadExternalCORS, evictExternalCache, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile, uploadBlobToHost };
     })();
 
     // =========================================================================
@@ -990,6 +1028,45 @@
             try { localStorage.setItem(Config.PRESETS_KEY, JSON.stringify(list)); } catch (_) {}
         }
 
+        function getPresetGroups() {
+            const fallback = {
+                order: ['Favorites', 'General'],
+                collapsed: {}
+            };
+            try {
+                const raw = localStorage.getItem(Config.PRESET_GROUPS_KEY);
+                if (!raw) return fallback;
+                const parsed = JSON.parse(raw);
+                const order = Array.isArray(parsed?.order) && parsed.order.length ? parsed.order : ['Favorites', 'General'];
+                if (!order.includes('General')) order.push('General');
+                return {
+                    order,
+                    collapsed: (parsed?.collapsed && typeof parsed.collapsed === 'object') ? parsed.collapsed : {}
+                };
+            } catch (_) {
+                return fallback;
+            }
+        }
+
+        function setPresetGroups(meta) {
+            try { localStorage.setItem(Config.PRESET_GROUPS_KEY, JSON.stringify(meta)); } catch (_) {}
+        }
+
+        function getPresetBins() {
+            const fallback = [{ group: 'Favorites', icon: '★' }];
+            try {
+                const raw = localStorage.getItem(Config.PRESET_BINS_KEY);
+                const parsed = raw ? JSON.parse(raw) : null;
+                return Array.isArray(parsed) && parsed.length ? parsed : fallback;
+            } catch (_) {
+                return fallback;
+            }
+        }
+
+        function setPresetBins(bins) {
+            try { localStorage.setItem(Config.PRESET_BINS_KEY, JSON.stringify(bins)); } catch (_) {}
+        }
+
         async function computeCanvasHash(canvas) {
             try {
                 const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -1023,7 +1100,7 @@
                 delete cache[hash];
                 cache[hash] = url;
                 const keys = Object.keys(cache);
-                if (keys.length > 40) delete cache[keys[0]];
+                if (keys.length > 250) delete cache[keys[0]];
                 localStorage.setItem(Config.URL_CACHE_KEY, JSON.stringify(cache));
             } catch (_) {}
         }
@@ -1091,7 +1168,7 @@
             if (presetsUpdated) setPresets(presets);
         }
 
-        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
+        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, getPresetGroups, setPresetGroups, getPresetBins, setPresetBins, computeCanvasHash, getCachedUrlForHash, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
     })();
 
     // =========================================================================
@@ -1248,15 +1325,34 @@
         function strokePerimeter(ctx, cells) {
             const set = new Set(cells.map(([x, y]) => `${x},${y}`));
             const T = Config.TILE_SIZE;
-            ctx.beginPath();
-            cells.forEach(([x, y]) => {
-                const px = x * T, py = y * T;
-                if (!set.has(`${x},${y - 1}`)) { ctx.moveTo(px, py + 1); ctx.lineTo(px + T, py + 1); }
-                if (!set.has(`${x},${y + 1}`)) { ctx.moveTo(px, py + T - 1); ctx.lineTo(px + T, py + T - 1); }
-                if (!set.has(`${x - 1},${y}`)) { ctx.moveTo(px + 1, py); ctx.lineTo(px + 1, py + T); }
-                if (!set.has(`${x + 1},${y}`)) { ctx.moveTo(px + T - 1, py); ctx.lineTo(px + T - 1, py + T); }
-            });
+            const buildPath = () => {
+                ctx.beginPath();
+                cells.forEach(([x, y]) => {
+                    const px = x * T, py = y * T;
+                    if (!set.has(`${x},${y - 1}`)) { ctx.moveTo(px, py + 1); ctx.lineTo(px + T, py + 1); }
+                    if (!set.has(`${x},${y + 1}`)) { ctx.moveTo(px, py + T - 1); ctx.lineTo(px + T, py + T - 1); }
+                    if (!set.has(`${x - 1},${y}`)) { ctx.moveTo(px + 1, py); ctx.lineTo(px + 1, py + T); }
+                    if (!set.has(`${x + 1},${y}`)) { ctx.moveTo(px + T - 1, py); ctx.lineTo(px + T - 1, py + T); }
+                });
+            };
+
+            const origStroke = ctx.strokeStyle;
+            const origWidth = ctx.lineWidth || 2;
+
+            ctx.save();
+            buildPath();
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+            ctx.lineWidth = origWidth + 2;
+            ctx.lineJoin = 'round';
             ctx.stroke();
+
+            buildPath();
+            ctx.strokeStyle = origStroke;
+            ctx.lineWidth = origWidth;
+            ctx.shadowColor = typeof origStroke === 'string' ? origStroke : 'rgba(255, 215, 0, 0.8)';
+            ctx.shadowBlur = 6;
+            ctx.stroke();
+            ctx.restore();
         }
 
         function getBoundingBox(cells) {
@@ -3032,24 +3128,100 @@
                     background-repeat: no-repeat;
                     image-rendering: pixelated;
                 }
+                #tp-mixer-backdrop, #tp-mixer-backdrop *,
+                [data-tp-submodal="true"], [data-tp-submodal="true"] *,
+                #tp-rpg-mixer-btn {
+                    user-select: none;
+                    -webkit-user-select: none;
+                }
+                #tp-mixer-backdrop ::-webkit-scrollbar,
+                [data-tp-submodal="true"] ::-webkit-scrollbar {
+                    width: 8px;
+                    height: 8px;
+                }
+                #tp-mixer-backdrop ::-webkit-scrollbar-track,
+                [data-tp-submodal="true"] ::-webkit-scrollbar-track {
+                    background: #16171b;
+                    border-radius: 4px;
+                }
+                #tp-mixer-backdrop ::-webkit-scrollbar-thumb,
+                [data-tp-submodal="true"] ::-webkit-scrollbar-thumb {
+                    background: #3c404c;
+                    border-radius: 4px;
+                    border: 1px solid #16171b;
+                }
+                #tp-mixer-backdrop ::-webkit-scrollbar-thumb:hover,
+                [data-tp-submodal="true"] ::-webkit-scrollbar-thumb:hover {
+                    background: #525766;
+                }
+                #tp-mixer-backdrop span,
+                [data-tp-submodal="true"] span {
+                    font-variant-numeric: tabular-nums;
+                }
+
                 .tp-btn {
-                    background-color: #2a2a2a;
-                    color: #ddd;
-                    border: 1px solid #555;
+                    background-color: #2c303a;
+                    background-image: linear-gradient(155deg, #363b47 0%, #262932 100%);
+                    color: #e2e5ed;
+                    border-top: 1px solid #6e7587;
+                    border-left: 1px solid #5e6475;
+                    border-right: 1px solid #23262f;
+                    border-bottom: 1px solid #1b1e26;
                     border-radius: 4px;
                     padding: 5px 10px;
                     font-size: 12px;
                     cursor: pointer;
                     font-family: sans-serif;
+                    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.1);
+                    box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.1);
+                    transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
                 }
-                .tp-btn:hover:not(:disabled) { background-color: #363636; border-color: #777; }
+                .tp-btn:active:not(:disabled) {
+                    transform: translate(1.5px, 1.5px);
+                    box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.85), inset 1px 1px 2px rgba(0, 0, 0, 0.7);
+                    border-top-color: #1b1e26;
+                    border-left-color: #1b1e26;
+                    border-right-color: #555c6e;
+                    border-bottom-color: #555c6e;
+                    filter: brightness(0.94);
+                }
+                .tp-btn:hover:not(:disabled) {
+                    filter: brightness(1.12);
+                    border-top-color: #8890a6;
+                    border-left-color: #777f94;
+                }
                 .tp-btn:disabled { opacity: 0.42; cursor: not-allowed; }
-                .tp-btn-primary { background-color: #3a7bd5; color: #fff; border: none; font-weight: 600; }
-                .tp-btn-primary:hover:not(:disabled) { background-color: #4a8be5; }
-                .tp-btn-danger { background-color: #b83232; color: #fff; border: 1px solid #d9534f; font-weight: 600; }
-                .tp-btn-danger:hover:not(:disabled) { background-color: #c93b3b; }
-                .tp-btn-green { background-color: #2e7d32; color: #fff; border: none; font-weight: 600; }
-                .tp-btn-green:hover:not(:disabled) { background-color: #388e3c; }
+                .tp-btn-primary {
+                    background-color: #3a7bd5;
+                    background-image: linear-gradient(155deg, #4b8ce6 0%, #2c66b8 100%);
+                    color: #fff;
+                    border-top: 1px solid #82b4fa;
+                    border-left: 1px solid #6ca3f0;
+                    border-right: 1px solid #1d4682;
+                    border-bottom: 1px solid #163666;
+                    font-weight: 600;
+                    text-shadow: 0 1px 2px rgba(10, 28, 58, 0.85);
+                }
+                .tp-btn-danger {
+                    background-color: #b83232;
+                    background-image: linear-gradient(155deg, #cf4242 0%, #962222 100%);
+                    color: #fff;
+                    border-top: 1px solid #eb7a7a;
+                    border-left: 1px solid #d96464;
+                    border-right: 1px solid #5e1313;
+                    border-bottom: 1px solid #470d0d;
+                    font-weight: 600;
+                    text-shadow: 0 1px 2px rgba(55, 6, 6, 0.85);
+                }
+                .tp-btn-green {
+                    background-color: #2e7d32;
+                    background-image: linear-gradient(155deg, #3c9641 0%, #236627 100%);
+                    color: #fff;
+                    border: 1px solid #68c46c;
+                    font-weight: 600;
+                    text-shadow: 0 1px 2px rgba(2, 32, 5, 0.92), 0 -1px 0 rgba(160, 255, 165, 0.18);
+                    box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.55), inset 2px 3px 5px rgba(0, 32, 4, 0.62), inset -1px -1px 0 rgba(155, 245, 160, 0.28);
+                }
                 .tp-input {
                     background-color: #151515;
                     color: #fff;
@@ -3093,25 +3265,149 @@
                     border-color: #8ce68c;
                     box-shadow: 0 4px 12px rgba(92, 184, 92, 0.25);
                 }
+                @keyframes tpLcdGlitch {
+                    0%, 94.5%, 100% {
+                        transform: translate(0, 0);
+                        filter: brightness(1);
+                        clip-path: inset(0 0 0 0);
+                    }
+                    95.5% {
+                        transform: translate(-1.5px, 0);
+                        filter: brightness(1.25);
+                        clip-path: inset(18% 0 42% 0);
+                    }
+                    96.8% {
+                        transform: translate(1.5px, 0);
+                        filter: brightness(0.82);
+                        clip-path: inset(52% 0 12% 0);
+                    }
+                    98% {
+                        transform: translate(-0.5px, 0);
+                        filter: brightness(1.15);
+                        clip-path: inset(0 0 0 0);
+                    }
+                }
                 .tp-status-pill {
+                    position: relative;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 124px;
+                    box-sizing: border-box;
+                    font-family: ui-monospace, 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
                     font-size: 10px;
-                    line-height: 1.15;
-                    padding: 3px 7px;
-                    border-radius: 4px;
-                    font-weight: 600;
+                    letter-spacing: 0.4px;
+                    line-height: 1.26;
+                    padding: 4px 7px;
+                    border-radius: 5px;
+                    font-weight: 700;
                     white-space: pre-line;
                     text-align: center;
                     user-select: none;
+                    overflow: hidden;
+                    box-shadow:
+                        inset 0 2px 7px rgba(0, 0, 0, 0.96),
+                        inset 0 0 12px rgba(0, 0, 0, 0.78),
+                        0 1px 0 rgba(255, 255, 255, 0.14);
+                }
+                .tp-status-pill::after {
+                    content: '';
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 3px;
+                    background: repeating-linear-gradient(
+                        0deg,
+                        rgba(0, 0, 0, 0.26) 0px,
+                        rgba(0, 0, 0, 0.26) 1px,
+                        transparent 1px,
+                        transparent 3px
+                    );
+                    pointer-events: none;
+                    animation: tpLcdGlitch 8.5s infinite;
                 }
                 .tp-status-ready {
-                    background-color: #1c3320;
-                    color: #8ce68c;
-                    border: 1px solid #3c6e44;
+                    background-color: #0e1a11;
+                    color: #7ef28a;
+                    border: 1px solid #2e5936;
+                    text-shadow: 0 0 6px rgba(126, 242, 138, 0.55);
                 }
                 .tp-status-upload {
-                    background-color: #362b16;
+                    background-color: #1c150a;
                     color: #ffd166;
-                    border: 1px solid #8a6d28;
+                    border: 1px solid #755b20;
+                    text-shadow: 0 0 6px rgba(255, 209, 102, 0.55);
+                }
+                @keyframes tpPowerLedRipple {
+                    0%, 94.5%, 100% { opacity: 1; filter: brightness(1); }
+                    95.5% { opacity: 0.55; filter: brightness(0.7); }
+                    96.8% { opacity: 0.95; filter: brightness(1.15); }
+                    98%   { opacity: 0.65; filter: brightness(0.8); }
+                }
+                .tp-led-housing {
+                    display: flex;
+                    flex-direction: row;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 10px;
+                    width: 100%;
+                    box-sizing: border-box;
+                    background-color: #101216;
+                    border: 1px solid #262932;
+                    border-radius: 4px;
+                    padding: 3px 8px;
+                    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.06);
+                    user-select: none;
+                }
+                #tp-mixer-backdrop .tp-led-dot.is-red {
+                    background-color: #ff4d4d;
+                    box-shadow: 0 0 6px rgba(255, 77, 77, 0.95), inset 0 1px 1px rgba(255, 220, 220, 0.8);
+                    animation: tpPowerLedRipple 8.5s infinite;
+                }
+                .tp-led-row {
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    line-height: 1;
+                }
+                #tp-mixer-backdrop .tp-led-dot {
+                    display: inline-block;
+                    width: 6px;
+                    height: 6px;
+                    min-width: 6px;
+                    min-height: 6px;
+                    border-radius: 50%;
+                    background-color: #262930;
+                    border: 1px solid #0c0d10;
+                    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12);
+                    transition: background-color 0.16s ease, box-shadow 0.16s ease;
+                    flex-shrink: 0;
+                }
+                #tp-mixer-backdrop .tp-led-label {
+                    font-family: ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
+                    font-size: 8px;
+                    line-height: 1;
+                    font-weight: 700;
+                    letter-spacing: 0.4px;
+                    color: #8c94aa;
+                }
+                #tp-mixer-backdrop .tp-led-dot.is-green {
+                    background-color: #69f07a;
+                    box-shadow: 0 0 6px rgba(105, 240, 122, 0.95), inset 0 1px 1px rgba(255, 255, 255, 0.75);
+                }
+                #tp-mixer-backdrop .tp-led-dot.is-amber {
+                    background-color: #ffca47;
+                    box-shadow: 0 0 6px rgba(255, 202, 71, 0.95), inset 0 1px 1px rgba(255, 255, 255, 0.75);
+                }
+                #tp-mixer-backdrop .tp-led-dot.is-cyan {
+                    background-color: #18ffff;
+                    box-shadow: 0 0 7px rgba(24, 255, 255, 1), inset 0 1px 1px rgba(255, 255, 255, 0.85);
+                }
+                .tp-btn-latched {
+                    box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78) !important;
+                    background-image: none !important;
+                }
+                .tp-btn-latched > * {
+                    transform: translate(2px, 2px);
                 }
                 @keyframes tpRecolorPulse {
                     0%, 100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.45); border-color: #ffd700; }
@@ -3139,10 +3435,172 @@
                 .tp-reset-balls-blink {
                     animation: tpResetBallsAppear 0.55s ease-in-out 2;
                 }
-
-                .tp-resizable-dialog::-webkit-resizer {
-                    background: linear-gradient(135deg, transparent 45%, #888 45%, #888 55%, transparent 55%, transparent 70%, #ffd700 70%, #ffd700 80%, transparent 80%);
+                @keyframes tpDialogShrinkToCursor {
+                    0%   { opacity: 1; transform: perspective(700px) scale(1) rotateX(0deg) rotateY(0deg); border-radius: 8px; filter: brightness(1); }
+                    55%  { opacity: 0.92; transform: perspective(700px) scale(0.34) rotateX(16deg) rotateY(-12deg); border-radius: 26px; filter: brightness(1.12); }
+                    100% { opacity: 0; transform: perspective(700px) scale(0.03) rotateX(24deg) rotateY(-18deg); border-radius: 50%; filter: brightness(1.25); }
                 }
+                .tp-dialog-shrinking {
+                    animation: tpDialogShrinkToCursor 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+                    pointer-events: none !important;
+                }
+                .tp-stamp-cursor-lock, .tp-stamp-cursor-lock * {
+                    cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2226%22%20height%3D%2226%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23000%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23f2f5fc%22%2F%3E%3C%2Fsvg%3E") 15 15, crosshair !important;
+                }
+                @keyframes tpStampInkPop {
+                    0%   { opacity: 0.95; transform: translate(-50%, -50%) scale(0.25); border-width: 3px; }
+                    60%  { opacity: 0.75; transform: translate(-50%, -50%) scale(1.15); border-width: 2px; }
+                    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.7); border-width: 1px; }
+                }
+                .tp-recolor-pop-ring {
+                    position: fixed;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 50%;
+                    border: 3px solid #00e5ff;
+                    background: radial-gradient(circle, rgba(0, 229, 255, 0.28) 0%, rgba(0, 229, 255, 0) 72%);
+                    box-shadow: 0 0 16px rgba(0, 229, 255, 0.95), 0 0 4px #fff, inset 0 0 10px rgba(0, 229, 255, 0.65);
+                    pointer-events: none;
+                    z-index: 10010;
+                    animation: tpStampInkPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+                }
+
+                @keyframes tpMixedBadgePop {
+                    0%   { transform: translateY(0) scale(1); box-shadow: 0 0 0 rgba(184, 50, 50, 0); }
+                    22%  { transform: translateY(-5px) scale(1.16); box-shadow: 0 7px 14px rgba(0, 0, 0, 0.8), 0 0 10px rgba(255, 110, 110, 0.75); }
+                    45%  { transform: translateY(-2px) scale(1.06); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.65); }
+                    70%  { transform: translateY(-4px) scale(1.13); box-shadow: 0 6px 13px rgba(0, 0, 0, 0.75), 0 0 8px rgba(255, 110, 110, 0.65); }
+                    100% { transform: translateY(0) scale(1); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+                }
+                .tp-mixed-badge-pop {
+                    animation: tpMixedBadgePop 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+                }
+
+                @keyframes tpFlyToCloud {
+                    0%   { opacity: 1; transform: translate(0, 0) scale(1); filter: brightness(1.1); }
+                    45%  { opacity: 0.95; transform: translate(12px, -36px) scale(0.85); filter: brightness(1.3) drop-shadow(0 0 8px rgba(126, 232, 126, 0.9)); }
+                    100% { opacity: 0; transform: translate(28px, -78px) scale(0.22); filter: brightness(1.6) drop-shadow(0 0 12px rgba(126, 232, 126, 1)); }
+                }
+                .tp-fly-to-cloud {
+                    position: fixed;
+                    pointer-events: none;
+                    z-index: 10012;
+                    border-radius: 4px;
+                    border: 1.5px solid #8ce68c;
+                    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
+                    animation: tpFlyToCloud 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+                }
+                .tp-export-keycap {
+                    will-change: transform;
+                }
+                .tp-export-keycap {
+                    position: relative;
+                    border-radius: 6px;
+                    cursor: pointer;
+                    user-select: none;
+                    transition: transform 0.09s ease, box-shadow 0.14s ease, border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+                }
+                .tp-export-keycap.is-raised {
+                    background-color: #242731;
+                    background-image: linear-gradient(155deg, #2e323f 0%, #1e212a 100%);
+                    border-top: 1px solid #5c6375;
+                    border-left: 1px solid #4d5363;
+                    border-right: 1px solid #16181f;
+                    border-bottom: 1px solid #12141a;
+                    box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.55), inset 1px 1px 0 rgba(255, 255, 255, 0.08);
+                    opacity: 0.62;
+                }
+                .tp-export-keycap.is-raised:hover {
+                    opacity: 0.85;
+                    border-top-color: #777f94;
+                }
+                .tp-export-keycap.is-raised .tp-export-specimen {
+                    filter: brightness(0.66) saturate(0.82);
+                    transition: filter 0.14s ease;
+                }
+                .tp-export-keycap.is-depressed .tp-export-specimen {
+                    filter: brightness(1.03);
+                    transition: filter 0.14s ease;
+                }
+                .tp-export-keycap.is-depressed {
+                    background-color: #152218;
+                    background-image: radial-gradient(circle at 50% 45%, rgba(110, 230, 125, 0.16), rgba(14, 22, 16, 0.96));
+                    border-top: 1px solid #1e3322;
+                    border-left: 1px solid #1e3322;
+                    border-right: 1px solid #487850;
+                    border-bottom: 1px solid #487850;
+                    box-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(126, 232, 126, 0.28);
+                    transform: translate(1.5px, 1.5px);
+                    opacity: 1;
+                }
+                .tp-export-keycap.is-hero.is-depressed {
+                    box-shadow: inset 5px 5px 12px rgba(0, 0, 0, 0.95), inset 2px 2px 4px rgba(0, 0, 0, 0.85), inset -1.5px -1.5px 0 rgba(126, 232, 126, 0.34);
+                    transform: translate(3px, 3px);
+                }
+                .tp-export-keycap.is-depressed.is-needs-upload {
+                    background-color: #261e10;
+                    background-image: radial-gradient(circle at 50% 45%, rgba(255, 209, 102, 0.18), rgba(26, 20, 10, 0.96));
+                    border-top: 1px solid #3d3014;
+                    border-left: 1px solid #3d3014;
+                    border-right: 1px solid #8a6d28;
+                    border-bottom: 1px solid #8a6d28;
+                    box-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 209, 102, 0.3);
+                }
+                .tp-stamp-pop-ring {
+                    position: fixed;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 50%;
+                    border: 3px solid #7ee87e;
+                    box-shadow: 0 0 10px rgba(126, 232, 126, 0.8), inset 0 0 6px rgba(126, 232, 126, 0.45);
+                    pointer-events: none;
+                    z-index: 10010;
+                    animation: tpStampInkPop 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+                }
+                @keyframes tpStampSmokePuff {
+                    0% {
+                        opacity: 0.85;
+                        transform: translate(-50%, -50%) translate(0px, 0px) scale(0.35);
+                    }
+                    55% {
+                        opacity: 0.45;
+                        transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(1.15);
+                    }
+                    100% {
+                        opacity: 0;
+                        transform: translate(-50%, -50%) translate(calc(var(--dx) * 1.45), calc(var(--dy) * 1.45)) scale(1.65);
+                    }
+                }
+                .tp-stamp-smoke-puff {
+                    position: fixed;
+                    border-radius: 50%;
+                    background: radial-gradient(circle, rgba(235, 240, 248, 0.78) 0%, rgba(175, 184, 200, 0.36) 55%, rgba(140, 148, 165, 0) 75%);
+                    pointer-events: none;
+                    z-index: 10010;
+                    animation: tpStampSmokePuff 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+                }
+                @keyframes tpCrtShutdown {
+                    0%   { transform: scale(1, 1); filter: brightness(1) contrast(1); opacity: 1; }
+                    18%  { transform: scale(1.008, 0.992) translate(-2px, 0); filter: brightness(1.4) contrast(1.4) hue-rotate(30deg); opacity: 1; }
+                    32%  { transform: scale(0.995, 1.005) translate(2px, 0); filter: brightness(0.65) contrast(1.6); opacity: 1; }
+                    52%  { transform: scale(1.03, 0.014); filter: brightness(2.8) saturate(0); opacity: 1; }
+                    78%  { transform: scale(0.18, 0.005); filter: brightness(3.5) saturate(0); opacity: 0.95; }
+                    100% { transform: scale(0, 0); filter: brightness(0); opacity: 0; }
+                }
+                .tp-crt-poweroff {
+                    animation: tpCrtShutdown 0.44s cubic-bezier(0.23, 1, 0.32, 1) forwards !important;
+                    pointer-events: none !important;
+                }
+                @keyframes tpLcdPowerDrop {
+                    0%   { transform: skewX(0deg); filter: brightness(1); opacity: 1; }
+                    25%  { transform: skewX(-12deg) translateX(-2px); filter: brightness(1.8); color: #ff6b6b; opacity: 1; }
+                    55%  { transform: skewX(8deg) translateX(2px); filter: brightness(0.45); opacity: 0.7; }
+                    100% { transform: scaleY(0.05); filter: brightness(0); opacity: 0; }
+                }
+                .tp-lcd-poweroff {
+                    animation: tpLcdPowerDrop 0.24s steps(4) forwards !important;
+                }
+
             `;
             document.head.appendChild(style);
         }
@@ -3172,7 +3630,7 @@
             element.style.backgroundImage = `url("${safeUrl}")`;
         }
 
-        function createSubDialog({ title, titleColor = '#fff', borderColor = '#555', width = '460px', closeOnBackdrop = true, onClose = null, headerRight = null }) {
+        function createSubDialog({ title, titleColor = '#fff', borderColor = '#555', width = '460px', closeOnBackdrop = true, onClose = null, headerRight = null, floatingWindow = false, minWidth = 360, minHeight = 240, onBoundsChange = null }) {
             const backdrop = el('div', { 'data-tp-submodal': 'true' }, {
                 position: 'fixed',
                 inset: '0',
@@ -3184,16 +3642,25 @@
             });
 
             const dialog = el('div', {}, {
-                backgroundColor: '#222',
+                backgroundColor: '#2b2f3a',
+                backgroundImage: 'linear-gradient(165deg, #353a47 0%, #272b35 55%, #20232c 100%)',
                 border: `2px solid ${borderColor}`,
-                borderRadius: '8px',
-                padding: '16px',
+                borderRadius: '9px',
+                padding: '13px 16px 15px 16px',
                 width,
                 maxWidth: '92vw',
                 maxHeight: '85vh',
+                boxSizing: 'border-box',
+                boxShadow: [
+                    '0 20px 48px rgba(0, 0, 0, 0.9)',
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+                    'inset 1px 0 0 rgba(255, 255, 255, 0.1)',
+                    'inset 0 -2px 3px rgba(0, 0, 0, 0.5)',
+                    'inset 0 0 0 2px rgba(24, 27, 34, 0.45)'
+                ].join(', '),
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '12px',
+                gap: '11px',
                 color: '#eee'
             });
 
@@ -3203,13 +3670,131 @@
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: '8px',
-                borderBottom: '1px solid #3f3f3f',
-                paddingBottom: '8px'
+                backgroundColor: '#16171b',
+                borderBottom: '1px solid #383b44',
+                borderRadius: '6px 6px 0 0',
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.45)',
+                padding: '10px 16px 9px 16px',
+                margin: '-13px -16px 0 -16px',
+                userSelect: floatingWindow ? 'none' : 'auto',
+                cursor: floatingWindow ? 'grab' : 'default'
             });
 
-            const titleEl = el('strong', { text: title }, { fontSize: '15px', color: titleColor });
+            const titleEl = el('strong', { text: title }, {
+                fontSize: '15px', color: titleColor, margin: '0', lineHeight: '1.2'
+            });
             header.appendChild(titleEl);
             if (headerRight) header.appendChild(headerRight);
+
+            if (floatingWindow) {
+                const pinToFixed = () => {
+                    if (dialog.style.position === 'fixed') return;
+                    const r = dialog.getBoundingClientRect();
+                    Object.assign(dialog.style, {
+                        position: 'fixed',
+                        left: `${Math.round(r.left)}px`,
+                        top: `${Math.round(r.top)}px`,
+                        width: `${Math.round(r.width)}px`,
+                        height: `${Math.round(r.height)}px`,
+                        maxWidth: '96vw',
+                        maxHeight: '92vh',
+                        margin: '0'
+                    });
+                };
+
+                const emitBounds = () => {
+                    if (!onBoundsChange) return;
+                    const r = dialog.getBoundingClientRect();
+                    onBoundsChange({ left: Math.round(r.left), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+                };
+
+                let dragInfo = null;
+                header.addEventListener('pointerdown', e => {
+                    if (e.button !== 0 || e.target.closest('button, input, select')) return;
+                    e.preventDefault();
+                    pinToFixed();
+                    const r = dialog.getBoundingClientRect();
+                    dragInfo = { startX: e.clientX, startY: e.clientY, origL: r.left, origT: r.top, w: r.width, h: r.height };
+                    header.style.cursor = 'grabbing';
+                    header.setPointerCapture(e.pointerId);
+                });
+                header.addEventListener('pointermove', e => {
+                    if (!dragInfo) return;
+                    const maxL = Math.max(8, window.innerWidth - dragInfo.w - 8);
+                    const maxT = Math.max(8, window.innerHeight - dragInfo.h - 8);
+                    dialog.style.left = `${Math.max(8, Math.min(maxL, Math.round(dragInfo.origL + (e.clientX - dragInfo.startX))))}px`;
+                    dialog.style.top = `${Math.max(8, Math.min(maxT, Math.round(dragInfo.origT + (e.clientY - dragInfo.startY))))}px`;
+                });
+                const endDrag = e => {
+                    if (!dragInfo) return;
+                    if (e?.pointerId !== undefined && header.hasPointerCapture?.(e.pointerId)) header.releasePointerCapture(e.pointerId);
+                    dragInfo = null;
+                    header.style.cursor = 'grab';
+                    emitBounds();
+                };
+                header.addEventListener('pointerup', endDrag);
+                header.addEventListener('pointercancel', endDrag);
+
+                const handles = [
+                    { dir: 'n',  cursor: 'ns-resize',   st: { top: '-4px', left: '8px', right: '8px', height: '8px' } },
+                    { dir: 's',  cursor: 'ns-resize',   st: { bottom: '-4px', left: '8px', right: '8px', height: '8px' } },
+                    { dir: 'w',  cursor: 'ew-resize',   st: { left: '-4px', top: '8px', bottom: '8px', width: '8px' } },
+                    { dir: 'e',  cursor: 'ew-resize',   st: { right: '-4px', top: '8px', bottom: '8px', width: '8px' } },
+                    { dir: 'nw', cursor: 'nwse-resize', st: { top: '-5px', left: '-5px', width: '12px', height: '12px' } },
+                    { dir: 'ne', cursor: 'nesw-resize', st: { top: '-5px', right: '-5px', width: '12px', height: '12px' } },
+                    { dir: 'sw', cursor: 'nesw-resize', st: { bottom: '-5px', left: '-5px', width: '12px', height: '12px' } },
+                    { dir: 'se', cursor: 'nwse-resize', st: { bottom: '-5px', right: '-5px', width: '12px', height: '12px' } }
+                ];
+
+                handles.forEach(({ dir, cursor, st }) => {
+                    const hNode = el('div', {}, { position: 'absolute', cursor, zIndex: '10', ...st });
+                    let resInfo = null;
+                    hNode.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        pinToFixed();
+                        const r = dialog.getBoundingClientRect();
+                        resInfo = { startX: e.clientX, startY: e.clientY, origL: r.left, origT: r.top, origW: r.width, origH: r.height };
+                        hNode.setPointerCapture(e.pointerId);
+                    });
+                    hNode.addEventListener('pointermove', e => {
+                        if (!resInfo) return;
+                        const dx = e.clientX - resInfo.startX;
+                        const dy = e.clientY - resInfo.startY;
+                        let { origL: l, origT: t, origW: w, origH: h } = resInfo;
+
+                        if (dir.includes('e')) w = Math.max(minWidth, Math.min(window.innerWidth - l - 8, w + dx));
+                        if (dir.includes('s')) h = Math.max(minHeight, Math.min(window.innerHeight - t - 8, h + dy));
+                        if (dir.includes('w')) {
+                            const nextW = Math.max(minWidth, Math.min(resInfo.origL + resInfo.origW - 8, w - dx));
+                            l = resInfo.origL + (resInfo.origW - nextW);
+                            w = nextW;
+                        }
+                        if (dir.includes('n')) {
+                            const nextH = Math.max(minHeight, Math.min(resInfo.origT + resInfo.origH - 8, h - dy));
+                            t = resInfo.origT + (resInfo.origH - nextH);
+                            h = nextH;
+                        }
+
+                        dialog.style.left = `${Math.round(l)}px`;
+                        dialog.style.top = `${Math.round(t)}px`;
+                        dialog.style.width = `${Math.round(w)}px`;
+                        dialog.style.height = `${Math.round(h)}px`;
+                    });
+                    const endRes = e => {
+                        if (!resInfo) return;
+                        if (e?.pointerId !== undefined && hNode.hasPointerCapture?.(e.pointerId)) hNode.releasePointerCapture(e.pointerId);
+                        resInfo = null;
+                        emitBounds();
+                    };
+                    hNode.addEventListener('pointerup', endRes);
+                    hNode.addEventListener('pointercancel', endRes);
+                    dialog.appendChild(hNode);
+                });
+
+                requestAnimationFrame(pinToFixed);
+            }
 
             function close(reason = 'dismiss') {
                 if (!backdrop.isConnected) return;
@@ -3505,7 +4090,7 @@
             if (statusBtn) statusBtn.disabled = true;
 
             const showBlockedAlert = filename => {
-                alert(`Unable to export "${filename}" because the image host blocked direct editing. Try re-uploading the image directly to Imgur and pasting the direct https://i.imgur.com link.`);
+                alert(`Unable to export "${filename}" because the image host blocked direct editing. Try re-uploading the image directly to Imgur and pasting the direct i.imgur.com link.`);
             };
 
             try {
@@ -3541,108 +4126,229 @@
             }
         }
 
-        function openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile }) {
+        function openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile, autoStartUpload = false }) {
+            const stripProto = u => String(u || '').trim().replace(/^https?:\/\//i, '');
+            const ensureProto = u => {
+                const s = String(u || '').trim();
+                if (!s) return '';
+                if (/^(https?:\/\/|\/|data:|blob:)/i.test(s)) return s;
+                return ['https:/', s].join('/');
+            };
+
+            const canAutoUpload = typeof GM_xmlhttpRequest === 'function';
+            let showUrlInputs = !canAutoUpload;
+
             const hasAnyModified = entries.some(e => e.modified);
-            const selToggleLink = el('button', { text: 'Select All' }, {
-                background: 'none', border: 'none', color: '#7ab8ff', cursor: 'pointer', padding: '0', textDecoration: 'underline', fontSize: '11px'
+            const editUrlsSpan = el('span', { text: 'Edit URLs' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+            const editUrlsLink = el('button', { className: 'tp-btn' }, {
+                height: '22px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px', lineHeight: '1', color: '#cbd2e1'
+            }, [editUrlsSpan]);
+            const selToggleLink = el('button', { className: 'tp-btn', text: 'Select All' }, {
+                height: '22px', minWidth: '82px', textAlign: 'center', boxSizing: 'border-box',
+                padding: '0 8px', fontSize: '11px', lineHeight: '1', color: '#8ecae6', outline: 'none'
             });
-            const selModLink = el('button', { text: 'Modified Only', disabled: !hasAnyModified }, {
-                background: 'none', border: 'none', color: hasAnyModified ? '#8ce68c' : '#666',
-                cursor: hasAnyModified ? 'pointer' : 'not-allowed', opacity: hasAnyModified ? '1' : '0.5',
-                padding: '0', textDecoration: hasAnyModified ? 'underline' : 'none', fontSize: '11px'
+            const selModLink = el('button', { className: 'tp-btn', text: 'Modified Only', disabled: !hasAnyModified }, {
+                height: '22px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px', lineHeight: '1',
+                color: hasAnyModified ? '#8ce68c' : '#777', outline: 'none'
             });
 
             const { dialog, close } = createSubDialog({
                 title: 'Apply or Export Texture Pack',
                 borderColor: '#3a7bd5',
-                width: '490px',
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [selToggleLink, '•', selModLink])
+                width: '528px',
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                    editUrlsLink,
+                    el('div', {}, { width: '1px', height: '14px', backgroundColor: '#343741', flexShrink: '0' }),
+                    selToggleLink,
+                    selModLink
+                ])
             });
 
-            const listContainer = el('div', {}, {
-                display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto', paddingRight: '4px'
-            });
+            const byName = new Map(entries.map(e => [e.filename, e]));
+            const rowControls = [];
+            let uploadAborted = false;
 
-            const rowControls = entries.map(entry => {
-                const cb = el('input', {
-                    type: 'checkbox',
-                    checked: hasAnyModified ? entry.modified : (entry.filename === 'tiles.png')
-                }, { accentColor: '#3a7bd5', cursor: 'pointer', margin: '0' });
+            const launchSpriteToCloud = thumbEl => {
+                if (!thumbEl || !thumbEl.isConnected) return;
+                const r = thumbEl.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                const flyer = thumbEl.cloneNode(true);
+                const origC = thumbEl.querySelector('canvas');
+                const cloneC = flyer.querySelector('canvas');
+                if (origC && cloneC) cloneC.getContext('2d')?.drawImage(origC, 0, 0);
+                Object.assign(flyer.style, {
+                    left: Math.round(r.left) + 'px',
+                    top: Math.round(r.top) + 'px',
+                    width: Math.round(r.width) + 'px',
+                    height: Math.round(r.height) + 'px',
+                    margin: '0'
+                });
+                flyer.className = 'tp-fly-to-cloud';
+                document.body.appendChild(flyer);
+                setTimeout(() => flyer.remove(), 500);
+            };
+
+            const makeCopySvg = () => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const svg = document.createElementNS(ns, 'svg');
+                svg.setAttribute('width', '11');
+                svg.setAttribute('height', '11');
+                svg.setAttribute('viewBox', '0 0 16 16');
+                svg.style.display = 'block';
+                svg.innerHTML = '<path fill="currentColor" d="M4 2h7a1 1 0 0 1 1 1v1h1a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1 1v8h6V3H5zm2 9v1h6V5h-1v7H7z"/>';
+                return svg;
+            };
+            const buildKeycap = (entry, { mode = 'sub', shortLabel = '', isRightEdge = false } = {}) => {
+                const isHero = mode === 'hero';
+                const isStatic = mode === 'static';
+                const isSplats = entry.filename === 'splats.png';
+
+                const ctrl = {
+                    selected: hasAnyModified ? entry.modified : isHero,
+                    entry,
+                    urlInput: null,
+                    urlContainer: null,
+                    thumbBox: null,
+                    keycapEl: null,
+                    syncVisual: null
+                };
+
+                const ledDot = el('span', {}, {
+                    display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%',
+                    border: '1px solid #0b0c10', flexShrink: '0', transition: 'background-color 0.14s ease, box-shadow 0.14s ease'
+                });
+
+                const thumbW = isHero ? 352 : (isSplats ? 108 : 36);
+                const thumbH = isHero ? 242 : 36;
+                const thumbBox = el('div', {
+                    className: 'tp-export-specimen',
+                    'data-export-specimen': entry.filename
+                }, {
+                    width: isHero ? '100%' : (thumbW + 'px'),
+                    height: thumbH + 'px',
+                    borderRadius: '4px',
+                    border: '1px solid #353945',
+                    backgroundColor: '#121212',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: '0'
+                });
+                ctrl.thumbBox = thumbBox;
+
+                entry.getCanvas().then(c => {
+                    if (!c) return;
+                    const is5Frame = c.width === 200 && c.height === 40;
+                    if (is5Frame && mode === 'sub') {
+                        const dataUrl = c.toDataURL('image/png');
+                        const pair = el('div', {}, {
+                            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2px',
+                            width: '100%', padding: '2px', boxSizing: 'border-box'
+                        });
+                        const actDiv = el('div', { className: 'tp-mixer-anim-active' }, { aspectRatio: '1 / 1' });
+                        const cdDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { aspectRatio: '1 / 1' });
+                        setSafeBgUrl(actDiv, dataUrl);
+                        setSafeBgUrl(cdDiv, dataUrl);
+                        pair.append(actDiv, cdDiv);
+                        thumbBox.style.width = '100%';
+                        thumbBox.style.height = 'auto';
+                        thumbBox.appendChild(pair);
+                        return;
+                    }
+                    const prev = document.createElement('canvas');
+                    if (is5Frame) {
+                        prev.width = 40;
+                        prev.height = 40;
+                        prev.getContext('2d').drawImage(c, 0, 0, 40, 40, 0, 0, 40, 40);
+                    } else {
+                        prev.width = c.width;
+                        prev.height = c.height;
+                        const pCtx = prev.getContext('2d');
+                        if (isHero) CanvasEngine.drawBackdrop(pCtx, prev.width, prev.height);
+                        pCtx.drawImage(c, 0, 0);
+                    }
+                    Object.assign(prev.style, {
+                        width: '100%', height: '100%', objectFit: 'contain', imageRendering: isHero ? 'auto' : 'pixelated', display: 'block'
+                    });
+                    thumbBox.appendChild(prev);
+                });
 
                 const copyBtn = el('button', {
                     className: 'tp-btn',
-                    text: 'Copy',
-                    title: `Copy ${entry.filename} to clipboard`
-                }, { padding: '2px 7px', fontSize: '10px', flexShrink: '0' });
+                    title: 'Copy ' + entry.filename + ' to clipboard'
+                }, {
+                    padding: '2px 5px', lineHeight: '1', flexShrink: '0', color: '#c8d0e0',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
+                }, [makeCopySvg()]);
 
                 copyBtn.addEventListener('click', async e => {
                     e.preventDefault();
                     e.stopPropagation();
                     const c = await entry.getCanvas();
-                    const orig = copyBtn.textContent;
-                    await UIHelpers.copyCanvasToClipboard(c, copyBtn, '✓ Copied');
-                    setTimeout(() => { copyBtn.textContent = orig; copyBtn.style.color = ''; }, 1400);
+                    await UIHelpers.copyCanvasToClipboard(c, copyBtn, '✓');
+                    copyBtn.style.fontSize = '10px';
+                    copyBtn.style.fontWeight = '700';
+                    setTimeout(() => {
+                        copyBtn.innerHTML = '';
+                        copyBtn.appendChild(makeCopySvg());
+                        copyBtn.style.color = '#c8d0e0';
+                    }, 1200);
                 });
 
+                const hasPendingUpload = () => Boolean(entry.hasUrlBox && !(ctrl.urlInput ? ctrl.urlInput.value.trim() : entry.resolvedUrl));
                 const statusBadge = entry.hasUrlBox
                 ? el('span', {
-                    text: entry.needsUpload ? '⚠ Needs upload' : '✓ Hosted URL'
+                    text: entry.needsUpload ? '⚠ Upload' : '✓ Hosted'
                 }, {
-                    fontSize: '10px', fontWeight: '600', padding: '1px 6px', borderRadius: '3px',
+                    fontSize: '9.5px', fontWeight: '600', padding: '1px 5px', borderRadius: '3px', whiteSpace: 'nowrap',
                     backgroundColor: entry.needsUpload ? '#362b16' : '#1c3320',
                     color: entry.needsUpload ? '#ffd166' : '#8ce68c',
-                    border: `1px solid ${entry.needsUpload ? '#8a6d28' : '#3c6e44'}`
-                    })
-                : (entry.modified ? el('span', { className: 'tp-badge-mod', text: 'Modified' }) : null);
+                    border: '1px solid ' + (entry.needsUpload ? '#8a6d28' : '#3c6e44')
+                })
+                : (entry.modified ? el('span', { className: 'tp-badge-mod', text: 'Mod' }) : null);
 
-                const topLine = el('div', {}, {
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%'
-                }, [
-                    el('label', {}, { display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer', flex: '1', minWidth: '0' }, [
-                        cb,
-                        el('span', { text: entry.filename }, { fontSize: '12px', fontWeight: '600', color: '#eee' })
-                    ]),
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: '0' }, [
-                        statusBadge,
-                        el('span', { text: entry.sourceName }, { fontSize: '11px', color: '#888' }),
-                        copyBtn
-                    ])
-                ]);
+                const shortSource = entry.sourceName.startsWith('Default')
+                ? 'Vanilla'
+                : (entry.sourceName === 'Recolored' ? 'Tinted' : entry.sourceName);
+
                 let urlInput = null;
                 let urlHint = null;
-                const children = [topLine];
+                let urlContainer = null;
 
                 if (entry.hasUrlBox) {
                     urlInput = el('input', {
                         type: 'text',
                         className: 'tp-input',
-                        value: entry.resolvedUrl || '',
-                        placeholder: `Paste direct .png URL for ${entry.filename} (e.g. https://imgur.com...)`
+                        value: stripProto(entry.resolvedUrl || ''),
+                        placeholder: 'e.g. catbox.moe or imgur.com'
                     }, {
-                        width: '100%', padding: '5px 8px', fontSize: '11px',
+                        width: '100%', padding: '4px 7px', fontSize: '11px',
                         borderColor: entry.resolvedUrl ? '#5cb85c' : '#8a6d28'
                     });
+                    ctrl.urlInput = urlInput;
 
                     urlHint = el('div', {}, { fontSize: '10px', color: '#ffd166', display: 'none' });
 
+                    const albumPath = ['imgur.com', 'a', ''].join('/');
+                    const galleryPath = ['imgur.com', 'gallery', ''].join('/');
                     const isInvalidHostedUrl = val => {
-                        if (/^blob:/i.test(val)) {
-                            return '⚠️ That is a temporary Imgur preview link (blob:). Wait 1–2 seconds for the upload to finish, then right-click → "Copy image address" again.';
-                        }
-                        if (/imgur\.com\/(a|gallery)\//i.test(val)) {
-                            return '⚠️ Album/gallery link won\'t load in-game. Right-click the image → "Copy image address".';
-                        }
+                        const lower = val.toLowerCase();
+                        if (lower.startsWith('blob:')) return '⚠️ Temporary preview link (blob:). Wait 1–2s and copy image address again.';
+                        if (lower.includes(albumPath) || lower.includes(galleryPath)) return '⚠️ Album/gallery link won\'t load in-game. Right-click image → "Copy image address".';
                         return null;
                     };
 
                     const validateRowUrl = () => {
-                        const val = urlInput.value.trim();
+                        const stripped = stripProto(urlInput.value);
+                        if (urlInput.value !== stripped) urlInput.value = stripped;
+                        const val = stripped;
                         urlHint.style.display = 'none';
                         const err = val ? isInvalidHostedUrl(val) : null;
                         if (!val) {
                             urlInput.style.borderColor = '#8a6d28';
                             if (statusBadge) {
-                                statusBadge.textContent = '⚠ Needs upload';
+                                statusBadge.textContent = '⚠ Upload';
                                 statusBadge.style.backgroundColor = '#362b16';
                                 statusBadge.style.color = '#ffd166';
                                 statusBadge.style.borderColor = '#8a6d28';
@@ -3655,74 +4361,364 @@
                         } else {
                             urlInput.style.borderColor = '#5cb85c';
                             if (statusBadge) {
-                                statusBadge.textContent = '✓ Hosted URL';
+                                statusBadge.textContent = '✓ Hosted';
                                 statusBadge.style.backgroundColor = '#1c3320';
                                 statusBadge.style.color = '#8ce68c';
                                 statusBadge.style.borderColor = '#3c6e44';
                             }
                         }
+                        ctrl.syncVisual();
                     };
 
+                    urlInput.addEventListener('click', e => e.stopPropagation());
                     urlInput.addEventListener('input', validateRowUrl);
-                    urlInput.addEventListener('paste', () => setTimeout(validateRowUrl, 0));
-                    children.push(urlInput, urlHint);
+                    urlInput.addEventListener('paste', () => setTimeout(validateRowUrl, 1));
+
+                    urlContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '2px', width: '100%' }, [urlInput, urlHint]);
+                    ctrl.urlContainer = urlContainer;
+                }
+                let keycapEl;
+                if (isHero) {
+                    keycapEl = el('div', { className: 'tp-export-keycap is-hero', title: 'Click to include/exclude tiles.png from download' }, {
+                        display: 'flex', flexDirection: 'column', gap: '6px', padding: '7px 8px',
+                        width: '368px', maxWidth: '100%', alignSelf: 'center', boxSizing: 'border-box'
+                    }, [
+                        thumbBox,
+                        el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }, [
+                            el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0' }, [
+                                ledDot,
+                                el('strong', { text: 'tiles.png' }, { fontSize: '12.5px', color: '#fff' }),
+                                statusBadge,
+                                el('span', { text: '• ' + entry.sourceName }, {
+                                    fontSize: '11px', color: '#9aa2b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                                })
+                            ]),
+                            copyBtn
+                        ]),
+                        urlContainer
+                    ]);
+                } else if (isStatic) {
+                    const infoCol = el('div', {}, {
+                        display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '3px', flex: '1', minWidth: '0'
+                    }, [
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', minWidth: '0' }, [
+                            ledDot,
+                            el('strong', { text: entry.filename }, { fontSize: '11.5px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
+                        ]),
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }, [
+                            statusBadge,
+                            el('span', { text: shortSource, title: entry.sourceName }, { fontSize: '10px', color: '#9aa0b0' })
+                        ])
+                    ]);
+
+                    keycapEl = el('div', { className: 'tp-export-keycap', title: 'Click to include/exclude ' + entry.filename + ' from download' }, {
+                        display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '5px', padding: '6px 8px', boxSizing: 'border-box'
+                    }, [
+                        el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }, [
+                            infoCol,
+                            el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px', flexShrink: '0' }, [thumbBox, copyBtn])
+                        ]),
+                        urlContainer
+                    ]);
+                } else {
+                    keycapEl = el('div', { className: 'tp-export-keycap', title: 'Click to include/exclude ' + entry.filename + ' from download' }, {
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '3px', padding: '4px 4px 5px 4px', boxSizing: 'border-box'
+                    }, [
+                        el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '2px' }, [
+                            el('div', {}, { display: 'flex', alignItems: 'center', gap: '3px', minWidth: '0' }, [
+                                ledDot,
+                                el('span', { text: shortLabel || entry.filename }, { fontSize: '10px', fontWeight: '700', color: '#e6e9f0' })
+                            ]),
+                            copyBtn
+                        ]),
+                        thumbBox,
+                        el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', width: '100%' }, [
+                            statusBadge,
+                            el('span', { text: shortSource, title: entry.sourceName }, {
+                                fontSize: '9px', color: '#9aa0b0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                            })
+                        ]),
+                        urlContainer
+                    ]);
                 }
 
-                const card = el('div', {}, {
-                    display: 'flex', flexDirection: 'column', gap: '5px',
-                    backgroundColor: entry.needsUpload ? '#221d14' : '#181818',
-                    border: `1px solid ${entry.needsUpload ? '#7a5f24' : '#333'}`,
-                    borderRadius: '5px', padding: '5px 9px'
-                }, children);
+                keycapEl.dataset.exportFile = entry.filename;
+                ctrl.keycapEl = keycapEl;
+                ctrl.syncVisual = () => {
+                    const needsUp = hasPendingUpload();
+                    keycapEl.classList.toggle('is-depressed', ctrl.selected);
+                    keycapEl.classList.toggle('is-raised', !ctrl.selected);
+                    keycapEl.classList.toggle('is-needs-upload', ctrl.selected && needsUp);
+                    if (ctrl.selected) {
+                        ledDot.style.backgroundColor = needsUp ? '#ffca47' : '#69f07a';
+                        ledDot.style.boxShadow = needsUp
+                            ? '0 0 6px rgba(255, 202, 71, 0.95), inset 0 1px 1px rgba(255, 255, 255, 0.75)'
+                        : '0 0 6px rgba(105, 240, 122, 0.95), inset 0 1px 1px rgba(255, 255, 255, 0.75)';
+                    } else {
+                        ledDot.style.backgroundColor = '#262930';
+                        ledDot.style.boxShadow = 'inset 0 1px 1px rgba(255, 255, 255, 0.12)';
+                    }
+                };
 
-                listContainer.appendChild(card);
-                return { cb, entry, urlInput };
+                keycapEl.addEventListener('click', () => {
+                    if (autoStartUpload && !uploadAborted && applyProfileBtn.disabled) return;
+                    ctrl.selected = !ctrl.selected;
+                    ctrl.syncVisual();
+                    syncDialogState();
+                });
+
+                ctrl.syncVisual();
+                rowControls.push(ctrl);
+                return ctrl;
+            };
+            const deckContainer = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '8px', width: '100%'
             });
 
+            const renderDeckLayout = animate => {
+                deckContainer.innerHTML = '';
+                rowControls.length = 0;
+
+                if (!showUrlInputs) {
+                    const tilesEntry = byName.get('tiles.png');
+                    if (tilesEntry) deckContainer.appendChild(buildKeycap(tilesEntry, { mode: 'hero' }).keycapEl);
+
+                    const animMirrorRow = el('div', {}, {
+                        display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', width: '100%'
+                    });
+
+                    Config.ANIMATED_GROUPS.forEach((group, gIdx) => {
+                        const subRow = el('div', {}, {
+                            display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '4px'
+                        });
+                        group.items.forEach((it, iIdx) => {
+                            const ent = byName.get(it.file);
+                            if (ent) {
+                                const isRight = gIdx === 1 && iIdx === 2;
+                                subRow.appendChild(buildKeycap(ent, { mode: 'sub', shortLabel: it.short, isRightEdge: isRight }).keycapEl);
+                            }
+                        });
+                        const tray = el('div', {}, {
+                            backgroundColor: '#141519', border: '1px solid #2e313a', borderRadius: '6px',
+                            padding: '5px', display: 'flex', flexDirection: 'column', gap: '4px',
+                            boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.5)'
+                        }, [
+                            el('div', { text: group.name }, { fontSize: '10.5px', fontWeight: '600', color: '#ccc', textAlign: 'center' }),
+                            subRow
+                        ]);
+                        animMirrorRow.appendChild(tray);
+                    });
+                    deckContainer.appendChild(animMirrorRow);
+
+                    const staticMirrorRow = el('div', {}, {
+                        display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', width: '100%'
+                    });
+                    Config.STATIC_EXTRAS.forEach((it, idx) => {
+                        const ent = byName.get(it.file);
+                        if (ent) staticMirrorRow.appendChild(buildKeycap(ent, { mode: 'static', isRightEdge: idx === 1 }).keycapEl);
+                    });
+                    deckContainer.appendChild(staticMirrorRow);
+                } else {
+                    const urlGrid = el('div', {}, {
+                        display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '7px', width: '100%'
+                    });
+                    entries.forEach(ent => {
+                        const ctrl = buildKeycap(ent, { mode: 'static' });
+                        if (ent.filename === 'tiles.png') ctrl.keycapEl.style.gridColumn = '1 / -1';
+                        urlGrid.appendChild(ctrl.keycapEl);
+                    });
+                    deckContainer.appendChild(urlGrid);
+                }
+
+            };
+
+            const playFlipReflow = (firstCards, firstThumbs, firstDialogH) => {
+                if (typeof Element.prototype.animate !== 'function') return;
+
+                const lastDialogH = dialog.getBoundingClientRect().height;
+                if (firstDialogH && lastDialogH && Math.abs(firstDialogH - lastDialogH) > 1) {
+                    dialog.style.overflow = 'hidden';
+                    const dlgAnim = dialog.animate([
+                        { height: `${firstDialogH}px` },
+                        { height: `${lastDialogH}px` }
+                    ], { duration: 310, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                    dlgAnim.onfinish = () => { dialog.style.overflow = ''; };
+                }
+
+                rowControls.forEach((ctrl, idx) => {
+                    const elNode = ctrl.keycapEl;
+                    const first = firstCards.get(ctrl.entry.filename);
+                    if (!elNode || !first || !first.width || !first.height) return;
+                    const last = elNode.getBoundingClientRect();
+                    if (!last.width || !last.height) return;
+
+                    const dx = first.left - last.left;
+                    const dy = first.top - last.top;
+                    const sx = first.width / last.width;
+                    const sy = first.height / last.height;
+
+                    const firstThumb = firstThumbs.get(ctrl.entry.filename);
+                    const lastThumb = ctrl.thumbBox?.getBoundingClientRect();
+
+                    if (ctrl.entry.filename === 'tiles.png') {
+                        elNode.style.transformOrigin = 'top left';
+                        elNode.style.zIndex = '20';
+                        const anim = elNode.animate([
+                            { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, boxShadow: '0 8px 22px rgba(0, 0, 0, 0.7)' },
+                            { transform: 'translate(0, 0) scale(1, 1)' }
+                        ], { duration: 310, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' });
+                        anim.onfinish = () => { elNode.style.transformOrigin = ''; elNode.style.zIndex = ''; };
+
+                        if (ctrl.thumbBox && firstThumb && lastThumb && lastThumb.width && lastThumb.height) {
+                            const tdx = (firstThumb.left - lastThumb.left) / sx;
+                            const tdy = (firstThumb.top - lastThumb.top) / sy;
+                            const uniformScale = (firstThumb.width / lastThumb.width);
+                            ctrl.thumbBox.style.transformOrigin = 'top left';
+                            const tAnim = ctrl.thumbBox.animate([
+                                { transform: `translate(${tdx}px, ${tdy}px) scale(${uniformScale / sx}, ${uniformScale / sy})` },
+                                { transform: 'translate(0, 0) scale(1, 1)' }
+                            ], { duration: 310, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' });
+                            tAnim.onfinish = () => { ctrl.thumbBox.style.transformOrigin = ''; };
+                        }
+                        return;
+                    }
+
+                    const delay = Math.round((idx * 10) + (Math.random() * 42));
+                    const duration = Math.round(330 + (Math.random() * 85));
+                    const liftScale = 1.05 + (Math.random() * 0.025);
+                    elNode.style.transformOrigin = 'center center';
+                    elNode.style.zIndex = String(10 + idx);
+
+                    const cardAnim = elNode.animate([
+                        {
+                            transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+                            boxShadow: '1px 2px 4px rgba(0, 0, 0, 0.55)',
+                            offset: 0
+                        },
+                        {
+                            transform: `translate(${dx}px, ${dy - 4}px) scale(${sx * liftScale}, ${sy * liftScale})`,
+                            boxShadow: '0 14px 26px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(142, 202, 230, 0.35)',
+                            offset: 0.22
+                        },
+                        {
+                            transform: 'translate(0px, -2px) scale(1.018, 1.018)',
+                            boxShadow: '0 8px 16px rgba(0, 0, 0, 0.72)',
+                            offset: 0.86
+                        },
+                        {
+                            transform: 'translate(0px, 0px) scale(1, 1)',
+                            offset: 1
+                        }
+                    ], {
+                        duration,
+                        delay,
+                        easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+                        fill: 'backwards'
+                    });
+                    cardAnim.onfinish = () => { elNode.style.transformOrigin = ''; elNode.style.zIndex = ''; };
+
+                    if (ctrl.thumbBox && firstThumb && lastThumb && lastThumb.width && lastThumb.height) {
+                        const invSx = 1 / sx;
+                        const invSy = 1 / sy;
+                        ctrl.thumbBox.style.transformOrigin = 'center center';
+                        const spriteAnim = ctrl.thumbBox.animate([
+                            { transform: `scale(${invSx}, ${invSy})`, offset: 0 },
+                            { transform: `scale(${invSx}, ${invSy})`, offset: 0.22 },
+                            { transform: 'scale(1, 1)', offset: 1 }
+                        ], {
+                            duration,
+                            delay,
+                            easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+                            fill: 'backwards'
+                        });
+                        spriteAnim.onfinish = () => { ctrl.thumbBox.style.transformOrigin = ''; };
+                    }
+                });
+            };
+
+            const setUrlBoxesVisible = (vis, animate = true) => {
+                const firstCards = new Map();
+                const firstThumbs = new Map();
+                let firstDialogH = 0;
+                if (animate) {
+                    firstDialogH = dialog.getBoundingClientRect().height;
+                    rowControls.forEach(x => {
+                        if (x.keycapEl) firstCards.set(x.entry.filename, x.keycapEl.getBoundingClientRect());
+                        if (x.thumbBox) firstThumbs.set(x.entry.filename, x.thumbBox.getBoundingClientRect());
+                    });
+                }
+                const prevVals = new Map(rowControls.filter(x => x.urlInput).map(x => [x.entry.filename, x.urlInput.value]));
+                const prevSel = new Map(rowControls.map(x => [x.entry.filename, x.selected]));
+                showUrlInputs = Boolean(vis);
+                editUrlsSpan.textContent = 'Edit URLs';
+                editUrlsLink.classList.toggle('tp-btn-latched', showUrlInputs);
+                editUrlsLink.style.color = showUrlInputs ? '#ffe866' : '#cbd2e1';
+                editUrlsLink.style.borderColor = showUrlInputs ? '#8a6d28' : '';
+                editUrlsLink.style.backgroundColor = showUrlInputs ? '#2b2616' : '';
+                renderDeckLayout(false);
+                rowControls.forEach(x => {
+                    if (prevVals.has(x.entry.filename) && x.urlInput) x.urlInput.value = prevVals.get(x.entry.filename);
+                    if (prevSel.has(x.entry.filename)) x.selected = prevSel.get(x.entry.filename);
+                    x.syncVisual();
+                });
+                if (animate && firstCards.size > 0) playFlipReflow(firstCards, firstThumbs, firstDialogH);
+            };
+
+            renderDeckLayout(false);
+            if (showUrlInputs) setUrlBoxesVisible(true, false);
+            editUrlsLink.addEventListener('click', () => setUrlBoxesVisible(!showUrlInputs, true));
+
             const zipCb = el('input', { type: 'checkbox', checked: true }, { accentColor: '#3a7bd5', margin: '0' });
-            const zipRow = el('label', {}, {
-                display: 'flex', alignItems: 'center', gap: '7px', fontSize: '11px', color: '#bbb',
-                padding: '5px 2px', borderTop: '1px solid #333', userSelect: 'none'
-            }, [zipCb, el('span', { text: 'Bundle downloaded files into a single .zip archive' })]);
+            const zipLabel = el('label', { title: 'Bundle multiple downloaded PNGs into a .zip archive' }, {
+                display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#cbd2e1',
+                backgroundColor: '#1b1d24', border: '1px solid #353945', borderRadius: '4px', padding: '4px 8px',
+                userSelect: 'none', cursor: 'pointer', whiteSpace: 'nowrap'
+            }, [zipCb, el('span', { text: 'Bundle .zip' })]);
 
-            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
-            cancelBtn.addEventListener('click', () => close('cancel'));
+            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '5px 11px', fontSize: '12px' });
+            cancelBtn.addEventListener('click', () => {
+                uploadAborted = true;
+                close('cancel');
+            });
 
-            const downloadSelBtn = el('button', { className: 'tp-btn tp-btn-primary' });
+            const hasUnhostedRows = () => rowControls.some(x => x.entry.hasUrlBox && !x.urlInput.value.trim());
+            const downloadSelBtn = el('button', { className: 'tp-btn tp-btn-primary' }, { padding: '5px 11px', fontSize: '12px', whiteSpace: 'nowrap' });
             const applyProfileBtn = el('button', {
                 className: 'tp-btn tp-btn-green',
                 text: 'Apply to Profile →'
-            }, { fontWeight: '700', border: '1px solid #66bb6a' });
-
+            }, { padding: '5px 13px', fontSize: '12px', fontWeight: '700', whiteSpace: 'nowrap' });
             const syncDialogState = () => {
-                const count = rowControls.filter(x => x.cb.checked).length;
+                const count = rowControls.filter(x => x.selected).length;
                 const multi = count > 1;
                 selToggleLink.textContent = count === rowControls.length && rowControls.length > 0 ? 'Select None' : 'Select All';
                 zipCb.disabled = !multi;
-                zipRow.style.opacity = multi ? '1' : '0.45';
-                zipRow.style.cursor = multi ? 'pointer' : 'not-allowed';
+                zipLabel.style.opacity = multi ? '1' : '0.45';
+                zipLabel.style.cursor = multi ? 'pointer' : 'not-allowed';
                 downloadSelBtn.disabled = count === 0;
-                if (count === 0) downloadSelBtn.textContent = 'Download';
-                else if (multi && zipCb.checked) downloadSelBtn.textContent = `Download .zip (${count})`;
-                else if (count === 1) downloadSelBtn.textContent = `Download ${rowControls.find(x => x.cb.checked).entry.filename}`;
-                else downloadSelBtn.textContent = `Download ${count} PNGs`;
+                downloadSelBtn.textContent = count === 0 ? 'Download' : 'Download (' + count + ')';
+                applyProfileBtn.textContent = (canAutoUpload && hasUnhostedRows()) ? '☁ Upload & Apply →' : 'Apply to Profile →';
             };
 
-            rowControls.forEach(({ cb }) => cb.addEventListener('change', syncDialogState));
+            rowControls.forEach(({ urlInput }) => {
+                if (urlInput) {
+                    urlInput.addEventListener('input', syncDialogState);
+                    urlInput.addEventListener('paste', () => setTimeout(syncDialogState, 1));
+                }
+            });
             zipCb.addEventListener('change', syncDialogState);
             selToggleLink.addEventListener('click', () => {
-                const next = !rowControls.every(x => x.cb.checked);
-                rowControls.forEach(x => { x.cb.checked = next; });
+                const next = !rowControls.every(x => x.selected);
+                rowControls.forEach(x => { x.selected = next; x.syncVisual(); });
                 syncDialogState();
             });
             selModLink.addEventListener('click', () => {
                 if (!hasAnyModified) return;
-                rowControls.forEach(x => { x.cb.checked = x.entry.modified; });
+                rowControls.forEach(x => { x.selected = x.entry.modified; x.syncVisual(); });
                 syncDialogState();
             });
 
             downloadSelBtn.addEventListener('click', async () => {
-                const chosen = rowControls.filter(x => x.cb.checked).map(x => x.entry);
+                const chosen = rowControls.filter(x => x.selected).map(x => x.entry);
                 if (!chosen.length) return;
                 await executeDownload(chosen, zipCb.checked && chosen.length > 1, downloadSelBtn);
             });
@@ -3731,29 +4727,15 @@
                 fontSize: '11px', color: '#ff8080', display: 'none', textAlign: 'right'
             });
 
-            applyProfileBtn.addEventListener('click', async () => {
-                const missing = rowControls.filter(x => x.entry.hasUrlBox && !x.urlInput.value.trim());
-                if (missing.length > 0) {
-                    missing.forEach(x => { x.urlInput.style.borderColor = '#d9534f'; });
-                    missing[0].urlInput.focus();
-                    applyErrorMsg.textContent = `Please paste a hosted image URL for ${missing.map(x => x.entry.filename).join(', ')} first.`;
-                    applyErrorMsg.style.display = 'block';
-                    return;
-                }
-                const invalid = rowControls.filter(x => x.entry.hasUrlBox && (/^blob:/i.test(x.urlInput.value.trim()) || /imgur\.com\/(a|gallery)\//i.test(x.urlInput.value.trim())));
-                if (invalid.length > 0) {
-                    invalid[0].urlInput.focus();
-                    applyErrorMsg.textContent = `Please fix the invalid link for ${invalid.map(x => x.entry.filename).join(', ')} before applying.`;
-                    applyErrorMsg.style.display = 'block';
-                    return;
-                }
+            const commitAndApplyProfile = async () => {
+                if (uploadAborted) return;
                 applyErrorMsg.style.display = 'none';
                 applyProfileBtn.disabled = true;
                 applyProfileBtn.textContent = 'Applying...';
                 const fieldValues = {};
 
                 for (const { entry, urlInput } of rowControls) {
-                    const typed = urlInput ? urlInput.value.trim() : entry.resolvedUrl;
+                    const typed = urlInput ? ensureProto(urlInput.value) : entry.resolvedUrl;
                     if (typed && entry.hash && !State.isLocalDataUrl(typed)) {
                         Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
@@ -3765,22 +4747,106 @@
                     fieldValues[entry.formLabel] = typed || entry.fallbackUrl || '';
                 }
 
+                if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
                 close('applied');
                 if (onAppliedToProfile) onAppliedToProfile();
+            };
+
+            const runAutoUpload = async () => {
+                const toUpload = rowControls.filter(x => x.entry.hasUrlBox && !x.urlInput.value.trim());
+                if (!toUpload.length) {
+                    await commitAndApplyProfile();
+                    return;
+                }
+
+                applyErrorMsg.style.display = 'none';
+                applyProfileBtn.disabled = true;
+                downloadSelBtn.disabled = true;
+                selToggleLink.disabled = true;
+                selModLink.disabled = true;
+                rowControls.forEach(x => { if (x.urlInput) x.urlInput.disabled = true; });
+
+                for (let i = 0; i < toUpload.length; i++) {
+                    if (uploadAborted) return;
+                    const { entry, urlInput, thumbBox } = toUpload[i];
+                    applyProfileBtn.textContent = '⏳ Uploading ' + (i + 1) + '/' + toUpload.length + '...';
+                    urlInput.placeholder = 'Uploading ' + entry.filename + '...';
+                    urlInput.style.borderColor = '#ffd166';
+
+                    const blob = await entry.getBlob();
+                    if (uploadAborted) return;
+                    const res = await ImageLoader.uploadBlobToHost(blob, entry.filename);
+                    if (uploadAborted) return;
+                    if (!res.ok) {
+                        setUrlBoxesVisible(true);
+                        applyProfileBtn.disabled = false;
+                        applyProfileBtn.textContent = '☁ Retry Upload →';
+                        downloadSelBtn.disabled = false;
+                        selToggleLink.disabled = false;
+                        selModLink.disabled = !hasAnyModified;
+                        rowControls.forEach(x => { if (x.urlInput) x.urlInput.disabled = false; });
+                        urlInput.placeholder = 'e.g. catbox.moe or imgur.com';
+                        urlInput.style.borderColor = '#d9534f';
+                        applyErrorMsg.textContent = 'Auto-upload failed for ' + entry.filename + ': ' + res.error;
+                        applyErrorMsg.style.display = 'block';
+                        return;
+                    }
+                    launchSpriteToCloud(thumbBox);
+                    urlInput.value = stripProto(res.url);
+                    urlInput.dispatchEvent(new Event('input'));
+                }
+
+                if (uploadAborted) return;
+                applyProfileBtn.textContent = '✓ Applying...';
+                await new Promise(r => setTimeout(r, 260));
+                await commitAndApplyProfile();
+            };
+
+            applyProfileBtn.addEventListener('click', async () => {
+                if (canAutoUpload && hasUnhostedRows()) {
+                    await runAutoUpload();
+                    return;
+                }
+                const missing = rowControls.filter(x => x.entry.hasUrlBox && !x.urlInput.value.trim());
+                if (missing.length > 0) {
+                    setUrlBoxesVisible(true);
+                    missing.forEach(x => { x.urlInput.style.borderColor = '#d9534f'; });
+                    missing[0].urlInput.focus();
+                    applyErrorMsg.textContent = 'Please enter a hosted image URL for ' + missing.map(x => x.entry.filename).join(', ') + ' first.';
+                    applyErrorMsg.style.display = 'block';
+                    return;
+                }
+                const albumPath = ['imgur.com', 'a', ''].join('/');
+                const galleryPath = ['imgur.com', 'gallery', ''].join('/');
+                const invalid = rowControls.filter(x => {
+                    const u = x.urlInput ? x.urlInput.value.trim().toLowerCase() : '';
+                    return x.entry.hasUrlBox && (u.startsWith('blob:') || u.includes(albumPath) || u.includes(galleryPath));
+                });
+                if (invalid.length > 0) {
+                    setUrlBoxesVisible(true);
+                    invalid[0].urlInput.focus();
+                    applyErrorMsg.textContent = 'Please fix the invalid link for ' + invalid.map(x => x.entry.filename).join(', ') + ' before applying.';
+                    applyErrorMsg.style.display = 'block';
+                    return;
+                }
+                await commitAndApplyProfile();
             });
 
+            const actionFooter = el('div', {}, {
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                borderTop: '1px solid #353945', paddingTop: '8px'
+            }, [
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [downloadSelBtn, zipLabel]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [cancelBtn, applyProfileBtn])
+            ]);
+
             syncDialogState();
-            dialog.append(
-                listContainer,
-                zipRow,
-                applyErrorMsg,
-                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }, [
-                    cancelBtn,
-                    downloadSelBtn,
-                    applyProfileBtn
-                ])
-            );
+            dialog.append(deckContainer, applyErrorMsg, actionFooter);
+
+            if (autoStartUpload && canAutoUpload && hasUnhostedRows()) {
+                requestAnimationFrame(() => runAutoUpload());
+            }
         }
 
 
@@ -3807,7 +4873,7 @@
                 }).join(', ');
 
                 const info = el('div', {}, { fontSize: '12px', color: '#bbb', lineHeight: '1.4' }, [
-                    'Paste a direct image link (such as ', el('code', { text: 'https://i.imgur.com/example.png' }),
+                    'Paste a direct image link (such as ', el('code', { text: 'i.imgur.com/example.png' }),
                     ') or choose a local ', el('b', { text: '.png' }), ' file. Expected: ', el('b', { text: expText }, { color: '#eee' })
                 ]);
 
@@ -3824,7 +4890,7 @@
                 const urlInput = el('input', {
                     type: 'text',
                     className: 'tp-input',
-                    placeholder: 'https://i.imgur.com/example.png'
+                    placeholder: 'i.imgur.com/example.png'
                 }, { flex: '1', padding: '7px 9px' });
 
                 const loadUrlBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Load URL' });
@@ -3902,6 +4968,220 @@
                 );
                 urlInput.focus();
             });
+        }
+
+        async function importPresetCategories(rawCode, options, onApplied) {
+            const decoded = await ShareCodec.decode(rawCode);
+            if (!decoded.ok) return decoded;
+            const { data } = decoded;
+
+            const warnings = [];
+            const slugToIdx = new Map(State.packs.map((p, idx) => [p.slug, idx]));
+
+            const chosenCategories = options?.categories || new Set();
+            const explicitCells = Array.isArray(options?.cells) ? options.cells : null;
+            const explicitExtras = Array.isArray(options?.extraFiles) ? options.extraFiles : null;
+
+            const wantWalls = chosenCategories.has('walls');
+            const wantElements = chosenCategories.has('elements');
+            const wantPortalsBoosts = chosenCategories.has('portals_boosts');
+            const wantSplatsVortex = chosenCategories.has('splats_vortex');
+
+            let presetBaseIdx = State.packs.findIndex(p => p.slug === data.b);
+            let presetCustomBaseImg = null;
+            if (data.b === Config.CUSTOM_SLUG) {
+                if (data.u) {
+                    presetCustomBaseImg = await ImageLoader.loadExternalCORS(data.u);
+                    if (!presetCustomBaseImg) {
+                        warnings.push('Could not load custom base Tiles URL from preset; fell back to Classic for unswapped base cells.');
+                    }
+                }
+                if (presetBaseIdx < 0) {
+                    const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+                    presetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
+                }
+            } else if (presetBaseIdx < 0) {
+                warnings.push('Preset base pack "' + data.b + '" not found on page; fell back to Classic.');
+                const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
+                presetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
+            }
+
+            const explicitCellSet = explicitCells ? new Set(explicitCells.map(([x, y]) => x + ',' + y)) : null;
+            const wantCell = (x, y) => explicitCellSet ? explicitCellSet.has(x + ',' + y) : (x < 12 ? wantWalls : wantElements);
+
+            if ((explicitCellSet && explicitCellSet.size > 0) || wantWalls || wantElements) {
+                const presetCellSource = new Map();
+                const neededPackIndices = new Set();
+
+                if (data.b === Config.CUSTOM_SLUG && presetCustomBaseImg) {
+                    const tmp = document.createElement('canvas');
+                    tmp.width = Config.COLS * Config.TILE_SIZE;
+                    tmp.height = Config.ROWS * Config.TILE_SIZE;
+                    tmp.getContext('2d').drawImage(presetCustomBaseImg, 0, 0, tmp.width, tmp.height);
+                    const sheetDataUrl = tmp.toDataURL('image/png');
+                    const sheetImg = await ImageLoader.loadExternalCORS(sheetDataUrl);
+                    if (sheetImg) {
+                        CanvasEngine.registerCustomCellImage(sheetDataUrl, sheetImg, null);
+                        for (let y = 0; y < Config.ROWS; y++) {
+                            for (let x = 0; x < Config.COLS; x++) {
+                                if (wantCell(x, y)) presetCellSource.set(x + ',' + y, sheetDataUrl);
+                            }
+                        }
+                    }
+                } else {
+                    neededPackIndices.add(presetBaseIdx);
+                    for (let y = 0; y < Config.ROWS; y++) {
+                        for (let x = 0; x < Config.COLS; x++) {
+                            if (wantCell(x, y)) presetCellSource.set(x + ',' + y, presetBaseIdx);
+                        }
+                    }
+                }
+
+                if (data.c && typeof data.c === 'object') {
+                    for (const [slug, indices] of Object.entries(data.c)) {
+                        if (!slugToIdx.has(slug)) {
+                            warnings.push('Skipped missing pack "' + slug + '".');
+                            continue;
+                        }
+                        const pIdx = slugToIdx.get(slug);
+                        if (Array.isArray(indices)) {
+                            indices.forEach(flat => {
+                                const x = flat % Config.COLS;
+                                const y = Math.floor(flat / Config.COLS);
+                                if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS && wantCell(x, y)) {
+                                    presetCellSource.set(x + ',' + y, pIdx);
+                                    neededPackIndices.add(pIdx);
+                                }
+                            });
+                        }
+                    }
+                }
+
+                await Promise.all(Array.from(neededPackIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
+
+                for (const [key, val] of presetCellSource.entries()) {
+                    const [x, y] = key.split(',').map(Number);
+                    State.cellAssignments[key] = val;
+                    State.clearCellRecolor(x, y);
+                }
+            }
+            const targetExtraFiles = new Set(explicitExtras || []);
+            if (wantPortalsBoosts) Config.ANIMATED_GROUPS.forEach(g => g.items.forEach(it => targetExtraFiles.add(it.file)));
+            if (wantSplatsVortex) Config.STATIC_EXTRAS.forEach(it => targetExtraFiles.add(it.file));
+
+            if (targetExtraFiles.size > 0) {
+                const resolveCodeExtra = async (token, file) => {
+                    if (!token) return null;
+                    if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        const url = token.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                        const img = await ImageLoader.loadExternalCORS(url);
+                        if (!img) warnings.push('Could not load custom URL for ' + file + '.');
+                        return img ? url : null;
+                    }
+                    if (slugToIdx.has(token)) {
+                        const pIdx = slugToIdx.get(token);
+                        const img = await ImageLoader.loadExtraImage(State.packs[pIdx], file);
+                        return img ? pIdx : null;
+                    }
+                    warnings.push('Skipped missing pack "' + token + '" for ' + file + '.');
+                    return null;
+                };
+
+                for (const file of targetExtraFiles) {
+                    State.clearExtraRecolor(file);
+                    if (data.e && file in data.e) {
+                        State.extraAssignments[file] = await resolveCodeExtra(data.e[file], file);
+                    } else if (data.b === Config.CUSTOM_SLUG) {
+                        State.extraAssignments[file] = await resolveCodeExtra(data.be?.[file] ?? null, file);
+                    } else {
+                        const basePackObj = State.packs[presetBaseIdx];
+                        const img = basePackObj ? await ImageLoader.loadExtraImage(basePackObj, file) : null;
+                        State.extraAssignments[file] = img ? presetBaseIdx : null;
+                    }
+                }
+            }
+
+            const expandParams = (p = {}) => ({
+                hue: Number(p.h) || 0,
+                sat: p.s !== undefined ? Number(p.s) : 100,
+                bright: p.b !== undefined ? Number(p.b) : 100,
+                contrast: p.c !== undefined ? Number(p.c) : 100,
+                tintEnabled: Boolean(p.te),
+                tintColor: p.tc || '#00e5ff',
+                tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                circleMask: Boolean(p.cm),
+                circleRadius: p.cr !== undefined ? Number(p.cr) : 19
+            });
+
+            const cellItemsToBake = [];
+            if (((explicitCellSet && explicitCellSet.size > 0) || wantWalls || wantElements) && Array.isArray(data.rc)) {
+                for (const group of data.rc) {
+                    if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
+                    let srcVal = null;
+                    if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                    } else if (slugToIdx.has(group.src)) {
+                        srcVal = slugToIdx.get(group.src);
+                    } else {
+                        warnings.push('Skipped recolored tiles from missing pack "' + group.src + '".');
+                        continue;
+                    }
+
+                    const params = expandParams(group.p);
+                    group.cells
+                        .map(flat => [flat % Config.COLS, Math.floor(flat / Config.COLS)])
+                        .filter(([x, y]) => x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS && wantCell(x, y))
+                        .forEach(([x, y]) => {
+                        cellItemsToBake.push({ x, y, source: srcVal, params });
+                    });
+                }
+            }
+
+            const extraItemsToBake = [];
+            if (targetExtraFiles.size > 0 && data.re && typeof data.re === 'object') {
+                for (const [file, spec] of Object.entries(data.re)) {
+                    if (!targetExtraFiles.has(file) || !spec) continue;
+                    let srcVal = null;
+                    if (spec.src === null) {
+                        srcVal = null;
+                    } else if (typeof spec.src === 'string' && spec.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        srcVal = spec.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                    } else if (slugToIdx.has(spec.src)) {
+                        srcVal = slugToIdx.get(spec.src);
+                    } else {
+                        warnings.push('Skipped recolored ' + file + ' (missing source).');
+                        continue;
+                    }
+
+                    const actP = expandParams(spec.ap || spec.p || {});
+                    const cdP = expandParams(spec.cp || spec.p || {});
+                    extraItemsToBake.push({ file, source: srcVal, activeParams: actP, cooldownParams: cdP });
+                }
+            }
+
+            if (cellItemsToBake.length > 0 || extraItemsToBake.length > 0) {
+                const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                    cellItems: cellItemsToBake,
+                    extraItems: extraItemsToBake
+                });
+
+                bakedCells.forEach(bc => {
+                    State.cellAssignments[bc.x + ',' + bc.y] = bc.dataUrl;
+                    State.recolorMeta['cell:' + bc.x + ',' + bc.y] = { source: bc.source, params: { ...bc.params } };
+                });
+
+                bakedExtras.forEach(be => {
+                    State.extraAssignments[be.file] = be.dataUrl;
+                    State.recolorMeta['extra:' + be.file] = {
+                        source: be.source,
+                        activeParams: { ...be.activeParams },
+                        cooldownParams: { ...be.cooldownParams }
+                    };
+                });
+            }
+
+            if (onApplied) onApplied();
+            return { ok: true, warnings };
         }
 
         async function applyMixShareCode(rawCode, onApplied) {
@@ -4160,50 +5440,44 @@
             });
         }
 
-        async function openPresetsDialog(onApplied, onNotice = null) {
-            const closeX = el('button', { text: '✕' }, {
-                background: 'transparent', color: '#aaa', border: 'none', fontSize: '15px', cursor: 'pointer'
+        async function openPresetsDialog(onApplied, onNotice = null, onEnterStampMode = null) {
+            const closeX = el('button', { className: 'tp-btn', text: '✕', title: 'Close' }, {
+                padding: '3px 8px', fontSize: '12px', fontWeight: 'bold', lineHeight: '1'
             });
-            let presetsResizeObserver = null;
-            const { dialog, close } = createSubDialog({
-                title: 'Mix Presets & Share Codes',
-                titleColor: '#ffd700',
-                borderColor: '#d4af37',
-                width: '480px',
-                onClose: () => presetsResizeObserver?.disconnect(),
-                headerRight: closeX
-            });
-            dialog.classList.add('tp-resizable-dialog');
-
             let savedSize = null;
             try {
                 const rawSize = localStorage.getItem(Config.PRESETS_SIZE_KEY);
                 if (rawSize) savedSize = JSON.parse(rawSize);
             } catch (_) {}
 
+            const { dialog, header, close } = createSubDialog({
+                title: 'Mix Presets & Share Codes',
+                titleColor: '#ffd700',
+                borderColor: '#d4af37',
+                width: savedSize?.w ? `${Math.min(Math.round(window.innerWidth * 0.92), Math.max(420, savedSize.w))}px` : '480px',
+                headerRight: closeX,
+                floatingWindow: true,
+                minWidth: 440,
+                minHeight: 390,
+                onBoundsChange: b => {
+                    if (b.w >= 440 && b.h >= 390) {
+                        try { localStorage.setItem(Config.PRESETS_SIZE_KEY, JSON.stringify(b)); } catch (_) {}
+                    }
+                }
+            });
+
             Object.assign(dialog.style, {
                 padding: '12px 14px 10px 14px',
                 gap: '10px',
-                resize: 'both',
-                overflow: 'hidden',
-                minWidth: '420px',
-                minHeight: '300px',
-                ...(savedSize?.w ? { width: `${Math.min(Math.round(window.innerWidth * 0.92), Math.max(420, savedSize.w))}px` } : {}),
-                ...(savedSize?.h ? { height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(300, savedSize.h))}px` } : {})
+                ...(savedSize?.h ? { height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(390, savedSize.h))}px` } : {}),
+                ...(typeof savedSize?.left === 'number' && typeof savedSize?.top === 'number' ? {
+                    position: 'fixed',
+                    left: `${Math.max(8, Math.min(window.innerWidth - 450, savedSize.left))}px`,
+                    top: `${Math.max(8, Math.min(window.innerHeight - 400, savedSize.top))}px`,
+                    margin: '0'
+                } : {})
             });
-
-            if (typeof ResizeObserver !== 'undefined') {
-                let initialized = false;
-                presetsResizeObserver = new ResizeObserver(() => {
-                    if (!initialized) { initialized = true; return; }
-                    const w = Math.round(dialog.offsetWidth);
-                    const h = Math.round(dialog.offsetHeight);
-                    if (w >= 420 && h >= 300) {
-                        try { localStorage.setItem(Config.PRESETS_SIZE_KEY, JSON.stringify({ w, h })); } catch (_) {}
-                    }
-                });
-                presetsResizeObserver.observe(dialog);
-            }
+            Object.assign(header.style, { padding: '10px 14px 9px 14px', margin: '-12px -14px 0 -14px' });
             closeX.addEventListener('click', () => close('close'));
 
             const currentCode = await ShareCodec.encode();
@@ -4226,13 +5500,8 @@
                 }
             });
 
-            const shareSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px' }, [
-                el('span', { text: 'Current Mix Share Code' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
-                el('div', {}, { display: 'flex', gap: '6px' }, [shareBox, copyBtn])
-            ]);
-
             const pasteBox = el('input', { type: 'text', placeholder: 'Paste TPB2:... or TPB1:... code here', className: 'tp-input' }, {
-                flex: '1', fontSize: '11px', fontFamily: 'monospace'
+                flex: '1', fontSize: '11px', fontFamily: 'monospace', minWidth: '0'
             });
             const loadCodeBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' });
             const statusMsg = el('div', {}, { fontSize: '11px', color: '#f28b82', display: 'none' });
@@ -4253,17 +5522,230 @@
                 }
             });
 
-            const loadSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '5px' }, [
-                el('span', { text: 'Load Share Code' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
-                el('div', {}, { display: 'flex', gap: '6px' }, [pasteBox, loadCodeBtn]),
-                statusMsg
+            const shareSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0' }, [
+                el('span', { text: 'Current Mix Code' }, { fontSize: '11px', fontWeight: '600', color: '#9aa2b8' }),
+                el('div', {}, { display: 'flex', gap: '4px' }, [shareBox, copyBtn])
             ]);
 
-            const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1' });
-            const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' });
-            const presetListBox = el('div', {}, {
-                display: 'flex', flexDirection: 'column', gap: '0px', flex: '1', minHeight: '110px', overflowY: 'auto'
+            const loadSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0' }, [
+                el('span', { text: 'Load Share Code' }, { fontSize: '11px', fontWeight: '600', color: '#9aa2b8' }),
+                el('div', {}, { display: 'flex', gap: '4px' }, [pasteBox, loadCodeBtn])
+            ]);
+
+            const loadSection = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0' }, [
+                el('span', { text: 'Load Share Code' }, { fontSize: '11px', fontWeight: '600', color: '#9aa2b8' }),
+                el('div', {}, { display: 'flex', gap: '4px' }, [pasteBox, loadCodeBtn])
+            ]);
+
+            const codesGrid = el('div', {}, {
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: '8px'
+            }, [shareSection, loadSection]);
+
+            const nameInput = el('input', { type: 'text', placeholder: 'Preset name (e.g. Dark Ranked Mix)', className: 'tp-input' }, { flex: '1', minWidth: '0' });
+            const groupSelect = el('select', { className: 'tp-input', title: 'Target group for new preset' }, {
+                padding: '5px 6px', fontSize: '11px', maxWidth: '125px', cursor: 'pointer'
             });
+            const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' }, { whiteSpace: 'nowrap' });
+            const addGroupBtn = el('button', { className: 'tp-btn', text: '+ Group', title: 'Create a new collapsible preset group' }, {
+                padding: '5px 8px', fontSize: '11px', color: '#8ecae6', whiteSpace: 'nowrap'
+            });
+            const presetListBox = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '8px', flex: '1', minHeight: '140px', overflowY: 'auto', paddingRight: '2px'
+            });
+
+            const BIN_ICONS = ['★', '🚧', '🏆', '🎨', '🧪', '🔥', '❄️', '🌙', '⚡', '💎', '📁', '🎯'];
+
+            const binBar = el('div', {}, {
+                display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap',
+                backgroundColor: '#12141a', border: '1px solid #2e323d', borderRadius: '5px',
+                padding: '4px 7px', boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.85)'
+            });
+
+            const openPinBinDialog = (editSlotIdx = null) => {
+                const meta = Storage.getPresetGroups();
+                const bins = Storage.getPresetBins();
+                const existing = editSlotIdx !== null ? bins[editSlotIdx] : null;
+                const pinnedOtherGroups = new Set(
+                    bins.filter((_, i) => i !== editSlotIdx).map(b => b.group)
+                );
+                const availableGroups = meta.order.filter(g => !pinnedOtherGroups.has(g));
+                if (!availableGroups.length) return;
+
+                let chosenIcon = existing?.icon || '🚧';
+
+                const { dialog: pinDlg, close: closePin } = createSubDialog({
+                    title: existing ? 'Edit Pinned Group' : 'Pin Group to Bar',
+                    titleColor: '#ffd700',
+                    borderColor: '#d4af37',
+                    width: '350px'
+                });
+
+                const grpSel = el('select', { className: 'tp-input' }, { width: '100%' });
+                availableGroups.forEach(g => {
+                    grpSel.appendChild(el('option', { value: g, text: g === 'Favorites' ? '★ Favorites' : g }));
+                });
+                if (existing && availableGroups.includes(existing.group)) grpSel.value = existing.group;
+
+                const iconGrid = el('div', {}, {
+                    display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '5px'
+                });
+                const iconBtns = BIN_ICONS.map(ic => {
+                    const b = el('button', { type: 'button', className: 'tp-btn', text: ic }, {
+                        padding: '5px', fontSize: '14px', textAlign: 'center'
+                    });
+                    b.addEventListener('click', () => {
+                        chosenIcon = ic;
+                        iconBtns.forEach(x => {
+                            x.style.borderColor = x.textContent === chosenIcon ? '#ffd700' : '';
+                            x.style.backgroundColor = x.textContent === chosenIcon ? '#2b2616' : '';
+                        });
+                    });
+                    if (ic === chosenIcon) {
+                        b.style.borderColor = '#ffd700';
+                        b.style.backgroundColor = '#2b2616';
+                    }
+                    iconGrid.appendChild(b);
+                    return b;
+                });
+
+                const cancelBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Cancel' });
+                cancelBtn.addEventListener('click', () => closePin('cancel'));
+
+                const unpinBtn = existing ? el('button', { type: 'button', className: 'tp-btn tp-btn-danger', text: 'Unpin' }) : null;
+                if (unpinBtn) {
+                    unpinBtn.addEventListener('click', () => {
+                        const nextBins = Storage.getPresetBins();
+                        nextBins.splice(editSlotIdx, 1);
+                        Storage.setPresetBins(nextBins);
+                        closePin('unpin');
+                        renderBinBar();
+                    });
+                }
+
+                const savePinBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-primary', text: 'Save Pin' });
+                savePinBtn.addEventListener('click', () => {
+                    const nextBins = Storage.getPresetBins();
+                    const entry = { group: grpSel.value, icon: chosenIcon };
+                    if (editSlotIdx !== null) nextBins[editSlotIdx] = entry;
+                    else nextBins.push(entry);
+                    Storage.setPresetBins(nextBins);
+                    closePin('save');
+                    renderBinBar();
+                });
+
+                pinDlg.append(
+                    el('div', { text: 'Target Group:' }, { fontSize: '11px', color: '#bbb', fontWeight: '600' }),
+                    grpSel,
+                    el('div', { text: 'Pin Icon:' }, { fontSize: '11px', color: '#bbb', fontWeight: '600' }),
+                    iconGrid,
+                    el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '4px' }, [unpinBtn, cancelBtn, savePinBtn])
+                );
+            };
+
+            const renderBinBar = () => {
+                const bins = Storage.getPresetBins();
+                const meta = Storage.getPresetGroups();
+                const seen = new Set();
+                const validBins = bins.filter(b => {
+                    if (!meta.order.includes(b.group) || seen.has(b.group)) return false;
+                    seen.add(b.group);
+                    return true;
+                });
+                if (validBins.length !== bins.length) Storage.setPresetBins(validBins);
+
+                binBar.innerHTML = '';
+                binBar.appendChild(el('span', { text: 'Pins:' }, {
+                    fontSize: '10.5px', fontWeight: '700', color: '#7f879c', marginRight: '2px', userSelect: 'none'
+                }));
+
+                validBins.forEach((bin, idx) => {
+                    const slot = el('button', {
+                        type: 'button',
+                        className: 'tp-btn',
+                        title: `Drop preset here → ${bin.group} • Click to jump • Right-click to edit/unpin`
+                    }, {
+                        padding: '2px 7px', fontSize: '12px', lineHeight: '1.2',
+                        display: 'inline-flex', alignItems: 'center', gap: '4px'
+                    }, [
+                        el('span', { text: bin.icon }),
+                        el('span', { text: bin.group }, { fontSize: '10.5px', color: '#ccc', maxWidth: '72px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
+                    ]);
+
+                    slot.addEventListener('dragover', e => {
+                        if (!dragPayload || dragPayload.kind !== 'preset') return;
+                        e.preventDefault();
+                        slot.style.borderColor = '#7ee87e';
+                        slot.style.backgroundColor = '#1c3320';
+                        slot.style.boxShadow = '0 0 8px rgba(126, 232, 126, 0.6)';
+                    });
+                    slot.addEventListener('dragleave', () => {
+                        slot.style.borderColor = '';
+                        slot.style.backgroundColor = '';
+                        slot.style.boxShadow = '';
+                    });
+                    slot.addEventListener('drop', e => {
+                        e.preventDefault();
+                        slot.style.borderColor = '';
+                        slot.style.backgroundColor = '';
+                        slot.style.boxShadow = '';
+                        if (!dragPayload || dragPayload.kind !== 'preset') return;
+                        const fromIdx = dragPayload.index;
+                        clearDropIndicator();
+                        dragPayload = null;
+                        movePresetTo(fromIdx, bin.group, null);
+                        slot.style.borderColor = '#7ee87e';
+                        setTimeout(() => { slot.style.borderColor = ''; }, 450);
+                    });
+
+                    slot.addEventListener('click', () => {
+                        const nextMeta = Storage.getPresetGroups();
+                        if (nextMeta.collapsed[bin.group]) {
+                            nextMeta.collapsed[bin.group] = false;
+                            Storage.setPresetGroups(nextMeta);
+                            renderPresetList();
+                        }
+                        const targetEl = Array.from(presetListBox.querySelectorAll('[data-group-name]'))
+                        .find(node => node.dataset.groupName === bin.group);
+                        if (targetEl) {
+                            targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        }
+                    });
+                    slot.addEventListener('contextmenu', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openPinBinDialog(idx);
+                    });
+
+                    binBar.appendChild(slot);
+                });
+
+                const unpinnedCount = meta.order.filter(g => !seen.has(g)).length;
+                if (validBins.length < 6 && unpinnedCount > 0) {
+                    const addBinBtn = el('button', {
+                        type: 'button',
+                        className: 'tp-btn',
+                        text: '+ Pin',
+                        title: 'Pin a group slot to this quick-sort bar'
+                    }, {
+                        padding: '2px 6px', fontSize: '10.5px', color: '#8ecae6', marginLeft: 'auto'
+                    });
+                    addBinBtn.addEventListener('click', () => openPinBinDialog(null));
+                    binBar.appendChild(addBinBtn);
+                }
+            };
+
+            const syncGroupSelectOptions = () => {
+                const prevVal = groupSelect.value;
+                const { order } = Storage.getPresetGroups();
+                groupSelect.innerHTML = '';
+                order.forEach(gName => {
+                    groupSelect.appendChild(el('option', { value: gName, text: gName === 'Favorites' ? '★ Favorites' : gName }));
+                });
+                if (prevVal && order.includes(prevVal)) groupSelect.value = prevVal;
+                else groupSelect.value = order.includes('General') ? 'General' : order[0];
+            };
 
             nameInput.addEventListener('keydown', e => {
                 if (e.key === 'Enter') {
@@ -4272,9 +5754,37 @@
                 }
             });
 
-            let dragSrcIdx = null;
-            let dropTargetIdx = null;
+            addGroupBtn.addEventListener('click', () => {
+                const { dialog: grpDlg, close: closeGrp } = createSubDialog({
+                    title: 'New Preset Group',
+                    titleColor: '#8ecae6',
+                    borderColor: '#3a7bd5',
+                    width: '340px'
+                });
+                const grpInp = el('input', { type: 'text', className: 'tp-input', placeholder: 'e.g. Works in Progress, Ranked, Holiday' }, { width: '100%' });
+                const cancelGrpBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
+                const createGrpBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Create' });
+                const submitGroup = () => {
+                    const clean = grpInp.value.trim();
+                    if (!clean) return;
+                    const meta = Storage.getPresetGroups();
+                    if (!meta.order.some(g => g.toLowerCase() === clean.toLowerCase())) {
+                        meta.order.push(clean);
+                        Storage.setPresetGroups(meta);
+                    }
+                    syncGroupSelectOptions();
+                    groupSelect.value = meta.order.find(g => g.toLowerCase() === clean.toLowerCase()) || clean;
+                    closeGrp('create');
+                    renderPresetList();
+                };
+                cancelGrpBtn.addEventListener('click', () => closeGrp('cancel'));
+                createGrpBtn.addEventListener('click', submitGroup);
+                grpInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGroup(); } });
+                grpDlg.append(grpInp, el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px' }, [cancelGrpBtn, createGrpBtn]));
+                grpInp.focus();
+            });
 
+            let dragPayload = null;
             const dropIndicator = el('div', {}, {
                 height: '0px',
                 borderTop: '2px solid #ffd700',
@@ -4283,300 +5793,522 @@
                 position: 'relative',
                 zIndex: '5'
             });
+            const clearDropIndicator = () => dropIndicator.remove();
 
-            const clearDropIndicator = () => {
-                dropTargetIdx = null;
-                dropIndicator.remove();
+            const movePresetTo = (fromIdx, targetGroup, beforeGlobalIdx = null) => {
+                const list = Storage.getPresets();
+                if (fromIdx < 0 || fromIdx >= list.length) return;
+                const [moved] = list.splice(fromIdx, 1);
+                moved.group = targetGroup;
+                if (beforeGlobalIdx === null) {
+                    list.push(moved);
+                } else {
+                    const adjusted = beforeGlobalIdx > fromIdx ? beforeGlobalIdx - 1 : beforeGlobalIdx;
+                    list.splice(Math.max(0, Math.min(list.length, adjusted)), 0, moved);
+                }
+                Storage.setPresets(list);
+                renderPresetList();
             };
 
-            presetListBox.addEventListener('dragover', e => {
-                if (dragSrcIdx === null) return;
-                e.preventDefault();
-                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-
-                const rows = Array.from(presetListBox.querySelectorAll('[data-preset-row="true"]'));
-                if (!rows.length) return;
-
-                let insertIdx = rows.length;
-                for (let i = 0; i < rows.length; i++) {
-                    const rect = rows[i].getBoundingClientRect();
-                    if (e.clientY < rect.top + rect.height / 2) {
-                        insertIdx = i;
-                        break;
-                    }
-                }
-
-                if (insertIdx === dragSrcIdx || insertIdx === dragSrcIdx + 1) {
-                    clearDropIndicator();
-                    return;
-                }
-
-                if (dropTargetIdx === insertIdx && dropIndicator.isConnected) return;
-                dropTargetIdx = insertIdx;
-
-                dropIndicator.style.top = insertIdx === 0 ? '0px' : '-2px';
-
-                if (insertIdx < rows.length) {
-                    presetListBox.insertBefore(dropIndicator, rows[insertIdx]);
+            const moveGroupTo = (fromGroup, beforeGroup = null) => {
+                if (!fromGroup || fromGroup === beforeGroup) return;
+                const meta = Storage.getPresetGroups();
+                const fromPos = meta.order.indexOf(fromGroup);
+                if (fromPos < 0) return;
+                meta.order.splice(fromPos, 1);
+                if (beforeGroup === null) {
+                    meta.order.push(fromGroup);
                 } else {
-                    presetListBox.appendChild(dropIndicator);
+                    const toPos = meta.order.indexOf(beforeGroup);
+                    if (toPos < 0) meta.order.push(fromGroup);
+                    else meta.order.splice(toPos, 0, fromGroup);
                 }
-            });
-
-            presetListBox.addEventListener('dragleave', e => {
-                if (!presetListBox.contains(e.relatedTarget)) {
-                    clearDropIndicator();
-                }
-            });
-
-            presetListBox.addEventListener('drop', e => {
-                e.preventDefault();
-                const fromIdx = dragSrcIdx;
-                const toIdx = dropTargetIdx;
-                clearDropIndicator();
-                dragSrcIdx = null;
-
-                if (fromIdx === null || toIdx === null) return;
-                const updated = Storage.getPresets();
-                const [moved] = updated.splice(fromIdx, 1);
-                if (moved) {
-                    const adjustedIdx = toIdx > fromIdx ? toIdx - 1 : toIdx;
-                    updated.splice(adjustedIdx, 0, moved);
-                    Storage.setPresets(updated);
-                }
+                Storage.setPresetGroups(meta);
+                syncGroupSelectOptions();
                 renderPresetList();
-            });
-
+            };
             const renderPresetList = () => {
                 const list = Storage.getPresets();
+                const meta = Storage.getPresetGroups();
+                let metaChanged = false;
+
+                list.forEach(p => {
+                    const g = p.group || 'General';
+                    if (!meta.order.includes(g)) {
+                        meta.order.push(g);
+                        metaChanged = true;
+                    }
+                });
+                if (metaChanged) Storage.setPresetGroups(meta);
+                syncGroupSelectOptions();
+                renderBinBar();
+
                 presetListBox.innerHTML = '';
-                if (!list.length) {
-                    presetListBox.appendChild(el('div', { text: 'No saved presets yet.' }, { fontSize: '11px', color: '#777', fontStyle: 'italic' }));
-                    return;
-                }
-                list.forEach((item, idx) => {
-                    const dragHandle = el('span', { text: '⋮⋮', title: 'Drag to reorder' }, {
-                        color: '#666', fontSize: '12px', cursor: 'grab', userSelect: 'none', paddingRight: '2px', lineHeight: '1'
+
+                meta.order.forEach(groupName => {
+                    const isFavGroup = groupName === 'Favorites';
+                    const isGeneralGroup = groupName === 'General';
+                    const isCollapsed = Boolean(meta.collapsed[groupName]);
+                    const groupItems = list.map((item, globalIdx) => ({ item, globalIdx }))
+                    .filter(({ item }) => (item.group || 'General') === groupName);
+
+                    const groupDragHandle = el('span', { text: '⋮⋮', title: 'Drag to reorder group' }, {
+                        color: '#777', fontSize: '12px', cursor: 'grab', userSelect: 'none', lineHeight: '1', paddingRight: '2px'
+                    });
+                    const chevronSpan = el('span', { text: isCollapsed ? '▸' : '▾' }, {
+                        fontSize: '11px', color: isFavGroup ? '#ffd700' : '#aaa', width: '10px', textAlign: 'center'
+                    });
+                    const groupTitleSpan = el('strong', {
+                        text: isFavGroup ? '★ Favorites' : groupName,
+                        title: isFavGroup || isGeneralGroup ? 'Click to collapse/expand' : 'Click to collapse/expand • Double-click to rename'
+                    }, {
+                        fontSize: '11.5px', color: isFavGroup ? '#ffd700' : '#d5dae6', flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                    });
+                    const countBadge = el('span', { text: String(groupItems.length) }, {
+                        fontSize: '10px', fontWeight: '700', color: '#9aa2b8', backgroundColor: '#14161c',
+                        border: '1px solid #303440', borderRadius: '9px', padding: '0 6px', lineHeight: '1.4'
                     });
 
-                    const nameSpan = el('span', { text: item.name, title: 'Double-click to rename' }, {
-                        fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', cursor: 'text'
-                    });
-                    nameSpan.addEventListener('dblclick', () => renameBtn.click());
-
-                    const renameBtn = el('button', { text: '📝', title: 'Rename preset' }, {
-                        background: 'transparent',
-                        border: 'none',
-                        borderRadius: '4px',
-                        padding: '3px 4px',
-                        fontSize: '11px',
-                        lineHeight: '1',
-                        cursor: 'pointer',
-                        opacity: '0.72',
-                        transition: 'opacity 0.12s ease, background-color 0.12s ease'
-                    });
-                    renameBtn.addEventListener('mouseenter', () => {
-                        renameBtn.style.opacity = '1';
-                        renameBtn.style.backgroundColor = '#2a2a2a';
-                    });
-                    renameBtn.addEventListener('mouseleave', () => {
-                        renameBtn.style.opacity = '0.72';
-                        renameBtn.style.backgroundColor = 'transparent';
-                    });
-                    renameBtn.addEventListener('click', () => {
-                        const renameInput = el('input', {
-                            type: 'text',
-                            value: item.name
-                        }, {
-                            flex: '1', minWidth: '0', padding: '2px 4px 2px 6px', fontSize: '12px',
-                            background: 'transparent', border: 'none', outline: 'none', color: '#fff'
-                        });
-
-                        const cancelEditBtn = el('button', {
-                            type: 'button',
-                            text: '✕',
-                            title: 'Cancel renaming'
-                        }, {
-                            background: 'transparent', border: 'none', color: '#999',
-                            padding: '0 6px', fontSize: '11px', lineHeight: '1', cursor: 'pointer', flexShrink: '0'
-                        });
-                        cancelEditBtn.addEventListener('mouseenter', () => { cancelEditBtn.style.color = '#ffd166'; });
-                        cancelEditBtn.addEventListener('mouseleave', () => { cancelEditBtn.style.color = '#999'; });
-
-                        const editBox = el('div', {}, {
-                            flex: '1', minWidth: '0', display: 'flex', alignItems: 'center',
-                            backgroundColor: '#151515', border: '1px solid #ffd700', borderRadius: '4px'
-                        }, [renameInput, cancelEditBtn]);
-
-                        let done = false;
-                        const commitRename = async save => {
-                            if (done) return;
-                            done = true;
-                            const nextName = renameInput.value.trim();
-                            if (save && nextName && nextName !== item.name) {
-                                const updated = Storage.getPresets();
-                                const conflictIdx = updated.findIndex(
-                                    (p, pIdx) => pIdx !== idx && p.name.toLowerCase() === nextName.toLowerCase()
-                                );
-
-                                if (conflictIdx >= 0) {
-                                    const existingNames = new Set(updated.map(p => p.name.toLowerCase()));
-                                    const choice = await openDuplicatePresetDialog(updated[conflictIdx].name, existingNames);
-                                    if (choice.action === 'cancel') {
-                                        renderPresetList();
-                                        return;
+                    const groupHeader = el('div', { draggable: true }, {
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        backgroundColor: isFavGroup ? '#262215' : '#22252e',
+                        border: '1px solid ' + (isFavGroup ? '#6e5a24' : '#3a3e4a'),
+                        borderRadius: isCollapsed || groupItems.length === 0 ? '5px' : '5px 5px 0 0',
+                        padding: '5px 8px', cursor: 'pointer', userSelect: 'none'
+                    }, [groupDragHandle, chevronSpan, groupTitleSpan, countBadge]);
+                    if (!isFavGroup && !isGeneralGroup) {
+                        const startGroupRename = () => {
+                            const inp = el('input', { type: 'text', value: groupName, className: 'tp-input' }, {
+                                flex: '1', padding: '1px 5px', fontSize: '11.5px', borderColor: '#ffd700'
+                            });
+                            let finished = false;
+                            const finishRename = save => {
+                                if (finished) return;
+                                finished = true;
+                                const nextName = inp.value.trim();
+                                const nextMeta = Storage.getPresetGroups();
+                                if (save && nextName && nextName !== groupName && !nextMeta.order.some(g => g.toLowerCase() === nextName.toLowerCase())) {
+                                    nextMeta.order = nextMeta.order.map(g => (g === groupName ? nextName : g));
+                                    if (groupName in nextMeta.collapsed) {
+                                        nextMeta.collapsed[nextName] = nextMeta.collapsed[groupName];
+                                        delete nextMeta.collapsed[groupName];
                                     }
-                                    if (updated[idx]) {
-                                        updated[idx].name = choice.name;
-                                        if (choice.action === 'overwrite') {
-                                            updated.splice(conflictIdx, 1);
-                                        }
-                                        Storage.setPresets(updated);
-                                    }
-                                } else if (updated[idx]) {
-                                    updated[idx].name = nextName;
-                                    Storage.setPresets(updated);
+                                    Storage.setPresetGroups(nextMeta);
+                                    const updatedList = Storage.getPresets().map(p => (p.group === groupName ? { ...p, group: nextName } : p));
+                                    Storage.setPresets(updatedList);
                                 }
-                            }
-                            renderPresetList();
+                                renderPresetList();
+                            };
+                            inp.addEventListener('click', ev => ev.stopPropagation());
+                            inp.addEventListener('keydown', ev => {
+                                if (ev.key === 'Enter') { ev.preventDefault(); finishRename(true); }
+                                else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finishRename(false); }
+                            });
+                            inp.addEventListener('blur', () => finishRename(true));
+                            groupHeader.draggable = false;
+                            groupTitleSpan.replaceWith(inp);
+                            inp.focus();
+                            inp.select();
                         };
 
-                        cancelEditBtn.addEventListener('mousedown', e => {
-                            e.preventDefault();
-                            commitRename(false);
+                        const renameGrpBtn = el('button', { text: '📝', title: 'Rename group' }, {
+                            background: 'transparent', border: 'none', color: '#888', fontSize: '11px', cursor: 'pointer', padding: '0 3px', opacity: '0.75'
+                        });
+                        renameGrpBtn.addEventListener('mouseenter', () => { renameGrpBtn.style.opacity = '1'; });
+                        renameGrpBtn.addEventListener('mouseleave', () => { renameGrpBtn.style.opacity = '0.75'; });
+                        renameGrpBtn.addEventListener('click', e => {
+                            e.stopPropagation();
+                            startGroupRename();
                         });
 
-                        renameInput.addEventListener('keydown', e => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitRename(true);
-                            } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                commitRename(false);
-                            }
+                        const delGrpBtn = el('button', { text: '✕', title: 'Delete group (moves presets to General)' }, {
+                            background: 'transparent', border: 'none', color: '#777', fontSize: '11px', cursor: 'pointer', padding: '0 3px'
                         });
-                        renameInput.addEventListener('blur', () => commitRename(true));
-
-                        row.draggable = false;
-                        renameBtn.style.display = 'none';
-                        nameSpan.replaceWith(editBox);
-                        renameInput.focus();
-                        renameInput.select();
-                    });
-
-                    const useBtn = el('button', { className: 'tp-btn tp-btn-green', text: 'Load' }, { padding: '3px 8px', fontSize: '11px' });
-                    useBtn.addEventListener('click', async () => {
-                        const res = await applyMixShareCode(item.code, onApplied);
-                        if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
-                            const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                            Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
-                        }
-                        if (!res.ok) {
-                            statusMsg.style.color = '#ff8080';
-                            statusMsg.style.display = 'block';
-                            statusMsg.textContent = res.error;
-                        } else {
-                            close('loaded');
-                            if (res.warnings.length > 0 && onNotice) onNotice(res.warnings.join(' '));
-                        }
-                    });
-
-                    const overwriteBtn = el('button', {
-                        className: 'tp-btn',
-                        text: '💾',
-                        title: 'Overwrite this preset (or save as a numbered copy) with your current mix'
-                    }, {
-                        padding: '3px 6px',
-                        fontSize: '11px',
-                        lineHeight: '1',
-                        backgroundColor: '#3a1a1a',
-                        borderColor: '#8a3232'
-                    });
-                    overwriteBtn.addEventListener('click', () => savePresetByName(item.name));
-
-                    const cpBtn = el('button', { className: 'tp-btn', text: 'Copy' }, { padding: '3px 7px', fontSize: '11px' });
-                    cpBtn.addEventListener('click', async () => {
-                        try {
-                            await navigator.clipboard.writeText(item.code);
-                            cpBtn.textContent = '✓';
-                            setTimeout(() => { cpBtn.textContent = 'Copy'; }, 1200);
-                        } catch (_) {
-                            statusMsg.style.color = '#ff8080';
-                            statusMsg.style.display = 'block';
-                            statusMsg.textContent = 'Could not copy to clipboard.';
-                        }
-                    });
-
-                    const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
-                        background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
-                    });
-                    delBtn.addEventListener('mouseenter', () => { delBtn.style.color = '#ff8080'; });
-                    delBtn.addEventListener('mouseleave', () => { delBtn.style.color = '#888'; });
-                    delBtn.addEventListener('click', () => {
-                        const { dialog: confirmDlg, close: closeConfirm } = createSubDialog({
-                            title: 'Delete Preset',
-                            titleColor: '#ff8080',
-                            borderColor: '#b83232',
-                            width: '360px'
-                        });
-                        const confirmMsg = el('div', {}, { fontSize: '12px', color: '#ccc', lineHeight: '1.45' }, [
-                            'Are you sure you want to delete ', el('b', { text: `"${item.name}"` }, { color: '#fff' }),
-                            '? This cannot be undone.'
-                        ]);
-                        const cancelDelBtn = el('button', { className: 'tp-btn', text: 'Cancel' });
-                        cancelDelBtn.addEventListener('click', () => closeConfirm('cancel'));
-
-                        const doDelBtn = el('button', { className: 'tp-btn tp-btn-danger', text: 'Delete' });
-                        doDelBtn.addEventListener('click', () => {
-                            const updated = Storage.getPresets();
-                            updated.splice(idx, 1);
-                            Storage.setPresets(updated);
-                            closeConfirm('delete');
+                        delGrpBtn.addEventListener('mouseenter', () => { delGrpBtn.style.color = '#ff8080'; });
+                        delGrpBtn.addEventListener('mouseleave', () => { delGrpBtn.style.color = '#777'; });
+                        delGrpBtn.addEventListener('click', e => {
+                            e.stopPropagation();
+                            const updatedList = Storage.getPresets().map(p => (p.group === groupName ? { ...p, group: 'General' } : p));
+                            Storage.setPresets(updatedList);
+                            const nextMeta = Storage.getPresetGroups();
+                            nextMeta.order = nextMeta.order.filter(g => g !== groupName);
+                            delete nextMeta.collapsed[groupName];
+                            Storage.setPresetGroups(nextMeta);
                             renderPresetList();
                         });
 
-                        confirmDlg.append(
-                            confirmMsg,
-                            el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }, [cancelDelBtn, doDelBtn])
-                        );
+                        groupHeader.insertBefore(renameGrpBtn, groupTitleSpan);
+                        groupHeader.appendChild(delGrpBtn);
+                        groupTitleSpan.title = 'Click to collapse/expand • Double-click or right-click to rename';
+                        groupTitleSpan.addEventListener('dblclick', e => {
+                            e.stopPropagation();
+                            startGroupRename();
+                        });
+                        groupHeader.addEventListener('contextmenu', e => {
+                            if (e.target.closest('button, input')) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            startGroupRename();
+                        });
+                    }
+
+                    let headerClickTimer = null;
+                    groupHeader.addEventListener('click', e => {
+                        if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+                        if (e.detail >= 2) {
+                            if (headerClickTimer) {
+                                clearTimeout(headerClickTimer);
+                                headerClickTimer = null;
+                            }
+                            return;
+                        }
+                        if (headerClickTimer) clearTimeout(headerClickTimer);
+                        headerClickTimer = setTimeout(() => {
+                            headerClickTimer = null;
+                            const nextMeta = Storage.getPresetGroups();
+                            nextMeta.collapsed[groupName] = !nextMeta.collapsed[groupName];
+                            Storage.setPresetGroups(nextMeta);
+                            renderPresetList();
+                        }, 190);
                     });
 
-                    const row = el('div', { draggable: true, 'data-preset-row': 'true' }, {
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                        backgroundColor: '#191919', border: '1px solid #333',
-                        borderTop: idx === 0 ? '1px solid #333' : 'none',
-                        borderRadius: idx === 0 && list.length === 1 ? '4px' : (idx === 0 ? '4px 4px 0 0' : (idx === list.length - 1 ? '0 0 4px 4px' : '0')),
-                        padding: '5px 8px'
-                    }, [
-                        dragHandle,
-                        renameBtn,
-                        nameSpan,
-                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [overwriteBtn, cpBtn, useBtn, delBtn])
-                    ]);
+                    const groupContainer = el('div', { 'data-group-name': groupName }, { display: 'flex', flexDirection: 'column' }, [groupHeader]);
 
-                    row.addEventListener('dragstart', e => {
-                        dragSrcIdx = idx;
-                        row.style.opacity = '0.45';
+                    groupHeader.addEventListener('dragstart', e => {
+                        dragPayload = { kind: 'group', groupName };
+                        groupContainer.style.opacity = '0.45';
                         if (e.dataTransfer) {
                             e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData('text/plain', String(idx));
+                            e.dataTransfer.setData('text/plain', 'group:' + groupName);
                         }
                     });
-                    row.addEventListener('dragend', () => {
+                    groupHeader.addEventListener('dragend', () => {
                         clearDropIndicator();
-                        dragSrcIdx = null;
-                        row.style.opacity = '1';
+                        dragPayload = null;
+                        groupContainer.style.opacity = '1';
                     });
 
-                    presetListBox.appendChild(row);
-                });
-            };
+                    groupHeader.addEventListener('dragover', e => {
+                        if (!dragPayload) return;
+                        e.preventDefault();
+                        if (dragPayload.kind === 'group') {
+                            if (dragPayload.groupName === groupName) { clearDropIndicator(); return; }
+                            const rect = groupHeader.getBoundingClientRect();
+                            const after = e.clientY >= rect.top + rect.height / 2;
+                            if (after) groupContainer.after(dropIndicator);
+                            else presetListBox.insertBefore(dropIndicator, groupContainer);
+                            dropIndicator.dataset.dropMode = 'group';
+                            dropIndicator.dataset.targetGroup = after ? (meta.order[meta.order.indexOf(groupName) + 1] || 'END') : groupName;
+                        } else if (dragPayload.kind === 'preset') {
+                            groupHeader.style.borderColor = '#7ee87e';
+                        }
+                    });
+                    groupHeader.addEventListener('dragleave', () => {
+                        groupHeader.style.borderColor = isFavGroup ? '#6e5a24' : '#3a3e4a';
+                    });
+                    groupHeader.addEventListener('drop', e => {
+                        e.preventDefault();
+                        groupHeader.style.borderColor = isFavGroup ? '#6e5a24' : '#3a3e4a';
+                        const activeDrag = dragPayload;
+                        const targetGrp = dropIndicator.dataset.targetGroup;
+                        clearDropIndicator();
+                        dragPayload = null;
+                        if (!activeDrag) return;
+                        if (activeDrag.kind === 'group') {
+                            moveGroupTo(activeDrag.groupName, targetGrp === 'END' ? null : targetGrp);
+                        } else if (activeDrag.kind === 'preset') {
+                            movePresetTo(activeDrag.index, groupName, null);
+                        }
+                    });
+                    if (!isCollapsed && groupItems.length > 0) {
+                        const rowsWrap = el('div', {}, { display: 'flex', flexDirection: 'column' });
 
-            async function savePresetByName(rawName, clearInput = false) {
+                        rowsWrap.addEventListener('dragover', e => {
+                            if (!dragPayload || dragPayload.kind !== 'preset') return;
+                            e.preventDefault();
+                            const rows = Array.from(rowsWrap.querySelectorAll('[data-preset-row="true"]'));
+                            let insertBeforeEl = null;
+                            let targetGlobalIdx = null;
+                            for (const r of rows) {
+                                const rect = r.getBoundingClientRect();
+                                if (e.clientY < rect.top + rect.height / 2) {
+                                    insertBeforeEl = r;
+                                    targetGlobalIdx = Number(r.dataset.globalIdx);
+                                    break;
+                                }
+                            }
+                            dropIndicator.dataset.dropMode = 'preset';
+                            dropIndicator.dataset.targetGroup = groupName;
+                            dropIndicator.dataset.beforeGlobalIdx = targetGlobalIdx === null ? '' : String(targetGlobalIdx);
+                            if (insertBeforeEl) rowsWrap.insertBefore(dropIndicator, insertBeforeEl);
+                            else rowsWrap.appendChild(dropIndicator);
+                        });
+
+                        rowsWrap.addEventListener('drop', e => {
+                            if (!dragPayload || dragPayload.kind !== 'preset') return;
+                            e.preventDefault();
+                            const fromIdx = dragPayload.index;
+                            const rawBefore = dropIndicator.dataset.beforeGlobalIdx;
+                            const beforeIdx = rawBefore === '' || rawBefore === undefined ? null : Number(rawBefore);
+                            clearDropIndicator();
+                            dragPayload = null;
+                            movePresetTo(fromIdx, groupName, beforeIdx);
+                        });
+
+                        groupItems.forEach(({ item, globalIdx }, localIdx) => {
+                            const isStarred = (item.group || 'General') === 'Favorites';
+                            const dragHandle = el('span', { text: '⋮⋮', title: 'Drag to reorder or move to another group' }, {
+                                color: '#666', fontSize: '12px', cursor: 'grab', userSelect: 'none', paddingRight: '2px', lineHeight: '1'
+                            });
+
+                            const starBtn = el('button', {
+                                type: 'button',
+                                text: isStarred ? '★' : '☆',
+                                title: isStarred ? 'Remove from Favorites' : 'Promote to ★ Favorites'
+                            }, {
+                                background: 'transparent', border: 'none',
+                                color: isStarred ? '#ffd700' : '#777',
+                                fontSize: '13px', lineHeight: '1', cursor: 'pointer', padding: '1px 3px'
+                            });
+                            starBtn.addEventListener('click', e => {
+                                e.stopPropagation();
+                                const updated = Storage.getPresets();
+                                if (!updated[globalIdx]) return;
+                                updated[globalIdx].group = isStarred ? 'General' : 'Favorites';
+                                const [promoted] = updated.splice(globalIdx, 1);
+                                updated.push(promoted);
+                                Storage.setPresets(updated);
+                                renderPresetList();
+                            });
+
+                            const nameSpan = el('span', { text: item.name, title: 'Double-click to rename' }, {
+                                fontSize: '12px', color: '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', cursor: 'text'
+                            });
+
+                            const renameBtn = el('button', { text: '📝', title: 'Rename preset' }, {
+                                background: 'transparent', border: 'none', borderRadius: '4px', padding: '3px 4px',
+                                fontSize: '11px', lineHeight: '1', cursor: 'pointer', opacity: '0.72'
+                            });
+                            nameSpan.addEventListener('dblclick', () => renameBtn.click());
+                            renameBtn.addEventListener('click', () => {
+                                const renameInput = el('input', { type: 'text', value: item.name }, {
+                                    flex: '1', minWidth: '0', padding: '2px 4px 2px 6px', fontSize: '12px',
+                                    background: 'transparent', border: 'none', outline: 'none', color: '#fff'
+                                });
+                                const cancelEditBtn = el('button', { type: 'button', text: '✕', title: 'Cancel' }, {
+                                    background: 'transparent', border: 'none', color: '#999', padding: '0 6px', fontSize: '11px', cursor: 'pointer'
+                                });
+                                const editBox = el('div', {}, {
+                                    flex: '1', minWidth: '0', display: 'flex', alignItems: 'center',
+                                    backgroundColor: '#151515', border: '1px solid #ffd700', borderRadius: '4px'
+                                }, [renameInput, cancelEditBtn]);
+
+                                let done = false;
+                                const commitRename = async save => {
+                                    if (done) return;
+                                    done = true;
+                                    const nextName = renameInput.value.trim();
+                                    if (save && nextName && nextName !== item.name) {
+                                        const updated = Storage.getPresets();
+                                        const conflictIdx = updated.findIndex((p, pIdx) => pIdx !== globalIdx && p.name.toLowerCase() === nextName.toLowerCase());
+                                        if (conflictIdx >= 0) {
+                                            const existingNames = new Set(updated.map(p => p.name.toLowerCase()));
+                                            const choice = await openDuplicatePresetDialog(updated[conflictIdx].name, existingNames);
+                                            if (choice.action === 'cancel') { renderPresetList(); return; }
+                                            if (updated[globalIdx]) {
+                                                updated[globalIdx].name = choice.name;
+                                                if (choice.action === 'overwrite') updated.splice(conflictIdx, 1);
+                                                Storage.setPresets(updated);
+                                            }
+                                        } else if (updated[globalIdx]) {
+                                            updated[globalIdx].name = nextName;
+                                            Storage.setPresets(updated);
+                                        }
+                                    }
+                                    renderPresetList();
+                                };
+                                cancelEditBtn.addEventListener('mousedown', ev => { ev.preventDefault(); commitRename(false); });
+                                renameInput.addEventListener('keydown', ev => {
+                                    if (ev.key === 'Enter') { ev.preventDefault(); commitRename(true); }
+                                    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); commitRename(false); }
+                                });
+                                renameInput.addEventListener('blur', () => commitRename(true));
+                                row.draggable = false;
+                                renameBtn.style.display = 'none';
+                                nameSpan.replaceWith(editBox);
+                                renameInput.focus();
+                                renameInput.select();
+                            });
+                            const shrinkToCursorAndRun = (e, cb) => {
+                                const rect = row.getBoundingClientRect();
+                                const cx = e?.clientX ?? (rect.left + rect.width / 2);
+                                const cy = e?.clientY ?? (rect.top + rect.height / 2);
+                                const ox = Math.max(0, Math.min(rect.width, cx - rect.left));
+                                const oy = Math.max(0, Math.min(rect.height, cy - rect.top));
+                                const flyer = row.cloneNode(true);
+                                Object.assign(flyer.style, {
+                                    position: 'fixed', left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px',
+                                    margin: '0', boxSizing: 'border-box', border: '2px solid #7ee87e', borderRadius: '6px',
+                                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)', zIndex: '10008', transformOrigin: ox + 'px ' + oy + 'px'
+                                });
+                                document.body.appendChild(flyer);
+                                flyer.classList.add('tp-dialog-shrinking');
+                                document.body.classList.add('tp-stamp-cursor-lock');
+                                close('stamp');
+                                if (cb) cb();
+                                setTimeout(() => {
+                                    flyer.remove();
+                                    const ring = el('div', { className: 'tp-stamp-pop-ring' }, { left: cx + 'px', top: cy + 'px' });
+                                    document.body.appendChild(ring);
+                                    setTimeout(() => { ring.remove(); document.body.classList.remove('tp-stamp-cursor-lock'); }, 340);
+                                }, 250);
+                            };
+
+                            const triggerCategoryImport = e => {
+                                if (!onEnterStampMode) return;
+                                shrinkToCursorAndRun(e, () => onEnterStampMode({ kind: 'preset', name: item.name, code: item.code }));
+                            };
+
+                            const useBtn = el('button', {
+                                className: 'tp-btn tp-btn-green', text: 'Load',
+                                title: 'Load full preset • Shift + Click to stamp specific categories'
+                            }, { padding: '3px 8px', fontSize: '11px', borderRadius: '4px 0 0 4px' });
+                            useBtn.addEventListener('click', async e => {
+                                if (e.shiftKey) { triggerCategoryImport(e); return; }
+                                const hadEdits = State.isAnythingModified();
+                                const res = await applyMixShareCode(item.code, onApplied);
+                                if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
+                                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                                    Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
+                                }
+                                if (!res.ok) {
+                                    statusMsg.style.color = '#ff8080';
+                                    statusMsg.style.display = 'block';
+                                    statusMsg.textContent = res.error;
+                                } else {
+                                    close('loaded');
+                                    if (onNotice) {
+                                        const msg = res.warnings.length > 0
+                                        ? res.warnings.join(' ')
+                                        : (hadEdits ? 'Loaded preset "' + item.name + '" — press ↶ or Ctrl+Z anytime to undo.' : '');
+                                        if (msg) onNotice(msg);
+                                    }
+                                }
+                            });
+                            const presetStampSvg = (() => {
+                                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                                const svg = document.createElementNS(ns, 'svg');
+                                svg.setAttribute('width', '12');
+                                svg.setAttribute('height', '12');
+                                svg.setAttribute('viewBox', '0 0 16 16');
+                                svg.style.display = 'block';
+                                svg.innerHTML = '<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>';
+                                return svg;
+                            })();
+
+                            const importCatBtn = el('button', {
+                                className: 'tp-btn', title: 'Stamp specific categories/tiles from this preset onto your mix'
+                            }, {
+                                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '3px 6px',
+                                color: '#8ce68c', backgroundColor: '#1f4222', borderColor: '#4c8c44',
+                                borderRadius: '0 4px 4px 0', marginLeft: '-1px'
+                            }, [presetStampSvg]);
+                            importCatBtn.addEventListener('click', e => triggerCategoryImport(e));
+
+                            const overwriteBtn = el('button', {
+                                className: 'tp-btn', text: '💾', title: 'Overwrite this preset with your current mix'
+                            }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1', backgroundColor: '#3a1a1a', borderColor: '#8a3232' });
+                            overwriteBtn.addEventListener('click', () => savePresetByName(item.name, false, item.group || 'General'));
+
+                            const cpBtn = el('button', {
+                                className: 'tp-btn', text: '📋', title: 'Copy share code to clipboard'
+                            }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1' });
+                            cpBtn.addEventListener('click', async () => {
+                                try {
+                                    await navigator.clipboard.writeText(item.code);
+                                    cpBtn.textContent = '✓';
+                                    cpBtn.style.color = '#8ce68c';
+                                    setTimeout(() => { cpBtn.textContent = '📋'; cpBtn.style.color = ''; }, 1200);
+                                } catch (_) {}
+                            });
+
+                            const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
+                                background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
+                            });
+                            delBtn.addEventListener('mouseenter', () => { delBtn.style.color = '#ff8080'; });
+                            delBtn.addEventListener('mouseleave', () => { delBtn.style.color = '#888'; });
+                            delBtn.addEventListener('click', () => {
+                                const updated = Storage.getPresets();
+                                updated.splice(globalIdx, 1);
+                                Storage.setPresets(updated);
+                                renderPresetList();
+                            });
+
+                            const row = el('div', {
+                                draggable: true,
+                                'data-preset-row': 'true',
+                                'data-global-idx': String(globalIdx)
+                            }, {
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '5px',
+                                backgroundColor: '#191919', border: '1px solid #333', borderTop: 'none',
+                                borderRadius: localIdx === groupItems.length - 1 ? '0 0 5px 5px' : '0',
+                                padding: '5px 8px'
+                            }, [
+                                dragHandle,
+                                starBtn,
+                                renameBtn,
+                                nameSpan,
+                                el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', flexShrink: '0' }, [
+                                    overwriteBtn,
+                                    cpBtn,
+                                    el('div', {}, { display: 'inline-flex', alignItems: 'stretch' }, [useBtn, importCatBtn]),
+                                    el('div', {}, { width: '1px', height: '14px', backgroundColor: '#343741', margin: '0 1px' }),
+                                    delBtn
+                                ])
+                            ]);
+                            row.title = 'Double-click or right-click to rename preset';
+                            row.addEventListener('contextmenu', e => {
+                                if (e.target.closest('button, input')) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                renameBtn.click();
+                            });
+
+                            row.addEventListener('dragstart', e => {
+                                e.stopPropagation();
+                                dragPayload = { kind: 'preset', index: globalIdx };
+                                row.style.opacity = '0.45';
+                                if (e.dataTransfer) {
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    e.dataTransfer.setData('text/plain', 'preset:' + globalIdx);
+                                }
+                            });
+                            row.addEventListener('dragend', () => {
+                                clearDropIndicator();
+                                dragPayload = null;
+                                row.style.opacity = '1';
+                            });
+
+                            rowsWrap.appendChild(row);
+                        });
+
+                        groupContainer.appendChild(rowsWrap);
+                    }
+
+                    presetListBox.appendChild(groupContainer);
+                });
+
+                if (!list.length) {
+                    presetListBox.appendChild(el('div', { text: 'No saved presets yet — save one above and it will appear at the bottom of your chosen group.' }, {
+                        fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center', padding: '6px'
+                    }));
+                }
+            };
+            async function savePresetByName(rawName, clearInput = false, targetGroup = null) {
                 const list = Storage.getPresets();
                 const existingIdx = list.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
                 const code = await ShareCodec.encode();
+                const chosenGroup = targetGroup || groupSelect.value || 'General';
 
                 let customTilesUrl = null;
                 if (State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.url && !State.isLocalDataUrl(State.basePack.url) && !State.isTilesModified()) {
@@ -4586,7 +6318,9 @@
                     customTilesUrl = Storage.getCachedUrlForHash(hash);
                 }
 
-                const entry = customTilesUrl ? { name: rawName, code, customTilesUrl } : { name: rawName, code };
+                const entry = customTilesUrl
+                ? { name: rawName, code, group: chosenGroup, customTilesUrl }
+                : { name: rawName, code, group: chosenGroup };
 
                 if (existingIdx >= 0) {
                     const existingNames = new Set(list.map(p => p.name.toLowerCase()));
@@ -4594,12 +6328,13 @@
                     if (choice.action === 'cancel') return;
                     entry.name = choice.name;
                     if (choice.action === 'overwrite') {
+                        entry.group = list[existingIdx].group || chosenGroup;
                         list[existingIdx] = entry;
                     } else {
-                        list.unshift(entry);
+                        list.push(entry);
                     }
                 } else {
-                    list.unshift(entry);
+                    list.push(entry);
                 }
 
                 Storage.setPresets(list);
@@ -4609,16 +6344,23 @@
 
             savePresetBtn.addEventListener('click', () => {
                 const rawName = nameInput.value.trim() || `${State.basePack.name} Mix`;
-                savePresetByName(rawName, true);
+                savePresetByName(rawName, true, groupSelect.value);
             });
 
+            renderBinBar();
             renderPresetList();
             dialog.append(
-                shareSection,
-                loadSection,
-                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '10px', flex: '1', minHeight: '0' }, [
-                    el('span', { text: 'Saved Presets' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
-                    el('div', {}, { display: 'flex', gap: '6px' }, [nameInput, savePresetBtn]),
+                codesGrid,
+                statusMsg,
+                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '8px', flex: '1', minHeight: '0' }, [
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
+                        nameInput,
+                        groupSelect,
+                        savePresetBtn,
+                        el('div', {}, { width: '1px', height: '18px', backgroundColor: '#3a3e4a', flexShrink: '0', margin: '0 1px' }),
+                        addGroupBtn
+                    ]),
+                    binBar,
                     presetListBox
                 ])
             );
@@ -4960,23 +6702,81 @@
             openCellsPickerSubwindow,
             openExtraPickerSubwindow,
             openCustomAssetImportDialog,
-            openBasePackPickerSubwindow
+            openBasePackPickerSubwindow,
+            importPresetCategories
         };
 
-        function openBasePackPickerSubwindow(onSelectPack) {
+        function openBasePackPickerSubwindow(onSelectPack, { initialStampMode = false, onEnterStampMode = null } = {}) {
+            let isStampToggleOn = Boolean(initialStampMode);
             const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '170px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
 
+            const makeStampSvg = () => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const svg = document.createElementNS(ns, 'svg');
+                svg.setAttribute('width', '13');
+                svg.setAttribute('height', '13');
+                svg.setAttribute('viewBox', '0 0 16 16');
+                svg.style.verticalAlign = '-2px';
+                svg.style.marginRight = '4px';
+                svg.innerHTML = '<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>';
+                return svg;
+            };
+
+            const stampToggleContent = onEnterStampMode ? el('span', {}, {
+                display: 'inline-flex', alignItems: 'center', transition: 'transform 0.08s ease'
+            }, [makeStampSvg(), 'Stamp Mode']) : null;
+
+            const stampToggleBtn = onEnterStampMode ? el('button', {
+                type: 'button',
+                className: 'tp-btn',
+                title: 'Toggle Stamp Mode: click a pack to stamp individual groups/tiles onto your mix'
+            }, { fontWeight: '600', display: 'inline-flex', alignItems: 'center' }, [stampToggleContent]) : null;
+
+            const STAMP_CURSOR_CSS = (() => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#f2f5fc"/></svg>';
+                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 15 15, crosshair';
+            })();
+
             let observer;
-            const { dialog, close } = createSubDialog({
-                title: 'Select Base Texture Pack',
-                titleColor: '#ffd700',
-                borderColor: '#d4af37',
+            const { dialog, header, close } = createSubDialog({
+                title: isStampToggleOn ? 'Select Pack to Stamp From' : 'Select Base Texture Pack',
+                titleColor: isStampToggleOn ? '#7ee87e' : '#ffd700',
+                borderColor: isStampToggleOn ? '#4c8c44' : '#d4af37',
                 width: '820px',
                 onClose: () => observer?.disconnect(),
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [searchInput, closeSub])
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [stampToggleBtn, searchInput, closeSub])
             });
             closeSub.addEventListener('click', () => close('cancel'));
+
+            const syncStampToggleUI = () => {
+                const titleNode = header.querySelector('strong');
+                if (titleNode) {
+                    titleNode.textContent = isStampToggleOn ? 'Select Pack to Stamp From' : 'Select Base Texture Pack';
+                    titleNode.style.color = isStampToggleOn ? '#7ee87e' : '#ffd700';
+                }
+                dialog.style.borderColor = isStampToggleOn ? '#4c8c44' : '#d4af37';
+                dialog.style.cursor = isStampToggleOn ? STAMP_CURSOR_CSS : '';
+                if (stampToggleBtn) {
+                    stampToggleBtn.style.borderColor = isStampToggleOn ? '#7ee87e' : '#555';
+                    stampToggleBtn.style.color = isStampToggleOn ? '#7ee87e' : '#ccc';
+                    stampToggleBtn.style.backgroundColor = isStampToggleOn ? '#152918' : '#2a2a2a';
+                    stampToggleBtn.style.boxShadow = isStampToggleOn
+                        ? 'inset 3px 3px 6px rgba(0, 0, 0, 0.9), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.75)'
+                    : '';
+                    if (stampToggleContent) {
+                        stampToggleContent.style.transform = isStampToggleOn ? 'translate(2px, 2px)' : 'translate(0, 0)';
+                    }
+                }
+            };
+            if (stampToggleBtn) {
+                stampToggleBtn.addEventListener('click', () => {
+                    isStampToggleOn = !isStampToggleOn;
+                    syncStampToggleUI();
+                });
+            }
+            syncStampToggleUI();
 
             const grid = el('div', {}, {
                 display: 'grid',
@@ -5074,7 +6874,51 @@
                     'data-pack-idx': String(idx)
                 }, {}, [holder, nameEl]);
 
-                card.addEventListener('click', async () => {
+                card.addEventListener('click', async e => {
+                    if (isStampToggleOn && onEnterStampMode) {
+                        const rect = card.getBoundingClientRect();
+                        const cx = e.clientX;
+                        const cy = e.clientY;
+                        const ox = Math.max(0, Math.min(rect.width, cx - rect.left));
+                        const oy = Math.max(0, Math.min(rect.height, cy - rect.top));
+
+                        const flyer = card.cloneNode(true);
+                        const origCanvas = card.querySelector('canvas');
+                        const clonedCanvas = flyer.querySelector('canvas');
+                        if (origCanvas && clonedCanvas) {
+                            clonedCanvas.getContext('2d')?.drawImage(origCanvas, 0, 0);
+                        }
+                        Object.assign(flyer.style, {
+                            position: 'fixed',
+                            left: `${rect.left}px`,
+                            top: `${rect.top}px`,
+                            width: `${rect.width}px`,
+                            height: `${rect.height}px`,
+                            margin: '0',
+                            boxSizing: 'border-box',
+                            border: '2px solid #7ee87e',
+                            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)',
+                            zIndex: '10008',
+                            transformOrigin: `${ox}px ${oy}px`
+                        });
+                        document.body.appendChild(flyer);
+                        flyer.classList.add('tp-dialog-shrinking');
+                        document.body.classList.add('tp-stamp-cursor-lock');
+
+                        close('stamp');
+                        onEnterStampMode({ kind: 'pack', name: pack.name, packIdx: idx });
+
+                        setTimeout(() => {
+                            flyer.remove();
+                            const ring = el('div', { className: 'tp-stamp-pop-ring' }, { left: `${cx}px`, top: `${cy}px` });
+                            document.body.appendChild(ring);
+                            setTimeout(() => {
+                                ring.remove();
+                                document.body.classList.remove('tp-stamp-cursor-lock');
+                            }, 340);
+                        }, 250);
+                        return;
+                    }
                     close('select');
                     await onSelectPack(idx);
                 });
@@ -5151,7 +6995,7 @@
             } else if (tilesUrl) {
                 const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
                 if (!customImg) {
-                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://i.imgur.com/example.png');
+                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as i.imgur.com/example.png');
                     return;
                 }
                 targetBaseIdx = upsertCustomTilesPack({ name: 'Custom Tiles', url: tilesUrl, img: customImg });
@@ -5239,25 +7083,119 @@
         });
 
         const modal = el('div', {}, {
-            backgroundColor: '#1e1e1e', border: '2px solid #444', borderRadius: '8px', padding: '10px 12px 8px 12px',
-            width: 'fit-content', maxWidth: '96vw', maxHeight: '95vh', overflowY: 'auto',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column', gap: '10px'
+            backgroundColor: '#363a45',
+            backgroundImage: 'linear-gradient(165deg, #434854 0%, #353944 48%, #2b2e38 100%)',
+            borderTop: '1px solid #7f8699',
+            borderLeft: '1px solid #6e7587',
+            borderRight: '1px solid #1a1c22',
+            borderBottom: '1px solid #14161b',
+            borderRadius: '8px',
+            padding: '10px 12px 9px 12px',
+            width: 'fit-content',
+            maxWidth: '100%',
+            maxHeight: '100%',
+            boxSizing: 'border-box',
+            overflowY: 'auto',
+            boxShadow: [
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+                'inset 1px 0 0 rgba(255, 255, 255, 0.14)',
+                'inset 0 -2px 3px rgba(0, 0, 0, 0.55)',
+                'inset -2px 0 3px rgba(0, 0, 0, 0.45)'
+            ].join(', '),
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
         });
 
+        const modalBevelShell = el('div', {}, {
+            padding: '6px',
+            borderRadius: '13px',
+            background: 'linear-gradient(145deg, #6e7588 0%, #494e5c 38%, #262932 72%, #191b22 100%)',
+            borderTop: '1px solid #a2aac0',
+            borderLeft: '1px solid #8c94aa',
+            borderRight: '1px solid #121419',
+            borderBottom: '1px solid #0d0e12',
+            boxShadow: [
+                '0 26px 60px rgba(0, 0, 0, 0.92)',
+                '0 6px 18px rgba(0, 0, 0, 0.7)',
+                'inset 0 1px 1px rgba(255, 255, 255, 0.35)',
+                'inset -1px -1px 2px rgba(0, 0, 0, 0.75)'
+            ].join(', '),
+            width: 'fit-content',
+            maxWidth: '97vw',
+            maxHeight: '96vh',
+            boxSizing: 'border-box',
+            display: 'flex'
+        }, [modal]);
+
         const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : Config.VERSION;
-        const title = el('div', {}, { display: 'flex', flexDirection: 'column', lineHeight: '1.15', flexShrink: '0' }, [
-            el('div', {}, { display: 'flex', alignItems: 'baseline', gap: '5px' }, [
-                el('strong', { text: 'Texture Workshop' }, { fontSize: '15px', color: '#fff', whiteSpace: 'nowrap' }),
-                el('span', { text: `v${version}` }, { fontSize: '11px', color: '#777' })
+        const makeRivet = () => el('span', {}, {
+            width: '4px', height: '4px', borderRadius: '50%',
+            backgroundColor: '#252830', border: '1px solid #14161b',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 rgba(255, 255, 255, 0.12)',
+            flexShrink: '0'
+        });
+        const title = el('div', {}, {
+            display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '5px',
+            lineHeight: '1.1', flexShrink: '0',
+            backgroundColor: '#262932',
+            backgroundImage: 'linear-gradient(160deg, #363b48 0%, #232630 55%, #1a1d24 100%)',
+            borderTop: '1px solid #70788c',
+            borderLeft: '1px solid #5e6678',
+            borderRight: '1px solid #16181f',
+            borderBottom: '1px solid #12141a',
+            borderRadius: '6px',
+            padding: '4px 6px',
+            boxShadow: '1px 2px 4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18)'
+        }, [
+            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()]),
+            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '4px' }, [
+                el('strong', { text: 'TEXTURE WORKSHOP' }, {
+                    fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                    fontSize: '12.5px',
+                    fontWeight: '800',
+                    letterSpacing: '0.4px',
+                    color: '#dfe4f0',
+                    whiteSpace: 'nowrap',
+                    textShadow: '0 -1px 1px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.22)'
+                }),
+                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }, [
+                    el('span', { text: `V${version}` }, {
+                        display: 'inline-block',
+                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                        fontSize: '9px',
+                        fontWeight: '800',
+                        letterSpacing: '1.1px',
+                        color: '#f2f5fc',
+                        backgroundColor: '#12151c',
+                        borderTop: '1px solid #485063',
+                        borderLeft: '1px solid #3c4354',
+                        borderRight: '1px solid #090a0d',
+                        borderBottom: '1px solid #090a0d',
+                        borderRadius: '2px',
+                        padding: '1.5px 5px',
+                        lineHeight: '1.05',
+                        transform: 'rotate(-3.4deg) translateY(0.5px)',
+                        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+                        textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
+                    }),
+                    el('span', { text: 'by Logicus' }, {
+                        fontSize: '10px',
+                        fontWeight: '600',
+                        color: '#74c7c2',
+                        whiteSpace: 'nowrap',
+                        textShadow: '0 1px 1px rgba(0, 0, 0, 0.85)'
+                    })
+                ])
             ]),
-            el('div', { text: 'by Logicus' }, { fontSize: '11px', color: '#3c6e6b', textAlign: 'right' })
+            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()])
         ]);
 
         const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
         const baseBtn = el('button', { type: 'button' }, {
             backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px 0 0 4px',
-            padding: '5px 8px', fontSize: '12px', width: '148px', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', textAlign: 'left'
+            height: '24px', boxSizing: 'border-box', padding: '0 7px', fontSize: '12px', lineHeight: '1', width: '132px', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '5px', textAlign: 'left'
         }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
 
         const baseSearchInput = el('input', {
@@ -5319,6 +7257,8 @@
                     HistoryManager.push();
                 }
                 Storage.saveState();
+                ledMod.dot.classList.toggle('is-amber', State.isAnythingModified());
+                pulseSyncLed();
                 syncUndoRedoButtons();
                 syncResetButtonState();
                 syncBaseDropdownOptions();
@@ -5371,6 +7311,7 @@
             if (RecolorBar.isToolMode) RecolorBar.close();
             setBaseMenuOpen(false);
             if (nextIdx === State.basePackIndex) return;
+            const hadEdits = State.isAnythingModified();
             State.basePackIndex = nextIdx;
             try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
             await ImageLoader.loadPackImage(State.basePack);
@@ -5378,7 +7319,10 @@
                 for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
             }
             await Storage.assignBaseExtras(State.basePackIndex);
-            syncAllUI(true);
+            await syncAllUI(true);
+            if (hadEdits) {
+                showWorkshopNotice(`Replaced previous mix with "${State.basePack.name}" — press ↶ or Ctrl+Z anytime to undo.`, null, 4500);
+            }
         }
 
         async function applyCustomTilesAsset({ url, img, label }) {
@@ -5473,10 +7417,13 @@
             }));
         }
 
+        let endGripSwipe = null;
+        let lastPreviewPointer = null;
         baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
         const onDocClickCloseBase = e => { if (isBaseMenuOpen && !baseDropdownWrap.contains(e.target)) setBaseMenuOpen(false); };
         const onWinBlurCloseBase = () => {
             if (isBaseMenuOpen) setBaseMenuOpen(false);
+            if (typeof endGripSwipe === 'function') endGripSwipe();
             if (State.previewHoveredTarget) {
                 State.previewHoveredTarget = null;
                 MapPreview.setHoveredTile(null);
@@ -5499,9 +7446,14 @@
             text: '▦',
             title: 'Browse Base packs visually'
         }, {
-            padding: '5px 8px',
+            height: '24px',
+            boxSizing: 'border-box',
+            padding: '0 8px',
             fontSize: '12px',
             lineHeight: '1',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             color: '#ffd700',
             borderColor: '#555',
             borderRadius: '0 4px 4px 0',
@@ -5510,7 +7462,7 @@
         browseBaseBtn.addEventListener('click', e => {
             e.stopPropagation();
             setBaseMenuOpen(false);
-            Dialogs.openBasePackPickerSubwindow(selectBasePack);
+            Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: false, onEnterStampMode: StampMode.enter });
         });
 
         const baseWrapper = el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
@@ -5521,12 +7473,14 @@
 
         const resetBtn = el('button', {
             className: 'tp-btn tp-btn-danger',
-            text: 'Reset to Base...',
+            text: 'Reset...',
             title: 'Choose which categories to revert back to the current Base pack'
         });
         const undoBtn = el('button', { className: 'tp-btn', text: '↶', title: 'Undo (Ctrl+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
         const redoBtn = el('button', { className: 'tp-btn', text: '↷', title: 'Redo (Ctrl+Y / Ctrl+Shift+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
-        const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save, load, or share mix codes' });
+        const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save/Import your favorite packs' }, {
+            height: '24px', boxSizing: 'border-box', padding: '0 9px', lineHeight: '1', display: 'inline-flex', alignItems: 'center'
+        });
         const applyExportBtn = el('button', {
             className: 'tp-btn tp-btn-green',
             text: 'Apply / Export...',
@@ -5534,10 +7488,33 @@
         }, {
             padding: '5px 11px',
             fontWeight: '700',
-            border: '1px solid #66bb6a',
-            boxShadow: '0 0 10px rgba(46, 125, 50, 0.45)',
+            border: '1px solid #74cf78',
+            boxShadow: '0 0 10px rgba(46, 125, 50, 0.4), inset 2px 3px 5px rgba(0, 34, 4, 0.68), inset -1px -1px 0 rgba(165, 248, 170, 0.3)',
             whiteSpace: 'nowrap'
         });
+
+        const makeLedUnit = (label, title) => {
+            const dot = el('span', { className: 'tp-led-dot' });
+            const row = el('div', { className: 'tp-led-row', title }, {}, [
+                dot,
+                el('span', { className: 'tp-led-label', text: label })
+            ]);
+            return { dot, row };
+        };
+
+        const ledPwr = makeLedUnit('PWR', 'PWR: Workshop active');
+        ledPwr.dot.classList.add('is-red');
+        const ledMod = makeLedUnit('MOD', 'MOD: Lit amber when mix differs from Base pack');
+        const ledHost = makeLedUnit('HOST', 'HOST: Green when all assets have URLs, amber when upload needed');
+        const ledSync = makeLedUnit('SYNC', 'SYNC: Flashes cyan when state saves or syncs');
+        const ledBank = el('div', { className: 'tp-led-housing' }, {}, [ledPwr.row, ledMod.row, ledHost.row, ledSync.row]);
+
+        let syncLedTimer = null;
+        const pulseSyncLed = () => {
+            ledSync.dot.classList.add('is-cyan');
+            if (syncLedTimer) clearTimeout(syncLedTimer);
+            syncLedTimer = setTimeout(() => ledSync.dot.classList.remove('is-cyan'), 360);
+        };
 
         const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
         let matchedTilesUrl = null;
@@ -5587,26 +7564,281 @@
             }
 
             if (unhostedFiles.length > 0) {
+                const canAuto = typeof GM_xmlhttpRequest === 'function';
+                ledHost.dot.classList.remove('is-green');
+                ledHost.dot.classList.add('is-amber');
                 uploadStatusPill.className = 'tp-status-pill tp-status-upload';
                 uploadStatusPill.textContent = unhostedFiles.length === 1
                     ? `⚠ ${unhostedFiles[0]}\nneeds upload`
                     : `⚠ ${unhostedFiles.length} files\nneed upload`;
-                uploadStatusPill.title = `Needs hosted URL in Apply / Export...: ${unhostedFiles.join(', ')}`;
-                applyExportBtn.textContent = 'Apply / Export...';
-                applyExportBtn.title = 'Open Apply & Export screen to host modified files • Shift + Click to open dialog anytime';
+                uploadStatusPill.title = canAuto
+                    ? `Ready for 1-click auto-upload via Catbox.moe: ${unhostedFiles.join(', ')}`
+                    : `Needs hosted URL in Apply / Export...: ${unhostedFiles.join(', ')}`;
+                applyExportBtn.textContent = canAuto ? '☁ Apply' : 'Apply / Export...';
+                applyExportBtn.title = canAuto
+                    ? 'Auto-upload modified files & apply to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) for Export / Manual URLs'
+                : 'Open Apply & Export screen to host modified files • Right-Click (or Shift/Alt+Click) anytime';
                 return;
             }
 
+            ledHost.dot.classList.remove('is-amber');
+            ledHost.dot.classList.add('is-green');
             uploadStatusPill.className = 'tp-status-pill tp-status-ready';
-            uploadStatusPill.textContent = '✓ No upload\nneeded';
+            uploadStatusPill.textContent = '✓ All assets\nready to apply';
             uploadStatusPill.title = matchedTilesUrl
                 ? `Hosted URL linked (${matchedTilesUrl}) — Click to apply in 1 click.`
                 : 'All active files already have direct URLs — Click to apply in 1 click.';
             applyExportBtn.textContent = 'Apply →';
-            applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Shift + Click to Export / Download files';
+            applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
         }
 
-        const closeBtn = el('button', { className: 'tp-btn', text: '✕' }, { padding: '4px 9px', fontWeight: 'bold' });
+        let isPoweringOff = false;
+        let isGuardOpen = false;
+        let guardAutoCloseTimer = null;
+
+        const triggerPowerOff = () => {
+            if (isPoweringOff) return;
+            isPoweringOff = true;
+            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
+
+            if (!isGuardOpen) {
+                isGuardOpen = true;
+                safetyCover.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)';
+                safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
+            }
+
+            rockerInner.style.transition = 'transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease';
+            rockerInner.style.transform = 'perspective(90px) rotateX(-16deg) translateY(2px)';
+            rockerInner.style.backgroundImage = 'linear-gradient(180deg, #691414 0%, #992222 46%, #d94848 100%)';
+            rockerInner.style.boxShadow = 'inset 0 -3px 5px rgba(255, 175, 175, 0.3), inset 0 5px 8px rgba(0, 0, 0, 0.88)';
+
+            ledPwr.dot.classList.remove('is-red');
+            ledMod.dot.classList.remove('is-amber');
+            ledHost.dot.classList.remove('is-green', 'is-amber');
+            ledSync.dot.classList.remove('is-cyan');
+
+            MapPreview.setAnimating(false);
+            document.querySelectorAll('.tp-mixer-anim-active').forEach(node => {
+                node.style.animationPlayState = 'paused';
+            });
+
+            uploadStatusPill.textContent = '⚠ PWR LOSS\nSHUTTING DOWN';
+            uploadStatusPill.classList.add('tp-lcd-poweroff');
+
+            setTimeout(() => {
+                workshopAssembly.classList.add('tp-crt-poweroff');
+            }, 130);
+
+            setTimeout(() => cleanupModal(), 560);
+        };
+
+        const rockerInner = el('div', {}, {
+            width: '100%',
+            height: '100%',
+            borderRadius: '3px',
+            backgroundColor: '#a32424',
+            backgroundImage: 'linear-gradient(180deg, #de4c4c 0%, #9e2222 52%, #631212 100%)',
+            borderTop: '1px solid #f28585',
+            borderLeft: '1px solid #cf5757',
+            borderRight: '1px solid #450b0b',
+            borderBottom: '1px solid #300606',
+            boxShadow: 'inset 0 3px 4px rgba(255, 185, 185, 0.28), inset 0 -5px 8px rgba(0, 0, 0, 0.8), 0 2px 3px rgba(0, 0, 0, 0.75)',
+            transformOrigin: 'center center',
+            transform: 'perspective(90px) rotateX(14deg) translateY(-1.5px)',
+            transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, box-shadow 0.14s ease',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '4px 0',
+            boxSizing: 'border-box',
+            pointerEvents: 'none'
+        }, [
+            el('span', {}, {
+                width: '2px', height: '7px', borderRadius: '1px',
+                backgroundColor: '#ffdede',
+                boxShadow: '0 0 4px rgba(255, 180, 180, 0.85), 0 1px 1px rgba(0, 0, 0, 0.8)'
+            }),
+            el('div', {}, {
+                width: '14px', height: '1px',
+                backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                boxShadow: '0 1px 0 rgba(255, 255, 255, 0.14)'
+            }),
+            el('span', {}, {
+                width: '7px', height: '7px', borderRadius: '50%',
+                border: '1.6px solid rgba(255, 215, 215, 0.72)',
+                boxSizing: 'border-box'
+            })
+        ]);
+
+        const safetyCover = el('div', {}, {
+            position: 'absolute',
+            inset: '1px',
+            borderRadius: '4px',
+            backgroundColor: 'rgba(185, 32, 32, 0.46)',
+            backgroundImage: 'linear-gradient(155deg, rgba(255, 150, 150, 0.32) 0%, rgba(185, 28, 28, 0.42) 55%, rgba(95, 10, 10, 0.62) 100%)',
+            borderTop: '2px solid #4a4f5e',
+            borderLeft: '1px solid rgba(255, 165, 165, 0.55)',
+            borderRight: '1px solid rgba(90, 12, 12, 0.85)',
+            borderBottom: '1px solid rgba(70, 8, 8, 0.9)',
+            boxShadow: '0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.35)',
+            transformOrigin: 'top center',
+            transform: 'perspective(110px) rotateX(0deg)',
+            transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            zIndex: '3'
+        }, [
+            el('div', {}, {
+                height: '5px',
+                background: 'linear-gradient(90deg, #2a2d36 0%, #7a8194 50%, #2a2d36 100%)',
+                borderBottom: '1px solid #14161c'
+            }),
+            el('div', {}, {
+                height: '5px',
+                width: '100%',
+                background: 'repeating-linear-gradient(-45deg, #ffd166 0px, #ffd166 3px, #16181f 3px, #16181f 6px)',
+                borderTop: '1px solid rgba(0, 0, 0, 0.75)',
+                opacity: '0.92'
+            })
+        ]);
+
+        const setGuardOpen = open => {
+            if (isPoweringOff) return;
+            isGuardOpen = open;
+            if (guardAutoCloseTimer) {
+                clearTimeout(guardAutoCloseTimer);
+                guardAutoCloseTimer = null;
+            }
+            safetyCover.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+            if (open) {
+                safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
+                closeBtn.title = 'ARMED: Click rocker to shut off • Click/drag top hinge to close guard';
+                guardAutoCloseTimer = setTimeout(() => {
+                    if (!isPoweringOff) setGuardOpen(false);
+                }, 4000);
+            } else {
+                safetyCover.style.transform = 'perspective(110px) rotateX(0deg)';
+                closeBtn.title = 'Safety Guard: Click or drag UP to open (Esc)';
+            }
+        };
+
+        const closeBtn = el('button', {
+            type: 'button',
+            title: 'Safety Guard: Click or drag UP to open (Esc)'
+        }, {
+            position: 'relative',
+            width: '26px',
+            alignSelf: 'stretch',
+            padding: '2px',
+            backgroundColor: '#0e1014',
+            borderTop: '1px solid #16181f',
+            borderLeft: '1px solid #16181f',
+            borderRight: '1px solid #4e5466',
+            borderBottom: '1px solid #4e5466',
+            borderRadius: '5px',
+            boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.12)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: 'center',
+            flexShrink: '0',
+            outline: 'none',
+            touchAction: 'none',
+            overflow: 'visible'
+        }, [rockerInner, safetyCover]);
+
+        let switchDrag = null;
+        closeBtn.addEventListener('pointerdown', e => {
+            if (e.button !== 0 || isPoweringOff) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
+
+            const rect = closeBtn.getBoundingClientRect();
+            const relY = e.clientY - rect.top;
+            let stage = 'guard-open';
+            if (isGuardOpen) {
+                stage = relY <= 15 ? 'guard-close' : 'rocker';
+            }
+
+            switchDrag = { startY: e.clientY, dragged: false, stage, ratio: 0 };
+            if (stage === 'rocker') {
+                rockerInner.style.transition = 'transform 0.08s ease';
+                rockerInner.style.transform = 'perspective(90px) rotateX(4deg) translateY(0px)';
+            } else {
+                safetyCover.style.transition = 'none';
+            }
+            closeBtn.style.cursor = 'grabbing';
+            closeBtn.setPointerCapture(e.pointerId);
+        });
+
+        closeBtn.addEventListener('pointermove', e => {
+            if (!switchDrag || isPoweringOff) return;
+            const dy = e.clientY - switchDrag.startY;
+            if (Math.abs(dy) >= 4) switchDrag.dragged = true;
+
+            if (switchDrag.stage === 'guard-open') {
+                const ratio = Math.max(0, Math.min(22, -dy)) / 22;
+                switchDrag.ratio = ratio;
+                safetyCover.style.transform = `perspective(110px) rotateX(${(ratio * 76).toFixed(1)}deg)`;
+                if (ratio >= 0.55) {
+                    switchDrag = null;
+                    if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
+                    closeBtn.style.cursor = 'pointer';
+                    setGuardOpen(true);
+                }
+            } else if (switchDrag.stage === 'guard-close') {
+                const ratio = Math.max(0, Math.min(22, dy)) / 22;
+                switchDrag.ratio = ratio;
+                const deg = 76 * (1 - ratio);
+                safetyCover.style.transform = `perspective(110px) rotateX(${deg.toFixed(1)}deg)`;
+                if (ratio >= 0.55) {
+                    switchDrag = null;
+                    if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
+                    closeBtn.style.cursor = 'pointer';
+                    setGuardOpen(false);
+                }
+            } else {
+                rockerInner.style.transition = 'none';
+                const ratio = Math.max(0, Math.min(20, dy)) / 20;
+                switchDrag.ratio = ratio;
+                const tiltDeg = 4 - ratio * 20;
+                const shiftY = ratio * 2;
+                rockerInner.style.transform = `perspective(90px) rotateX(${tiltDeg.toFixed(1)}deg) translateY(${shiftY.toFixed(1)}px)`;
+            }
+        });
+
+        const endSwitchPointer = e => {
+            if (!switchDrag) return;
+            if (e?.pointerId !== undefined && closeBtn.hasPointerCapture?.(e.pointerId)) {
+                closeBtn.releasePointerCapture(e.pointerId);
+            }
+            const { dragged, stage, ratio } = switchDrag;
+            switchDrag = null;
+            closeBtn.style.cursor = 'pointer';
+
+            if (stage === 'guard-open') {
+                setGuardOpen(!dragged);
+            } else if (stage === 'guard-close') {
+                setGuardOpen(dragged);
+            } else if (!isPoweringOff) {
+                const rect = closeBtn.getBoundingClientRect();
+                const releasedInside = e && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4;
+                if ((!dragged && releasedInside) || ratio >= 0.45) {
+                    triggerPowerOff();
+                } else {
+                    rockerInner.style.transition = 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)';
+                    rockerInner.style.transform = 'perspective(90px) rotateX(14deg) translateY(-1.5px)';
+                    setGuardOpen(true);
+                }
+            }
+        };
+        closeBtn.addEventListener('pointerup', endSwitchPointer);
+        closeBtn.addEventListener('pointercancel', endSwitchPointer);
 
         function syncResetButtonState() {
             const resetStatus = Dialogs.getResetCategoryStatus();
@@ -5631,17 +7863,19 @@
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
         presetsBtn.addEventListener('click', () => {
             if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice);
+            Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter);
         });
-        applyExportBtn.addEventListener('click', async e => {
-            if (RecolorBar.isEditing) await RecolorBar.commit();
+        const triggerApplyOrExport = async (forceManualDialog = false) => {
             const entries = await Dialogs.gatherExportableEntries();
-            const unhosted = entries.filter(en => en.needsUpload);
+            const unhosted = entries.filter(x => x.needsUpload);
 
-            if (e.shiftKey || unhosted.length > 0) {
+            if (forceManualDialog || unhosted.length > 0) {
+                const canAuto = typeof GM_xmlhttpRequest === 'function';
+                const canvasW = canvasWrap.getBoundingClientRect().width || (Config.COLS * Config.TILE_SIZE);
                 Dialogs.openApplyExportDialog(entries, {
                     applyCustomTilesAsset,
-                    onAppliedToProfile: cleanupModal
+                    onAppliedToProfile: cleanupModal,
+                    autoStartUpload: !forceManualDialog && canAuto && unhosted.length > 0
                 });
                 return;
             }
@@ -5654,6 +7888,14 @@
             }
             await ProfileSync.submitFieldValues(fieldValues);
             cleanupModal();
+        };
+        applyExportBtn.addEventListener('click', e => {
+            triggerApplyOrExport(Boolean(e.shiftKey || e.altKey));
+        });
+        applyExportBtn.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerApplyOrExport(true);
         });
 
         const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
@@ -5661,7 +7903,12 @@
         });
         const mainCtx = mainCanvas.getContext('2d');
         const canvasWrap = el('div', {}, {
-            position: 'relative', alignSelf: 'center', border: '2px solid #555', backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%'
+            position: 'relative', alignSelf: 'center', padding: '7px', boxSizing: 'border-box',
+            borderTop: '1px solid #12141a', borderLeft: '1px solid #12141a',
+            borderRight: '1px solid #525869', borderBottom: '1px solid #525869',
+            borderRadius: '6px', overflow: 'hidden',
+            backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%',
+            boxShadow: 'inset 0 3px 8px rgba(0, 0, 0, 0.94), inset 0 0 0 1px #08090c, 0 1px 0 rgba(255, 255, 255, 0.08)'
         }, [mainCanvas]);
         attachFileDropZone(canvasWrap, ['tiles.png'], async res => {
             await applyCustomTilesAsset({ url: res.dataUrl, img: res.img, label: res.fileName.replace(/\.png$/i, '') });
@@ -5768,6 +8015,7 @@
         });
 
         function triggerTargetSavePulse({ cells = null, files = null }) {
+            if (StampMode.isActive) return;
             if (savedFlashTimer) clearTimeout(savedFlashTimer);
             savedFlashCells = cells;
             savedFlashExtraFiles = files ? new Set(files) : null;
@@ -5854,11 +8102,49 @@
                     ctx.strokeRect(hx + 2, hy + 2, Config.TILE_SIZE - 4, Config.TILE_SIZE - 4);
                 }
             }
+            if (StampMode.isActive) StampMode.redrawRefCanvas();
+        }
+
+        function buildInspectHeader(titleText, titleColor, sourceText) {
+            const zoomPct = Math.round(((inspectZoom - 1.5) / 4.5) * 100);
+            const zoomBadge = el('span', { text: `${inspectZoom.toFixed(1)}×` }, {
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '10px',
+                fontWeight: '700',
+                color: '#0e1a11',
+                backgroundColor: '#7ef28a',
+                borderRadius: '3px',
+                padding: '1px 5px',
+                flexShrink: '0'
+            });
+            const meterTrack = el('div', {}, {
+                width: '100%',
+                height: '3px',
+                backgroundColor: '#262932',
+                borderRadius: '2px',
+                overflow: 'hidden',
+                marginTop: '3px'
+            }, [
+                el('div', {}, {
+                    width: `${zoomPct}%`,
+                    height: '100%',
+                    backgroundColor: '#7ef28a',
+                    transition: 'width 0.08s ease'
+                })
+            ]);
+            return el('div', {}, { width: '100%', display: 'flex', flexDirection: 'column', gap: '2px' }, [
+                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }, [
+                    el('div', { text: titleText }, { fontWeight: '700', color: titleColor, fontSize: '13px' }),
+                    zoomBadge
+                ]),
+                el('div', { text: `Source: ${sourceText} • Scroll to zoom` }, { fontSize: '10.5px', color: '#bbb' }),
+                meterTrack
+            ]);
         }
 
         function updateTooltipContent() {
             const active = getActiveSelection();
-            if (!active) {
+            if (!active || !isInspectMode) {
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 return;
@@ -5872,14 +8158,10 @@
 
             tooltip.style.borderColor = active.isSingle ? '#7ee87e' : '#d4af37';
             tooltip.innerHTML = '';
+            tooltip.appendChild(buildInspectHeader(active.title, active.isSingle ? '#7ee87e' : '#ffd700', sourceText));
 
-            tooltip.appendChild(el('div', {}, {}, [
-                el('div', { text: active.title }, { fontWeight: '700', color: active.isSingle ? '#7ee87e' : '#ffd700', fontSize: '13px', textAlign: 'center' }),
-                el('div', { text: `Source: ${sourceText}` }, { fontSize: '11px', color: '#bbb', textAlign: 'center' })
-            ]));
-
-            const maxDim = active.id === 'walls' ? 528 : (active.id === 'powerups' ? 320 : 260);
-            const zoomScale = CanvasEngine.getPreviewScale(active.cells, maxDim, 2);
+            const maxDim = Math.max(380, Math.min(window.innerWidth * 0.85, window.innerHeight * 0.78));
+            const zoomScale = CanvasEngine.getPreviewScale(active.cells, maxDim, inspectZoom);
             const previewCanvas = CanvasEngine.renderCellsPreview(active.cells, CanvasEngine.compositeCanvas, zoomScale);
             previewCanvas.style.border = '1px solid #444';
             previewCanvas.style.backgroundColor = '#1e1e1e';
@@ -5900,6 +8182,11 @@
 
         async function updateAnimTooltipContent() {
             if (!State.hoveredAnimInfo) return;
+            if (!isInspectMode) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                return;
+            }
             const { group, item } = State.hoveredAnimInfo;
             tooltip.innerHTML = '';
 
@@ -5908,19 +8195,17 @@
                 const scopeTag = scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '');
                 const resolved = await ImageLoader.resolveExtraAssignment(item.file);
                 tooltip.style.borderColor = '#7ee87e';
-                tooltip.append(
-                    el('div', { text: `${item.label}${scopeTag} (${item.file})` }, { fontWeight: '700', color: '#7ee87e', fontSize: '13px', textAlign: 'center' }),
-                    el('div', { text: `Source: ${resolved.sourceName}` }, { fontSize: '11px', color: resolved.img ? '#bbb' : '#999', textAlign: 'center' })
-                );
+                tooltip.appendChild(buildInspectHeader(`${item.label}${scopeTag} (${item.file})`, '#7ee87e', resolved.sourceName));
                 if (resolved.img) {
+                    const pxSize = `${Math.round(40 * inspectZoom)}px`;
                     const rowChildren = [];
                     if (scope !== 'cooldown') {
-                        const active = el('div', { className: 'tp-mixer-anim-active' }, { width: '72px', height: '72px' });
+                        const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
                         setSafeBgUrl(active, resolved.url);
                         rowChildren.push(active);
                     }
                     if (scope !== 'active') {
-                        const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '72px', height: '72px' });
+                        const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
                         setSafeBgUrl(inactive, resolved.url);
                         rowChildren.push(inactive);
                     }
@@ -5931,7 +8216,9 @@
                 const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
                 const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
                 tooltip.style.borderColor = '#d4af37';
+                tooltip.appendChild(buildInspectHeader(group.name, '#ffd700', sourceText));
 
+                const pxSize = `${Math.round(32 * inspectZoom)}px`;
                 const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
                 group.items.forEach((it, idx) => {
                     const res = resolvedList[idx];
@@ -5942,8 +8229,8 @@
                             background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
                         }));
                     } else {
-                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: '56px', height: '56px' });
-                        const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '56px', height: '56px' });
+                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                        const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
                         setSafeBgUrl(a, res.url);
                         setSafeBgUrl(b, res.url);
                         col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
@@ -5951,18 +8238,8 @@
                     col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
                     pairsRow.appendChild(col);
                 });
-
-                tooltip.append(
-                    el('div', { text: group.name }, { fontWeight: '700', color: '#ffd700', fontSize: '13px', textAlign: 'center' }),
-                    el('div', { text: `Source: ${sourceText}` }, { fontSize: '11px', color: '#bbb', textAlign: 'center' }),
-                    pairsRow
-                );
+                tooltip.appendChild(pairsRow);
             }
-            tooltip.append(
-                el('div', { text: 'Click: swap • Right-click: recolor' }, {
-                    fontSize: '10px', color: '#888', textAlign: 'center'
-                })
-            );
             tooltip.style.display = 'flex';
         }
 
@@ -5991,8 +8268,8 @@
                 const isPreviewItem = pExtraFile === itemBox.dataset.file;
 
                 itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
-                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#333'))));
-                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#101010'));
+                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
+                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#191b20'));
 
                 const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
                 const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
@@ -6011,12 +8288,14 @@
                 }
             });
             document.querySelectorAll('.tp-static-extra-box').forEach(slotBox => {
+                const isGw = slotBox.dataset.file === 'gravitywell.png';
                 const isFlashing = savedFlashExtraFiles?.has(slotBox.dataset.file);
                 const isEditingStatic = editFiles?.has(slotBox.dataset.file);
                 slotBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingStatic && !isFlashing));
-                slotBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingStatic ? '#00e5ff' : '#444');
-                slotBox.style.backgroundColor = isFlashing ? '#1a2d1a' : '#141414';
+                slotBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingStatic ? '#00e5ff' : (isGw ? '#4c5161' : '#444'));
+                slotBox.style.backgroundColor = isFlashing ? '#1a2d1a' : (isGw ? '#262932' : '#141414');
             });
+            if (StampMode.isActive) StampMode.redrawRefCanvas();
         }
 
         function attachFileDropZone(targetEl, expectedFiles, onDropSuccess) {
@@ -6132,8 +8411,14 @@
                     ? (clickedScope === 'cooldown' ? ' (Cooldown)' : ' (Active)')
                     : '';
                     const label = State.isShiftHeld ? `${targetItem.label}${scopeTag}` : group.name;
+
+                    if (StampMode.isActive) {
+                        StampMode.stampTarget({ kind: 'extra', title: label, items: targets, scope: State.isShiftHeld ? clickedScope : null }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+
                     if (RecolorBar.isToolMode || e.altKey) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope });
+                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
                         return;
                     }
                     Dialogs.openExtraPickerSubwindow(
@@ -6149,6 +8434,14 @@
                 groupBox.addEventListener('contextmenu', e => {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (StampMode.isActive) {
+                        StampMode.exit();
+                        return;
+                    }
+                    if (RecolorBar.isArmed) {
+                        RecolorBar.setToolMode(false);
+                        return;
+                    }
                     State.isShiftHeld = e.shiftKey;
                     const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
                     const clickedScope = (State.isShiftHeld && rawScope) ? rawScope : undefined;
@@ -6156,7 +8449,7 @@
                     tooltip.style.left = '-9999px';
                     const targets = State.isShiftHeld ? [targetItem] : group.items;
                     const label = State.isShiftHeld ? targetItem.label : group.name;
-                    RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope });
+                    RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
                 });
 
                 if (isAllDefault) {
@@ -6214,8 +8507,9 @@
                     });
 
                     const itemBox = el('div', { className: 'tp-anim-item-box', 'data-file': item.file }, {
-                        backgroundColor: '#101010', border: '1px solid #333', borderRadius: '4px', padding: '3px',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '2px'
+                        backgroundColor: '#191b20', border: '1px solid #2e313a', borderRadius: '4px', padding: '4px',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '3px',
+                        boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.35)'
                     }, [pair, caption]);
 
                     attachFileDropZone(itemBox, [item.file], async res => {
@@ -6266,9 +8560,13 @@
                     }) : null
                 ]);
 
+                const isLegacyGw = item.file === 'gravitywell.png';
+                const baseSlotBg = isLegacyGw ? '#262932' : '#141414';
+                const baseSlotBorder = isLegacyGw ? '#4c5161' : '#444';
                 const slotBox = el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
-                    backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
-                    padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
+                    backgroundColor: baseSlotBg, border: `2px solid ${baseSlotBorder}`, borderRadius: '6px',
+                    padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
+                    opacity: isLegacyGw ? '0.82' : '1'
                 }, [
                     labelCol,
                     thumbHolder
@@ -6277,35 +8575,30 @@
                 slotBox.addEventListener('mouseenter', async e => {
                     slotBox.style.borderColor = '#ffd700';
                     slotBox.style.backgroundColor = '#232015';
+                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: false });
+                    if (!isInspectMode) return;
                     tooltip.style.borderColor = '#d4af37';
                     tooltip.innerHTML = '';
-                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: false });
 
                     const res = await ImageLoader.resolveExtraAssignment(item.file);
-                    tooltip.append(
-                        el('div', { text: `${item.label} (${item.file})` }, { fontWeight: '700', color: '#ffd700', fontSize: '13px', textAlign: 'center' }),
-                        el('div', { text: `Source: ${res.sourceName}` }, { fontSize: '11px', color: res.img ? '#bbb' : '#999', textAlign: 'center' })
-                    );
+                    tooltip.appendChild(buildInspectHeader(`${item.label} (${item.file})`, '#ffd700', res.sourceName));
                     if (res.img) {
                         const isSplats = item.file === 'splats.png';
+                        const hPx = Math.round(48 * inspectZoom);
+                        const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
                         tooltip.appendChild(el('img', { src: res.url }, {
-                            width: isSplats ? '336px' : '96px', height: '96px', imageRendering: 'pixelated',
+                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
                             border: '1px solid #444', background: '#1e1e1e'
                         }));
                     }
-                    tooltip.append(
-                        el('div', { text: 'Click: swap • Right-click: recolor' }, {
-                            fontSize: '10px', color: '#888', textAlign: 'center'
-                        })
-                    );
                     tooltip.style.display = 'flex';
                     positionTooltip(e);
                 });
 
                 slotBox.addEventListener('mousemove', positionTooltip);
                 slotBox.addEventListener('mouseleave', () => {
-                    slotBox.style.borderColor = '#444';
-                    slotBox.style.backgroundColor = '#141414';
+                    slotBox.style.borderColor = baseSlotBorder;
+                    slotBox.style.backgroundColor = baseSlotBg;
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
@@ -6314,8 +8607,12 @@
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
+                    if (StampMode.isActive) {
+                        StampMode.stampTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
                     if (RecolorBar.isToolMode || e.altKey) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] });
+                        RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
                         return;
                     }
                     Dialogs.openExtraPickerSubwindow(
@@ -6329,10 +8626,18 @@
                 slotBox.addEventListener('contextmenu', e => {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (StampMode.isActive) {
+                        StampMode.exit();
+                        return;
+                    }
+                    if (RecolorBar.isArmed) {
+                        RecolorBar.setToolMode(false);
+                        return;
+                    }
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
-                    RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] });
+                    RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
                 });
                 attachFileDropZone(slotBox, [item.file], async res => {
                     State.extraAssignments[item.file] = res.dataUrl;
@@ -6342,6 +8647,7 @@
 
                 staticExtrasBar.appendChild(slotBox);
             });
+            if (typeof RecolorBar !== 'undefined') RecolorBar.syncCursors();
         }
 
         const onKeyChange = e => {
@@ -6380,10 +8686,16 @@
                     const topModal = subModals[subModals.length - 1];
                     if (typeof topModal._tpClose === 'function') topModal._tpClose('escape');
                     else topModal.remove();
+                } else if (StampMode.isActive) {
+                    StampMode.exit();
+                } else if (isInspectMode) {
+                    setInspectMode(false);
+                } else if (isInspectMode) {
+                    setInspectMode(false);
                 } else if (RecolorBar.isArmed) {
                     RecolorBar.setToolMode(false);
                 } else {
-                    cleanupModal();
+                    triggerPowerOff();
                 }
                 return;
             }
@@ -6438,8 +8750,12 @@
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
+            if (StampMode.isActive) {
+                StampMode.stampTarget({ kind: 'cells', title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                return;
+            }
             if (RecolorBar.isToolMode || e.altKey) {
-                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells });
+                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
                 return;
             }
             Dialogs.openCellsPickerSubwindow(
@@ -6451,25 +8767,29 @@
             );
         });
 
-        mainCanvas.addEventListener('contextmenu', async e => {
+        mainCanvas.addEventListener('contextmenu', e => {
             e.preventDefault();
             State.isShiftHeld = e.shiftKey;
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
             MapPreview.setExternalHighlight(null);
 
-            if (e.shiftKey) {
-                const active = getActiveSelection();
-                if (!active) return;
-                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells });
+            if (StampMode.isActive) {
+                StampMode.exit();
+                return;
+            }
+            if (RecolorBar.isArmed) {
+                RecolorBar.setToolMode(false);
                 return;
             }
 
-            const entries = await Dialogs.gatherExportableEntries();
-            Dialogs.openApplyExportDialog(entries, { applyCustomTilesAsset, onAppliedToProfile: cleanupModal });
+            const active = getActiveSelection();
+            if (!active) return;
+            RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
         });
 
         function cleanupModal() {
+            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
             MapPreview.stopLoop();
             MapPreview.clearCache();
             MapPreview.setHoveredTile(null);
@@ -6488,17 +8808,35 @@
             document.body.style.overflow = prevBodyOverflow;
         }
 
-        closeBtn.addEventListener('click', cleanupModal);
+        let pointerDownOnMainBackdrop = false;
+        backdrop.addEventListener('pointerdown', e => {
+            pointerDownOnMainBackdrop = (e.target === backdrop);
+            if (e.button === 0 && StampMode.isActive && e.target.closest('#tp-mixer-backdrop') && !e.target.closest('button, input, select')) {
+                StampMode.pulsePress();
+            }
+        });
         backdrop.addEventListener('click', e => {
-            if (e.target === backdrop) {
+            if (pointerDownOnMainBackdrop && e.target === backdrop) {
+                if (StampMode.isActive) {
+                    StampMode.exit();
+                    pointerDownOnMainBackdrop = false;
+                    return;
+                }
                 if (RecolorBar.isArmed) {
                     RecolorBar.setToolMode(false);
+                    pointerDownOnMainBackdrop = false;
                     return;
                 }
                 cleanupModal();
             }
+            pointerDownOnMainBackdrop = false;
         });
         backdrop.addEventListener('contextmenu', e => {
+            if (StampMode.isActive) {
+                if (e.type === 'contextmenu') e.preventDefault();
+                StampMode.exit();
+                return;
+            }
             if (RecolorBar.isArmed) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -6527,7 +8865,6 @@
                     refreshAnimHighlights();
                 }, 700);
             };
-            let previewSeq = 0;
             let previewRafPending = false;
             let thumbSyncTimer = null;
 
@@ -6569,24 +8906,115 @@
                 fontSize: '12px', color: '#ffd700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: '0'
             });
             const saveToast = el('span', {}, {
-                fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
+                display: 'none', fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
                 border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
                 transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
             });
-            const mixedEditBadge = el('span', {
+            const mixedEditBadge = el('button', {
+                type: 'button',
                 text: '⚠ Mixed edits',
-                title: 'Mixed edits — clicking Done will overwrite individual edits across all items in this group'
+                title: 'Click to choose which existing individual edits to keep untouched'
             }, {
                 display: 'none',
                 fontSize: '10.5px',
                 fontWeight: '600',
-                color: '#ffd166',
-                backgroundColor: '#3a2e12',
-                border: '1px solid #8a6d24',
+                color: '#ff8a8a',
+                backgroundColor: '#3a1818',
+                border: '1px solid #b83232',
                 borderRadius: '4px',
-                padding: '2px 6px',
+                padding: '2px 7px',
                 whiteSpace: 'nowrap',
-                flexShrink: '0'
+                flexShrink: '0',
+                cursor: 'pointer',
+                position: 'relative'
+            });
+
+            const mixedPopover = el('div', {}, {
+                display: 'none',
+                position: 'fixed',
+                backgroundColor: '#1b1d23',
+                border: '1px solid #b83232',
+                borderRadius: '6px',
+                padding: '8px 10px',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.85)',
+                zIndex: '10006',
+                flexDirection: 'column',
+                gap: '6px',
+                minWidth: '215px',
+                maxWidth: '290px'
+            });
+            document.body.appendChild(mixedPopover);
+
+            const closeMixedPopover = () => { mixedPopover.style.display = 'none'; };
+            const onDocClickCloseMixed = e => {
+                if (mixedPopover.style.display !== 'none' && !mixedPopover.contains(e.target) && !mixedEditBadge.contains(e.target)) {
+                    closeMixedPopover();
+                }
+            };
+            document.addEventListener('click', onDocClickCloseMixed);
+
+            const syncMixedBadgeText = () => {
+                if (!activeTarget) return;
+                const totalCount = activeTarget.mixedEntries?.length || 0;
+                const keptCount = activeTarget.excludedKeys?.size || 0;
+                const allKept = totalCount > 0 && keptCount >= totalCount;
+
+                mixedEditBadge.textContent = keptCount > 0
+                    ? `🛡 Keeping ${keptCount} edit${keptCount === 1 ? '' : 's'} ▾`
+                    : '⚠ Mixed edits ▾';
+
+                let fg = '#ff8a8a', bg = '#3a1818', border = '#b83232'; // Red: none protected
+                if (allKept) {
+                    fg = '#8ce68c'; bg = '#1c3320'; border = '#4c8c44'; // Green: all protected
+                } else if (keptCount > 0) {
+                    fg = '#ffd166'; bg = '#362b16'; border = '#8a6d28'; // Amber: partial protected
+                }
+
+                mixedEditBadge.style.color = fg;
+                mixedEditBadge.style.backgroundColor = bg;
+                mixedEditBadge.style.borderColor = border;
+                mixedPopover.style.borderColor = border;
+            };
+
+            mixedEditBadge.addEventListener('click', e => {
+                e.stopPropagation();
+                if (!activeTarget || !activeTarget.mixedEntries?.length) return;
+                if (mixedPopover.style.display !== 'none') {
+                    closeMixedPopover();
+                    return;
+                }
+                mixedPopover.innerHTML = '';
+                mixedPopover.appendChild(el('div', { text: 'Protect existing individual edits:' }, {
+                    fontSize: '11px', fontWeight: '700', color: '#ffd166', borderBottom: '1px solid #333', paddingBottom: '4px'
+                }));
+
+                activeTarget.mixedEntries.forEach(entry => {
+                    const isKept = activeTarget.excludedKeys.has(entry.key);
+                    const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
+                    cb.addEventListener('change', async () => {
+                        if (cb.checked) activeTarget.excludedKeys.add(entry.key);
+                        else activeTarget.excludedKeys.delete(entry.key);
+                        syncMixedBadgeText();
+                        await renderLivePreview();
+                        redrawMainCanvas();
+                        refreshAnimHighlights();
+                    });
+                    mixedPopover.appendChild(el('label', {}, {
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                        fontSize: '11px', color: '#ddd', cursor: 'pointer'
+                    }, [
+                        el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '6px' }, [
+                            cb,
+                            el('span', { text: `Keep ${entry.label}` })
+                        ]),
+                        el('span', { className: 'tp-badge-mod', text: 'Modified' })
+                    ]));
+                });
+
+                const r = mixedEditBadge.getBoundingClientRect();
+                mixedPopover.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, r.left))}px`;
+                mixedPopover.style.top = `${r.bottom + 5}px`;
+                mixedPopover.style.display = 'flex';
             });
 
             const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
@@ -6597,7 +9025,7 @@
                 text: '↺ Revert',
                 title: 'Revert sliders back to how this item looked when you opened Recolor',
                 disabled: true
-            }, { padding: '2px 7px', fontSize: '11px' });
+            }, { padding: '2px 7px', fontSize: '11px', whiteSpace: 'nowrap' });
             const resetSlidersBtn = el('button', {
                 className: 'tp-btn',
                 text: 'Zero',
@@ -6618,16 +9046,20 @@
             bar.addEventListener('contextmenu', e => e.preventDefault());
 
             function flashSavedFeedback(savedTitle, pulsePayload) {
-                saveToast.textContent = `✓ Applied to ${savedTitle}`;
+                saveToast.textContent = '✓ Applied to ' + savedTitle;
                 saveToast.style.color = '#8ce68c';
                 saveToast.style.backgroundColor = '#1c3320';
                 saveToast.style.borderColor = '#3c6e44';
                 saveToast.style.boxShadow = 'none';
+                saveToast.style.display = 'inline-block';
                 saveToast.style.opacity = '1';
                 bar.style.borderColor = '#5cb85c';
                 if (toastTimer) clearTimeout(toastTimer);
                 if (barBorderTimer) clearTimeout(barBorderTimer);
-                toastTimer = setTimeout(() => { saveToast.style.opacity = '0'; }, 1900);
+                toastTimer = setTimeout(() => {
+                    saveToast.style.opacity = '0';
+                    saveToast.style.display = 'none';
+                }, 1900);
                 barBorderTimer = setTimeout(() => { bar.style.borderColor = '#00e5ff'; }, 900);
                 triggerTargetSavePulse(pulsePayload);
             }
@@ -6638,12 +9070,14 @@
                 saveToast.style.backgroundColor = '#3a2a12';
                 saveToast.style.borderColor = '#d4af37';
                 saveToast.style.boxShadow = '0 0 8px rgba(255, 209, 102, 0.45)';
+                saveToast.style.display = 'inline-block';
                 saveToast.style.opacity = '1';
                 bar.style.borderColor = '#ffd166';
                 if (toastTimer) clearTimeout(toastTimer);
                 if (barBorderTimer) clearTimeout(barBorderTimer);
                 toastTimer = setTimeout(() => {
                     saveToast.style.opacity = '0';
+                    saveToast.style.display = 'none';
                     saveToast.style.boxShadow = 'none';
                 }, 4000);
                 barBorderTimer = setTimeout(() => { bar.style.borderColor = '#00e5ff'; }, 1400);
@@ -6924,6 +9358,7 @@
                 if (!areParamsEqual(state, initialParams)) {
                     const curColor = extractColorParams(state);
                     for (const item of activeTarget.items) {
+                        if (activeTarget.excludedKeys?.has(item.file)) continue;
                         const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
                         if (prevScope === 'active') existing.active = { ...curColor };
                         else if (prevScope === 'cooldown') existing.cooldown = { ...curColor };
@@ -6969,9 +9404,11 @@
             };
             const getScopedCells = () => {
                 if (!activeTarget || activeTarget.kind !== 'cells') return [];
-                if (activeTarget.id !== 'flags' || state.frameScope === 'all') return activeTarget.cells;
-                const targetRow = state.frameScope === 'active' ? 1 : 2;
-                return activeTarget.cells.filter(([, y]) => y === targetRow);
+                const ex = activeTarget.excludedKeys;
+                const base = (activeTarget.id !== 'flags' || state.frameScope === 'all')
+                ? activeTarget.cells
+                : activeTarget.cells.filter(([, y]) => y === (state.frameScope === 'active' ? 1 : 2));
+                return ex?.size ? base.filter(([x, y]) => !ex.has(`${x},${y}`)) : base;
             };
 
             maskCb.addEventListener('change', () => { state.circleMask = maskCb.checked; scheduleLivePreview(); });
@@ -7163,6 +9600,15 @@
                     const curColor = extractColorParams(state);
                     const pendingThumbFiles = [];
                     for (const item of activeTarget.items) {
+                        if (activeTarget.excludedKeys?.has(item.file)) {
+                            delete State.liveExtraCanvases[item.file];
+                            const prevVal = activeTarget.prevAssignments.get(item.file) ?? null;
+                            if (State.extraAssignments[item.file] !== prevVal) {
+                                State.extraAssignments[item.file] = prevVal;
+                                refreshBottomBars();
+                            }
+                            continue;
+                        }
                         const snapImg = activeTarget.extraSnapshots.get(item.file);
                         if (!snapImg) continue;
                         const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
@@ -7410,7 +9856,13 @@
             }
 
             async function openForTarget(nextTarget) {
-                if (activeTarget && isSameTarget(activeTarget, nextTarget)) return;
+                if (!nextTarget) return;
+                if (isSameTarget(activeTarget, nextTarget)) {
+                    await commitCurrent(true);
+                    return;
+                }
+                if (StampMode.isActive) StampMode.exit();
+                if (isInspectMode) setInspectMode(false);
                 if (activeTarget) await commitCurrent(false);
                 initialParams = null;
                 savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
@@ -7531,9 +9983,33 @@
                     });
                     hasMixedEdits = mixedFiles.size > 0;
                 }
+                const mixedEntries = [];
+                if (nextTarget.kind === 'cells' && hasMixedEdits) {
+                    nextTarget.cells.forEach(([cx, cy]) => {
+                        const key = `${cx},${cy}`;
+                        if (State.recolorMeta[`cell:${key}`]) {
+                            const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
+                            mixedEntries.push({ key, label });
+                        }
+                    });
+                } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
+                    nextTarget.items.forEach(it => {
+                        if (State.recolorMeta[`extra:${it.file}`]) {
+                            mixedEntries.push({ key: it.file, label: it.label });
+                        }
+                    });
+                }
                 activeTarget.mixedCells = mixedCells;
                 activeTarget.mixedFiles = mixedFiles;
+                activeTarget.mixedEntries = mixedEntries;
+                activeTarget.excludedKeys = new Set(mixedEntries.map(en => en.key));
+                syncMixedBadgeText();
                 mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
+                if (hasMixedEdits) {
+                    mixedEditBadge.classList.remove('tp-mixed-badge-pop');
+                    void mixedEditBadge.offsetWidth;
+                    mixedEditBadge.classList.add('tp-mixed-badge-pop');
+                }
                 const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
                 const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
                 syncScopeLabels(isFlagsGroup);
@@ -7559,6 +10035,9 @@
                 bar.classList.remove('tp-recolor-bar-intro');
                 void bar.offsetWidth;
                 bar.classList.add('tp-recolor-bar-intro');
+                if (nextTarget.kind === 'extra' && nextTarget.items.some(it => it.file === 'gravitywell.png')) {
+                    showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
+                }
                 syncToolButtonStyle();
                 redrawMainCanvas();
                 refreshAnimHighlights();
@@ -7581,32 +10060,55 @@
                 }
             }
 
-            const RECOLOR_CURSOR = (() => {
+            let brushHue = 45;
+            let brushAnimTimer = null;
+
+            const makePaintbrushCursor = hue => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const c1 = `hsl(${hue}, 88%, 68%)`;
+                const c2 = `hsl(${(hue + 55) % 360}, 88%, 62%)`;
+                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><path d="M18.3 2.7a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-3.4-3.4 9.2-9.2zM8.1 13.3l2.6 2.6c-.8 2.4-2.5 4.2-6.2 4.6 1.1-1.9 1.6-4.5 3.6-7.2z" fill="url(#g)" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
+            };
+
+            const TARGET_CURSOR = (() => {
                 const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
                 const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
-                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, crosshair`;
+                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, zoom-in`;
             })();
+
+            const applyCanvasCursors = targetCursor => {
+                canvasWrap.style.cursor = targetCursor;
+                document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
+                    box.style.cursor = targetCursor;
+                });
+                MapPreview.canvas.style.cursor = targetCursor;
+            };
 
             function syncToolButtonStyle() {
                 const isArmed = isToolMode && !activeTarget;
                 const isEditing = Boolean(activeTarget);
 
                 recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
+                recolorToolBtn.classList.toggle('tp-btn-latched', isArmed || isEditing);
+                recolorLed.classList.remove('is-amber', 'is-cyan');
                 if (isArmed) {
-                    recolorToolBtn.textContent = '🎨 Pick tiles...';
+                    recolorLed.classList.add('is-amber');
+                    recolorToolBtn.title = 'Recolor Tool Armed: Click any tile or group to recolor (Esc to cancel)';
                     recolorToolBtn.style.borderColor = '#ffd700';
                     recolorToolBtn.style.color = '#ffd700';
                     recolorToolBtn.style.backgroundColor = '#2b2616';
                 } else if (isEditing) {
-                    recolorToolBtn.textContent = '🎨 Editing';
-                    recolorToolBtn.style.borderColor = '#ffd700';
-                    recolorToolBtn.style.color = '#ffd700';
-                    recolorToolBtn.style.backgroundColor = '#2b2616';
+                    recolorLed.classList.add('is-cyan');
+                    recolorToolBtn.title = 'Recolor Tool Active: Click Done or toggle to finish';
+                    recolorToolBtn.style.borderColor = '#00e5ff';
+                    recolorToolBtn.style.color = '#80f2ff';
+                    recolorToolBtn.style.backgroundColor = '#14272e';
                 } else {
-                    recolorToolBtn.textContent = '🎨 Recolor';
-                    recolorToolBtn.style.borderColor = '#555';
-                    recolorToolBtn.style.color = '#ddd';
-                    recolorToolBtn.style.backgroundColor = '#2a2a2a';
+                    recolorToolBtn.title = 'Recolor Tool (or Right-Click / Alt+Click anywhere)';
+                    recolorToolBtn.style.borderColor = '';
+                    recolorToolBtn.style.color = '';
+                    recolorToolBtn.style.backgroundColor = '';
                 }
 
                 if (isEditing) {
@@ -7618,12 +10120,25 @@
 
                 const altCursorActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]');
                 const showRecolorCursor = isToolMode || altCursorActive;
-                const targetCursor = showRecolorCursor ? RECOLOR_CURSOR : 'pointer';
-                canvasWrap.style.cursor = targetCursor;
-                document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
-                    box.style.cursor = targetCursor;
-                });
-                MapPreview.canvas.style.cursor = targetCursor;
+
+                if (showRecolorCursor && !StampMode.isActive) {
+                    applyCanvasCursors(makePaintbrushCursor(brushHue));
+                    if (!brushAnimTimer) {
+                        brushAnimTimer = setInterval(() => {
+                            brushHue = (brushHue + 6) % 360;
+                            applyCanvasCursors(makePaintbrushCursor(brushHue));
+                        }, 120);
+                    }
+                } else {
+                    if (brushAnimTimer) {
+                        clearInterval(brushAnimTimer);
+                        brushAnimTimer = null;
+                    }
+                    const targetCursor = StampMode.isActive
+                    ? StampMode.cursor
+                    : (isInspectMode ? TARGET_CURSOR : 'pointer');
+                    applyCanvasCursors(targetCursor);
+                }
             }
 
             function close() {
@@ -7643,6 +10158,9 @@
                 redrawMainCanvas();
                 refreshAnimHighlights();
                 loadParams(DEFAULT_PARAMS);
+                closeMixedPopover();
+                saveToast.style.opacity = '0';
+                saveToast.style.display = 'none';
                 mixedEditBadge.style.display = 'none';
                 frameScopeWrap.style.display = 'none';
                 bar.style.display = 'none';
@@ -7673,7 +10191,7 @@
                     gripHandle,
                     targetBadge,
                     saveToast,
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto' }, [
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto', flexShrink: '0' }, [
                         mixedEditBadge, dockBtn, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
                     ])
                 ]),
@@ -7704,11 +10222,8 @@
                         ? { kind: 'cells', cells: getScopedCells(), mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
                     : { kind: 'extra', files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
                 },
-                get cursor() {
-                    const altActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]');
-                    return (isToolMode || altActive) ? RECOLOR_CURSOR : 'pointer';
-                },
                 setToolMode(val) {
+                    if (val && StampMode.isActive) StampMode.exit();
                     isToolMode = Boolean(val);
                     syncToolButtonStyle();
                     if (!isToolMode && activeTarget) {
@@ -7720,9 +10235,603 @@
                 commit: () => commitCurrent(true),
                 close,
                 destroy() {
+                    closeMixedPopover();
+                    mixedPopover.remove();
+                    if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
+                    document.removeEventListener('click', onDocClickCloseMixed);
                     window.removeEventListener('resize', onWinResizeClamp);
                     window.removeEventListener('beforeunload', onBeforeUnloadFlush);
                 }
+            };
+        })();
+
+        const StampMode = (() => {
+            let source = null;
+            let sourceComposite = null;
+            let sourceExtrasMap = new Map();
+            let pressStage = 0;
+            let pressResetTimer = null;
+            let pressRecoilTimer = null;
+            let renderSeq = 0;
+
+            let drawerWidth = 310;
+            try {
+                const w = Number(localStorage.getItem(Config.STAMP_DRAWER_WIDTH_KEY));
+                if (Number.isFinite(w) && w >= 220 && w <= 660) drawerWidth = w;
+            } catch (_) {}
+
+            let drawerOffsetY = 0;
+            try {
+                const y = Number(localStorage.getItem(Config.STAMP_DRAWER_TOP_KEY));
+                if (Number.isFinite(y)) drawerOffsetY = y;
+            } catch (_) {}
+
+            const makeStampCursor = (fillHex, stage = 0) => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                let svg;
+                if (stage === 1) {
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="10" height="10" fill="#000"/><rect x="5" y="5" width="9" height="9" fill="#ffffff"/><rect x="6.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
+                } else if (stage === 2) {
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></svg>';
+                } else {
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></svg>';
+                }
+                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 15 15, crosshair';
+            };
+
+            const pulsePress = () => {
+                if (pressResetTimer) clearTimeout(pressResetTimer);
+                if (pressRecoilTimer) clearTimeout(pressRecoilTimer);
+                pressStage = 1;
+                RecolorBar.syncCursors();
+
+                pressRecoilTimer = setTimeout(() => {
+                    pressStage = 2;
+                    RecolorBar.syncCursors();
+                    pressResetTimer = setTimeout(() => {
+                        pressStage = 0;
+                        RecolorBar.syncCursors();
+                    }, 120);
+                }, 130);
+            };
+
+            const drawerTitle = el('strong', { text: 'Stamp Source' }, {
+                fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
+            });
+            const changeBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Change...' }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0' });
+            const doneBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-green', text: 'Done' }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
+
+            const drawerHeader = el('div', {}, {
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                borderBottom: '1px solid #2e4a32', paddingBottom: '6px'
+            }, [drawerTitle, changeBtn, doneBtn]);
+
+            const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
+                display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
+            });
+            const refCtx = refCanvas.getContext('2d');
+
+            const refCanvasWrap = el('div', {}, {
+                border: '1px solid #3c5c40', borderRadius: '4px', overflow: 'hidden',
+                backgroundColor: '#121212', lineHeight: '0',
+                boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.75)'
+            }, [refCanvas]);
+
+            const refExtrasGrid = el('div', {}, {
+                display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px'
+            });
+
+            const drawerHint = el('div', {
+                text: 'Drag top/bottom rail tabs to slide • Drag outer edges to resize'
+            }, {
+                fontSize: '10px', color: '#9eb8a2', textAlign: 'center', lineHeight: '1.3'
+            });
+
+            const makeRailTab = isTop => {
+                const arrow = el('span', { text: isTop ? '▲' : '▼' }, {
+                    fontSize: '8px', lineHeight: '1', color: '#8ce68c', pointerEvents: 'none'
+                });
+                const gripDots = el('span', { text: '•••' }, {
+                    fontSize: '8px', letterSpacing: '1px', lineHeight: '1', color: '#6b9c71', pointerEvents: 'none'
+                });
+                const tab = el('div', {
+                    title: 'Drag vertically to slide Stamp Reference Tray along the workshop edge'
+                }, {
+                    position: 'absolute',
+                    left: '3px',
+                    ...(isTop ? { top: '-15px', borderRadius: '0 6px 0 0', borderBottom: 'none' } : { bottom: '-15px', borderRadius: '0 0 6px 0', borderTop: 'none' }),
+                    width: '38px',
+                    height: '15px',
+                    backgroundColor: '#1d2920',
+                    backgroundImage: 'linear-gradient(180deg, #27382b 0%, #17211a 100%)',
+                    border: '1px solid #4c8c44',
+                    boxShadow: isTop
+                    ? '0 -2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(160, 255, 165, 0.2)'
+                    : '0 3px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(0, 0, 0, 0.5)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '3px',
+                    cursor: 'ns-resize',
+                    zIndex: '12',
+                    userSelect: 'none',
+                    touchAction: 'none'
+                }, [arrow, gripDots]);
+
+                tab.addEventListener('mouseenter', () => {
+                    arrow.style.color = '#ffd700';
+                    tab.style.borderColor = '#7ee87e';
+                });
+                tab.addEventListener('mouseleave', () => {
+                    arrow.style.color = '#8ce68c';
+                    tab.style.borderColor = '#4c8c44';
+                });
+
+                let slideDrag = null;
+                tab.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    slideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
+                    tab.style.cursor = 'grabbing';
+                    tab.setPointerCapture(e.pointerId);
+                });
+                tab.addEventListener('pointermove', e => {
+                    if (!slideDrag) return;
+                    applyDrawerPosition(drawerWidth, slideDrag.startOffset + (e.clientY - slideDrag.startY));
+                });
+                const endSlide = e => {
+                    if (!slideDrag) return;
+                    if (e && e.pointerId !== undefined && tab.hasPointerCapture && tab.hasPointerCapture(e.pointerId)) {
+                        tab.releasePointerCapture(e.pointerId);
+                    }
+                    slideDrag = null;
+                    tab.style.cursor = 'ns-resize';
+                    try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
+                };
+                tab.addEventListener('pointerup', endSlide);
+                tab.addEventListener('pointercancel', endSlide);
+                return tab;
+            };
+
+            const topRailTab = makeRailTab(true);
+            const bottomRailTab = makeRailTab(false);
+
+            const drawerBody = el('div', {}, {
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                width: drawerWidth + 'px',
+                backgroundColor: '#1a241c',
+                backgroundImage: 'linear-gradient(175deg, #212e24 0%, #151d17 100%)',
+                borderTop: '1px solid #5ba352',
+                borderRight: '2px solid #4c8c44',
+                borderBottom: '1px solid #162618',
+                borderLeft: 'none',
+                borderRadius: '0 8px 8px 0',
+                padding: '10px 12px 9px 14px',
+                boxShadow: 'inset 12px 0 18px -8px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(160, 255, 165, 0.16), 14px 16px 36px rgba(0, 0, 0, 0.88)',
+                boxSizing: 'border-box',
+                flexShrink: '0',
+                transform: 'translateX(-100%)',
+                transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+            }, [topRailTab, bottomRailTab, drawerHeader, refCanvasWrap, refExtrasGrid, drawerHint]);
+
+            const drawerWrap = el('div', {}, {
+                position: 'absolute',
+                left: '100%',
+                top: '50%',
+                transform: 'translateY(calc(-50% + ' + drawerOffsetY + 'px))',
+                marginLeft: '-3px',
+                overflow: 'hidden',
+                padding: '22px 18px 24px 0',
+                pointerEvents: 'none',
+                zIndex: '4',
+                maxWidth: '0px',
+                opacity: '0',
+                transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+            }, [drawerBody]);
+            const stampLayoutSpacer = el('div', {}, {
+                width: '0px',
+                minWidth: '0px',
+                height: '1px',
+                flexShrink: '0',
+                pointerEvents: 'none',
+                transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+            });
+
+            const setSpacerWidth = px => {
+                const val = px + 'px';
+                stampLayoutSpacer.style.width = val;
+                stampLayoutSpacer.style.minWidth = val;
+            };
+
+            const applyDrawerPosition = (nextW, nextOffsetY) => {
+                const maxAllowedW = Math.max(240, Math.min(680, window.innerWidth - 710));
+                drawerWidth = Math.max(220, Math.min(maxAllowedW, Math.round(nextW)));
+                drawerBody.style.width = drawerWidth + 'px';
+                if (source) {
+                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                    setSpacerWidth(previewCb.checked ? 0 : drawerWidth);
+                }
+
+                const parentEl = drawerWrap.parentElement;
+                const parentH = parentEl ? parentEl.getBoundingClientRect().height : 620;
+                const bodyH = drawerBody.getBoundingClientRect().height || 310;
+                const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
+                drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
+                drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
+            };
+
+            const ASPECT_RATIO = 11 / 16;
+            const resizeSpecs = [
+                { dir: 'e',  cursor: 'ew-resize',   z: '11', st: { top: '14px', right: '-5px', bottom: '14px', width: '12px' } },
+                { dir: 'n',  cursor: 'ns-resize',   z: '11', st: { top: '-5px', left: '44px', right: '14px', height: '10px' } },
+                { dir: 's',  cursor: 'ns-resize',   z: '11', st: { bottom: '-5px', left: '44px', right: '14px', height: '10px' } },
+                { dir: 'ne', cursor: 'nesw-resize', z: '15', st: { top: '-7px', right: '-7px', width: '22px', height: '22px' } },
+                { dir: 'se', cursor: 'nwse-resize', z: '15', st: { bottom: '-7px', right: '-7px', width: '22px', height: '22px' } }
+            ];
+
+            resizeSpecs.forEach(({ dir, cursor, z, st }) => {
+                const isCorner = dir === 'ne' || dir === 'se';
+                const handle = el('div', { title: 'Drag to resize Stamp Reference Tray (locks aspect ratio)' }, {
+                    position: 'absolute', cursor, zIndex: z, touchAction: 'none', ...st
+                }, isCorner ? [
+                    el('div', {}, {
+                        position: 'absolute',
+                        right: '8px',
+                        ...(dir === 'se' ? { bottom: '8px', borderBottom: '2px solid #6cb862', borderRight: '2px solid #6cb862', borderRadius: '0 0 3px 0' } : { top: '8px', borderTop: '2px solid #6cb862', borderRight: '2px solid #6cb862', borderRadius: '0 3px 0 0' }),
+                        width: '7px',
+                        height: '7px',
+                        opacity: '0.85',
+                        pointerEvents: 'none'
+                    })
+                ] : []);
+
+                handle.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const startW = drawerWidth;
+                    const startOffset = drawerOffsetY;
+                    stampLayoutSpacer.style.transition = 'none';
+                    drawerWrap.style.transition = 'none';
+                    document.body.style.cursor = cursor;
+
+                    const onMove = ev => {
+                        const dx = ev.clientX - startX;
+                        const dy = ev.clientY - startY;
+                        let deltaW = 0;
+
+                        if (dir === 'e') {
+                            deltaW = dx;
+                        } else if (dir === 'n') {
+                            deltaW = -dy / ASPECT_RATIO;
+                        } else if (dir === 's') {
+                            deltaW = dy / ASPECT_RATIO;
+                        } else if (dir === 'ne') {
+                            deltaW = (dx + (-dy / ASPECT_RATIO)) * 0.5;
+                        } else if (dir === 'se') {
+                            deltaW = (dx + (dy / ASPECT_RATIO)) * 0.5;
+                        }
+
+                        const nextW = startW + deltaW;
+                        const actualDeltaH = (nextW - startW) * ASPECT_RATIO;
+                        const offsetShift = dir.includes('n') ? (-actualDeltaH / 2) : (dir.includes('s') ? (actualDeltaH / 2) : 0);
+                        applyDrawerPosition(nextW, startOffset + offsetShift);
+                    };
+
+                    const onUp = () => {
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onUp);
+                        window.removeEventListener('pointercancel', onUp);
+                        document.body.style.cursor = '';
+                        try {
+                            localStorage.setItem(Config.STAMP_DRAWER_WIDTH_KEY, String(drawerWidth));
+                            localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY));
+                        } catch (_) {}
+                    };
+
+                    window.addEventListener('pointermove', onMove);
+                    window.addEventListener('pointerup', onUp);
+                    window.addEventListener('pointercancel', onUp);
+                });
+
+                drawerBody.appendChild(handle);
+            });
+
+            function redrawRefCanvas() {
+                refCtx.clearRect(0, 0, refCanvas.width, refCanvas.height);
+                CanvasEngine.drawBackdrop(refCtx, refCanvas.width, refCanvas.height);
+                if (sourceComposite) {
+                    refCtx.drawImage(sourceComposite, 0, 0);
+                }
+
+                const active = getActiveSelection();
+                if (active && active.cells.length > 0) {
+                    refCtx.fillStyle = active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)';
+                    active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                    refCtx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
+                    refCtx.lineWidth = 2.5;
+                    CanvasEngine.strokePerimeter(refCtx, active.cells);
+                }
+
+                const hovExtraFile = State.hoveredAnimInfo ? State.hoveredAnimInfo.item.file : null;
+                refExtrasGrid.querySelectorAll('[data-ref-extra]').forEach(card => {
+                    const f = card.dataset.refExtra;
+                    const match = hovExtraFile && (
+                        State.isShiftHeld
+                        ? f === hovExtraFile
+                        : State.hoveredAnimInfo.group.items.some(it => it.file === f)
+                    );
+                    card.style.borderColor = match ? (State.isShiftHeld ? '#7ee87e' : '#ffd700') : '#2c3d30';
+                    card.style.backgroundColor = match ? '#223325' : '#121814';
+                });
+            }
+            function renderRefExtrasStrip() {
+                refExtrasGrid.innerHTML = '';
+                const previewList = [
+                    { file: 'portal.png', label: 'Portal' },
+                    { file: 'speedpad.png', label: 'Boost' },
+                    { file: 'splats.png', label: 'Splats' },
+                    { file: 'gravitywell.png', label: 'Vortex' }
+                ];
+                previewList.forEach(item => {
+                    const srcVal = sourceExtrasMap.get(item.file) ?? null;
+                    const box = el('div', { 'data-ref-extra': item.file, title: item.label + ' (' + item.file + ')' }, {
+                        backgroundColor: '#121814', border: '1px solid #2c3d30', borderRadius: '4px',
+                        padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px'
+                    });
+                    const thumb = el('div', {}, {
+                        width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        overflow: 'hidden', backgroundColor: '#16181d', borderRadius: '2px'
+                    });
+                    const url = typeof srcVal === 'string' ? srcVal : (srcVal && srcVal.src ? srcVal.src : null);
+                    if (!url) {
+                        thumb.textContent = '—';
+                        thumb.style.fontSize = '10px';
+                        thumb.style.color = '#666';
+                    } else if (item.file === 'portal.png' || item.file === 'speedpad.png') {
+                        const anim = el('div', { className: 'tp-mixer-anim-active' }, { width: '26px', height: '26px' });
+                        setSafeBgUrl(anim, url);
+                        thumb.appendChild(anim);
+                    } else {
+                        thumb.appendChild(el('img', { src: url }, {
+                            width: '26px', height: '26px', objectFit: 'contain', imageRendering: 'pixelated'
+                        }));
+                    }
+                    box.append(thumb, el('span', { text: item.label }, { fontSize: '9px', color: '#9ab09e' }));
+                    refExtrasGrid.appendChild(box);
+                });
+            }
+
+            async function buildSourcePreview(nextSource) {
+                const seq = ++renderSeq;
+                sourceExtrasMap.clear();
+                const canvas = document.createElement('canvas');
+                canvas.width = Config.COLS * Config.TILE_SIZE;
+                canvas.height = Config.ROWS * Config.TILE_SIZE;
+                const ctx = canvas.getContext('2d');
+                ctx.imageSmoothingEnabled = false;
+
+                if (nextSource.kind === 'pack') {
+                    const pack = State.packs[nextSource.packIdx];
+                    if (pack) {
+                        const img = await ImageLoader.loadPackImage(pack);
+                        if (seq !== renderSeq) return;
+                        if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                            const exImg = await ImageLoader.loadExtraImage(pack, it.file);
+                            sourceExtrasMap.set(it.file, exImg || null);
+                        }));
+                    }
+                } else if (nextSource.kind === 'preset') {
+                    const decoded = await ShareCodec.decode(nextSource.code);
+                    if (seq !== renderSeq) return;
+                    if (decoded.ok) {
+                        const { data } = decoded;
+                        const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                        const baseIdx = slugToIdx.get(data.b) ?? 0;
+                        let customBaseImg = null;
+                        if (data.b === Config.CUSTOM_SLUG && data.u) {
+                            customBaseImg = await ImageLoader.loadExternalCORS(data.u);
+                        }
+                        if (!customBaseImg && State.packs[baseIdx]) {
+                            await ImageLoader.loadPackImage(State.packs[baseIdx]);
+                        }
+                        const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
+                        if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
+
+                        if (data.c && typeof data.c === 'object') {
+                            for (const [slug, indices] of Object.entries(data.c)) {
+                                const pIdx = slugToIdx.get(slug);
+                                if (pIdx === undefined || !Array.isArray(indices)) continue;
+                                const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
+                                if (!pImg) continue;
+                                indices.forEach(flat => {
+                                    const x = flat % Config.COLS;
+                                    const y = Math.floor(flat / Config.COLS);
+                                    const T = Config.TILE_SIZE;
+                                    ctx.clearRect(x * T, y * T, T, T);
+                                    ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                });
+                            }
+                        }
+
+                        for (const item of Config.ALL_EXTRA_ITEMS) {
+                            const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
+                            if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                                sourceExtrasMap.set(item.file, token.slice(Config.CUSTOM_EXTRA_PREFIX.length));
+                            } else if (token && slugToIdx.has(token)) {
+                                const exImg = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(token)], item.file);
+                                sourceExtrasMap.set(item.file, exImg || null);
+                            }
+                        }
+                    }
+                }
+
+                if (seq !== renderSeq) return;
+                sourceComposite = canvas;
+                renderRefExtrasStrip();
+                redrawRefCanvas();
+            }
+
+            const syncUI = () => {
+                const active = Boolean(source);
+                if (active) {
+                    const kindTag = source.kind === 'preset' ? 'Preset' : 'Pack';
+                    drawerTitle.textContent = kindTag + ': ' + source.name;
+                    drawerWrap.style.transition = 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
+                    drawerBody.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                    stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                    drawerWrap.style.opacity = '1';
+                    drawerWrap.style.pointerEvents = 'auto';
+                    drawerBody.style.transform = 'translateX(0)';
+                    setSpacerWidth(previewCb.checked ? 0 : drawerWidth);
+                    requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
+                } else {
+                    drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
+                    drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+                    stampLayoutSpacer.style.transition = 'width 0.26s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+                    drawerWrap.style.maxWidth = '0px';
+                    drawerWrap.style.opacity = '0';
+                    drawerWrap.style.pointerEvents = 'none';
+                    drawerBody.style.transform = 'translateX(-100%)';
+                    setSpacerWidth(0);
+                }
+                if (typeof stampToolBtn !== 'undefined') {
+                    stampLed.classList.toggle('is-green', active);
+                    stampToolBtn.classList.toggle('tp-btn-latched', active);
+                    stampToolBtn.style.borderColor = active ? '#7ee87e' : '';
+                    stampToolBtn.style.color = active ? '#7ee87e' : '';
+                    stampToolBtn.style.backgroundColor = active ? '#1c3320' : '';
+                }
+                RecolorBar.syncCursors();
+            };
+
+            const enter = nextSource => {
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                if (isInspectMode) setInspectMode(false);
+                source = nextSource;
+                syncUI();
+                buildSourcePreview(nextSource);
+            };
+
+            const exit = () => {
+                if (!source) return;
+                source = null;
+                syncUI();
+            };
+
+            changeBtn.addEventListener('click', () => {
+                if (source && source.kind === 'preset') {
+                    Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
+                } else {
+                    Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
+                }
+            });
+            doneBtn.addEventListener('click', exit);
+
+            async function stampTarget(target, coords = null) {
+                if (!source || !target) return;
+
+                if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
+                    const puffCount = 6;
+                    for (let i = 0; i < puffCount; i++) {
+                        const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
+                        const dist = 12 + Math.random() * 8;
+                        const size = Math.round(14 + Math.random() * 8);
+                        const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
+                            left: `${coords.x}px`,
+                            top: `${coords.y}px`,
+                            width: `${size}px`,
+                            height: `${size}px`
+                        });
+                        puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                        puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                        puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                        document.body.appendChild(puff);
+                        setTimeout(() => puff.remove(), 400);
+                    }
+                }
+                if (source.kind === 'preset') {
+                    const res = await Dialogs.importPresetCategories(source.code, {
+                        cells: target.kind === 'cells' ? target.cells : null,
+                        extraFiles: target.kind === 'extra' ? target.items.map(it => it.file) : null
+                    }, null);
+                    if (!res.ok) {
+                        showWorkshopNotice(res.error);
+                        return;
+                    }
+                    await syncAllUI(true);
+                    triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
+                    if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
+                    return;
+                }
+
+                // Stamping from a Pack
+                const pack = State.packs[source.packIdx];
+                if (!pack) return;
+                if (target.kind === 'cells') {
+                    await ImageLoader.loadPackImage(pack);
+                    target.cells.forEach(([x, y]) => {
+                        State.cellAssignments[x + ',' + y] = source.packIdx;
+                        State.clearCellRecolor(x, y);
+                    });
+                    await syncAllUI(true);
+                    triggerTargetSavePulse({ cells: target.cells });
+                } else if (target.kind === 'extra') {
+                    const scope = target.scope || null;
+                    for (const item of target.items) {
+                        const img = await ImageLoader.loadExtraImage(pack, item.file);
+                        if (scope && target.items.length === 1) {
+                            const T = Config.TILE_SIZE;
+                            const curRes = await ImageLoader.resolveExtraAssignment(item.file);
+                            const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
+                            const out = document.createElement('canvas');
+                            out.width = 5 * T;
+                            out.height = T;
+                            const oCtx = out.getContext('2d');
+                            if (baseImg) oCtx.drawImage(baseImg, 0, 0, 5 * T, T);
+                            if (scope === 'active') {
+                                oCtx.clearRect(0, 0, 4 * T, T);
+                                if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                            } else if (scope === 'cooldown') {
+                                oCtx.clearRect(4 * T, 0, T, T);
+                                if (img) oCtx.drawImage(img, 4 * T, 0, T, T, 4 * T, 0, T, T);
+                            }
+                            const dataUrl = out.toDataURL('image/png');
+                            await ImageLoader.loadExternalCORS(dataUrl);
+                            State.extraAssignments[item.file] = dataUrl;
+                        } else {
+                            State.extraAssignments[item.file] = img ? source.packIdx : null;
+                        }
+                        State.clearExtraRecolor(item.file);
+                    }
+                    await syncAllUI(true);
+                    triggerTargetSavePulse({ files: target.items.map(it => it.file) });
+                }
+            }
+
+            return {
+                drawer: drawerWrap,
+                spacer: stampLayoutSpacer,
+                get isActive() { return Boolean(source); },
+                get cursor() {
+                    const fill = State.isShiftHeld ? '#7ee87e' : '#f2f5fc';
+                    return makeStampCursor(fill, pressStage);
+                },
+                enter,
+                exit,
+                pulsePress,
+                redrawRefCanvas,
+                syncLayout: syncUI,
+                stampTarget
             };
         })();
 
@@ -7735,78 +10844,228 @@
             { id: 'floor', label: 'Floor' },
             { id: 'light', label: 'Light' }
         ];
-        const bgButtons = bgModes.map(m => {
-            const b = el('button', { className: 'tp-btn', text: m.label }, { padding: '4px 6px', fontSize: '11px' });
+
+        const bgButtons = bgModes.map((m, i) => {
+            const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
+            const labelSpan = el('span', { text: m.label }, {
+                display: 'inline-block', transition: 'transform 0.08s ease'
+            });
+            const b = el('button', { className: 'tp-btn' }, {
+                height: '24px', boxSizing: 'border-box', padding: '0 6px', fontSize: '11px',
+                borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
+            }, [labelSpan]);
             b.addEventListener('click', () => {
                 CanvasEngine.setBgMode(m.id);
                 syncBgButtons();
                 redrawMainCanvas();
             });
-            return { id: m.id, btn: b };
+            return { id: m.id, btn: b, labelSpan };
         });
 
         function syncBgButtons() {
-            bgButtons.forEach(({ id, btn }) => {
+            bgButtons.forEach(({ id, btn, labelSpan }) => {
                 const active = CanvasEngine.bgMode === id;
-                btn.style.borderColor = active ? '#ffd700' : '#555';
-                btn.style.color = active ? '#ffd700' : '#ccc';
-                btn.style.backgroundColor = active ? '#2b2616' : '#2a2a2a';
+                btn.style.borderTopColor = active ? '#3a3014' : '#6e7587';
+                btn.style.borderLeftColor = active ? '#3a3014' : '#5e6475';
+                btn.style.borderRightColor = active ? '#5c4b1e' : '#23262f';
+                btn.style.borderBottomColor = active ? '#5c4b1e' : '#1b1e26';
+                btn.style.color = active ? '#ffe866' : '#e2e5ed';
+                btn.style.textShadow = active ? '0 0 7px rgba(255, 215, 0, 0.65)' : '0 -1px 0 rgba(0, 0, 0, 0.85)';
+                btn.style.backgroundColor = active ? '#382d12' : '#2c303a';
+                btn.style.backgroundImage = active
+                    ? 'radial-gradient(circle at 54% 52%, rgba(255, 215, 0, 0.34), rgba(32, 25, 9, 0.96))'
+                : 'linear-gradient(155deg, #363b47 0%, #262932 100%)';
+                btn.style.boxShadow = active
+                    ? 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)'
+                : '1px 2px 3px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.1)';
+                labelSpan.style.transform = active ? 'translate(2px, 2px)' : 'translate(0, 0)';
+                btn.style.zIndex = active ? '0' : '1';
+                btn.style.position = 'relative';
             });
         }
         syncBgButtons();
 
         const bgGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '3px', marginLeft: 'auto'
-        }, [
-            el('span', { text: 'BG:' }, { fontSize: '11px', color: '#888', marginRight: '2px' }),
-            ...bgButtons.map(x => x.btn)
-        ]);
+            display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
+            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
+        }, bgButtons.map(x => x.btn));
 
         const previewCb = el('input', { type: 'checkbox', checked: isPreviewOpenInit }, {
-            accentColor: '#3a7bd5', cursor: 'pointer', margin: '0'
+            accentColor: '#3a7bd5', cursor: 'pointer', margin: '0', verticalAlign: 'middle'
         });
         const previewToggleLabel = el('label', { title: 'Toggle Live Map Preview' }, {
-            display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: '600',
-            color: '#ccc', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
-            padding: '4px 7px', backgroundColor: '#252525', border: '1px solid #444', borderRadius: '4px'
-        }, [previewCb, el('span', { text: 'Preview' })]);
+            display: 'inline-flex', alignItems: 'center', gap: '4px', height: '24px', boxSizing: 'border-box', margin: '0',
+            fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
+            padding: '0 7px', backgroundColor: '#2a2a2a', border: '1px solid #555', borderRadius: '4px', lineHeight: '1',
+            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06)'
+        }, [previewCb, el('span', { text: 'Preview' }, { lineHeight: '1' })]);
 
+        const makeToolIcon = pathHtml => {
+            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+            const svg = document.createElementNS(ns, 'svg');
+            svg.setAttribute('width', '13');
+            svg.setAttribute('height', '13');
+            svg.setAttribute('viewBox', '0 0 16 16');
+            svg.style.flexShrink = '0';
+            svg.innerHTML = pathHtml;
+            return svg;
+        };
+
+        const recolorLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+        const recolorToolSvg = makeToolIcon('<path fill="currentColor" d="M12.6 1.6a1.7 1.7 0 0 1 2.4 2.4L8.4 10.6 6 8.2l6.6-6.6zM5.3 9.1l1.8 1.8c-.6 1.7-1.8 3-4.4 3.3.8-1.4 1.2-3.2 2.6-5.1z"/>');
         const recolorToolBtn = el('button', {
             className: 'tp-btn',
-            text: '🎨 Recolor',
-            title: 'Toggle Recolor tool (or Alt+Click anywhere / Right-Click extras & map preview)'
-        }, { padding: '5px 8px', whiteSpace: 'nowrap' });
-        recolorToolBtn.addEventListener('click', () => RecolorBar.setToolMode(!RecolorBar.isToolMode));
-
-        [resetBtn, applyExportBtn].forEach(b => {
-            b.style.padding = '5px 9px';
-            b.style.whiteSpace = 'nowrap';
+            title: 'Recolor Tool (or Right-Click / Alt+Click anywhere)'
+        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center' }, [recolorLed, recolorToolSvg]);
+        recolorToolBtn.addEventListener('click', () => {
+            if (isInspectMode) setInspectMode(false);
+            if (StampMode.isActive) StampMode.exit();
+            RecolorBar.setToolMode(!RecolorBar.isToolMode);
         });
 
-        const topBarWidth = `${Config.COLS * Config.TILE_SIZE}px`;
-        const centerControls = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', margin: '0 auto' }, [baseWrapper, presetsBtn]);
-        const headerRightCluster = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [uploadStatusPill, closeBtn]);
-        const headerTopRow = el('div', {}, { display: 'flex', alignItems: 'center', width: '100%' }, [title, centerControls, headerRightCluster]);
-        const controls = el('div', {}, { display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: '5px', width: '100%' }, [
-            resetBtn, undoBtn, redoBtn, recolorToolBtn, bgGroup, previewToggleLabel, applyExportBtn
+        const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+        const stampToolSvg = makeToolIcon('<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>');
+        const stampToolBtn = el('button', {
+            className: 'tp-btn',
+            title: 'Stamp Tool: Stamp groups or tiles from any Pack (or use ▦ in Presets)'
+        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center' }, [stampLed, stampToolSvg]);
+        stampToolBtn.addEventListener('click', () => {
+            if (isInspectMode) setInspectMode(false);
+            if (StampMode.isActive) {
+                StampMode.exit();
+                return;
+            }
+            if (RecolorBar.isToolMode) RecolorBar.close();
+            Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
+        });
+
+        let isInspectMode = false;
+        let inspectZoom = 2.0;
+        const inspectLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+        const inspectToolSvg = makeToolIcon('<path fill="currentColor" d="M6.8 1.5a5.3 5.3 0 1 0 3.3 9.4l3.5 3.5 1.4-1.4-3.5-3.5a5.3 5.3 0 0 0-4.7-8zm0 2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z"/>');
+        const inspectToolBtn = el('button', {
+            className: 'tp-btn',
+            title: 'Inspect Loupe: Hover to magnify & check source packs (Scroll wheel to zoom 1×–6×)'
+        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center' }, [inspectLed, inspectToolSvg]);
+
+        const setInspectMode = val => {
+            isInspectMode = Boolean(val);
+            if (isInspectMode) {
+                if (StampMode.isActive) StampMode.exit();
+                if (RecolorBar.isToolMode) RecolorBar.close();
+            }
+            inspectLed.classList.toggle('is-amber', isInspectMode);
+            inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
+            inspectToolBtn.style.borderColor = isInspectMode ? '#ffd700' : '';
+            inspectToolBtn.style.color = isInspectMode ? '#ffe866' : '';
+            inspectToolBtn.style.backgroundColor = isInspectMode ? '#2b2616' : '';
+            if (!isInspectMode) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+            }
+            RecolorBar.syncCursors();
+        };
+        inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
+
+        [resetBtn, applyExportBtn].forEach(b => {
+            b.style.padding = '4px 8px';
+            b.style.whiteSpace = 'nowrap';
+        });
+        [undoBtn, redoBtn].forEach(b => {
+            b.style.padding = '4px 8px';
+        });
+
+        const makeToolbarSep = () => el('div', {}, {
+            width: '1px', height: '18px', backgroundColor: '#343741', flexShrink: '0'
+        });
+
+        const historyGroup = el('div', {}, {
+            display: 'flex', alignItems: 'center', gap: '4px'
+        }, [resetBtn, undoBtn, redoBtn]);
+
+        const toolsGroup = el('div', {}, {
+            display: 'flex', alignItems: 'center', gap: '4px'
+        }, [recolorToolBtn, stampToolBtn, inspectToolBtn]);
+
+        const viewGroup = el('div', {}, {
+            display: 'flex', alignItems: 'center', gap: '6px'
+        }, [bgGroup, previewToggleLabel]);
+
+        const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
+        const topBarWidth = deckTotalWidth;
+        animBar.style.width = deckTotalWidth;
+        staticExtrasBar.style.width = deckTotalWidth;
+        workshopNotice.style.width = deckTotalWidth;
+        RecolorBar.bar.style.width = deckTotalWidth;
+        const centerControls = el('div', {}, {
+            display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between', gap: '4px',
+            backgroundColor: '#16171b', border: '1px solid #2e3038', borderRadius: '6px',
+            padding: '4px 8px', marginTop: '2px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+        }, [
+            ledBank,
+            el('div', {}, {
+                height: '1px',
+                backgroundColor: '#2e3038',
+                boxShadow: '0 1px 0 rgba(255, 255, 255, 0.04)',
+                margin: '0 -8px'
+            }),
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
+        ]);
+        const headerRightCluster = el('div', {}, {
+            display: 'flex', flexDirection: 'row', alignItems: 'stretch', gap: '6px', flexShrink: '0',
+            marginTop: '2px'
+        }, [uploadStatusPill, closeBtn]);
+        const headerTopRow = el('div', {}, {
+            display: 'flex', alignItems: 'stretch', justifyContent: 'space-between', gap: '6px', width: '100%'
+        }, [title, centerControls, headerRightCluster]);
+        const controls = el('div', {}, {
+            display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
+            boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
+            borderRadius: '6px', padding: '5px 8px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+        }, [
+            historyGroup,
+            makeToolbarSep(),
+            toolsGroup,
+            makeToolbarSep(),
+            viewGroup,
+            makeToolbarSep(),
+            applyExportBtn
         ]);
         const topBar = el('div', {}, {
-            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-            width: topBarWidth, maxWidth: '100%', borderBottom: '1px solid #333', paddingBottom: '10px'
+            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+            width: topBarWidth, maxWidth: '100%'
         }, [headerTopRow, controls]);
         const footerLegend = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '6px 14px', fontSize: '11px',
-            color: '#999', borderTop: '1px solid #333', paddingTop: '8px', marginTop: 'auto', width: topBarWidth, maxWidth: '100%'
+            color: '#999', backgroundColor: '#16171b', border: '1px solid #2c2e36', borderRadius: '5px',
+            padding: '5px 10px', marginTop: 'auto', width: topBarWidth, maxWidth: '100%', boxSizing: 'border-box'
         }, [
             el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700' }), ' Swap Group']),
             el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Single Tile / Frame']),
-            el('span', {}, {}, [el('b', { text: 'Alt + Click:' }, { color: '#00e5ff' }), ' Recolor']),
+            el('span', {}, {}, [el('b', { text: 'Right / Alt + Click:' }, { color: '#00e5ff' }), ' Recolor']),
             el('span', {}, {}, [el('b', { text: 'Shift + Apply:' }, { color: '#7ab8ff' }), ' Export / Download'])
         ]);
 
         const leftPane = el('div', {}, {
             display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px', flexShrink: '0'
         }, [topBar, workshopNotice, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
+        leftPane.addEventListener('wheel', e => {
+            if (!isInspectMode) return;
+            if (!State.hoveredCell && !State.hoveredAnimInfo && !e.target.closest('.tp-static-extra-box')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const dir = e.deltaY < 0 ? 1 : -1;
+            inspectZoom = Math.max(1.5, Math.min(6.0, Math.round((inspectZoom + dir * 0.5) * 2) / 2));
+            if (State.hoveredCell) {
+                updateTooltipContent();
+                positionTooltip(e);
+            } else if (State.hoveredAnimInfo) {
+                updateAnimTooltipContent().then(() => positionTooltip(e));
+            } else {
+                const staticBox = e.target.closest('.tp-static-extra-box');
+                if (staticBox) staticBox.dispatchEvent(new MouseEvent('mouseenter', { clientX: e.clientX, clientY: e.clientY }));
+            }
+        }, { passive: false });
 
         const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
             padding: '3px 7px', fontSize: '11px'
@@ -7816,21 +11075,43 @@
             animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
         });
 
-        const cleanBtn = el('button', { className: 'tp-btn', text: 'Clean' }, { padding: '3px 7px', fontSize: '11px' });
-        const clutteredBtn = el('button', { className: 'tp-btn', text: 'Cluttered' }, { padding: '3px 7px', fontSize: '11px' });
+        const cleanLabelSpan = el('span', { text: 'Clean' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+        const clutteredLabelSpan = el('span', { text: 'Cluttered' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+        const cleanBtn = el('button', { className: 'tp-btn' }, {
+            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+            borderRadius: '4px 0 0 4px', outline: 'none'
+        }, [cleanLabelSpan]);
+        const clutteredBtn = el('button', { className: 'tp-btn' }, {
+            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+            borderRadius: '0 4px 4px 0', marginLeft: '-1px', outline: 'none'
+        }, [clutteredLabelSpan]);
 
         const previewCaption = el('div', {
             text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
-        }, { fontSize: '11px', color: '#888', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.15' });
+        }, { fontSize: '11px', color: '#b5bac7', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.15' });
 
         function syncClutterButtons() {
             const c = MapPreview.isCluttered;
-            cleanBtn.style.borderColor = !c ? '#ffd700' : '#555';
-            cleanBtn.style.color = !c ? '#ffd700' : '#ccc';
-            cleanBtn.style.backgroundColor = !c ? '#2b2616' : '#2a2a2a';
-            clutteredBtn.style.borderColor = c ? '#ffd700' : '#555';
-            clutteredBtn.style.color = c ? '#ffd700' : '#ccc';
-            clutteredBtn.style.backgroundColor = c ? '#2b2616' : '#2a2a2a';
+            const applyKeycap = (btn, span, active) => {
+                btn.style.borderTopColor = active ? '#3a3014' : '#6e7587';
+                btn.style.borderLeftColor = active ? '#3a3014' : '#5e6475';
+                btn.style.borderRightColor = active ? '#5c4b1e' : '#23262f';
+                btn.style.borderBottomColor = active ? '#5c4b1e' : '#1b1e26';
+                btn.style.color = active ? '#ffe866' : '#e2e5ed';
+                btn.style.textShadow = active ? '0 0 7px rgba(255, 215, 0, 0.65)' : '0 -1px 0 rgba(0, 0, 0, 0.85)';
+                btn.style.backgroundColor = active ? '#382d12' : '#2c303a';
+                btn.style.backgroundImage = active
+                    ? 'radial-gradient(circle at 54% 52%, rgba(255, 215, 0, 0.34), rgba(32, 25, 9, 0.96))'
+                : 'linear-gradient(155deg, #363b47 0%, #262932 100%)';
+                btn.style.boxShadow = active
+                    ? 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)'
+                : '1px 2px 3px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.1)';
+                span.style.transform = active ? 'translate(2px, 2px)' : 'translate(0, 0)';
+                btn.style.zIndex = active ? '0' : '1';
+                btn.style.position = 'relative';
+            };
+            applyKeycap(cleanBtn, cleanLabelSpan, !c);
+            applyKeycap(clutteredBtn, clutteredLabelSpan, c);
             previewCaption.style.visibility = c ? 'hidden' : 'visible';
         }
         cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
@@ -7911,14 +11192,16 @@
             borderBottom: '1px solid #333', paddingBottom: '5px'
         }, [
             el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, cleanBtn, clutteredBtn, animToggleBtn])
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
         ]);
 
         const previewCanvasWrap = el('div', {}, {
-            border: '2px solid #555', backgroundColor: '#121212', alignSelf: 'center', lineHeight: '0'
+            border: '1px solid #3f434e', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#121212',
+            alignSelf: 'center', lineHeight: '0',
+            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.05)'
         }, [MapPreview.canvas]);
 
-        let lastPreviewPointer = null;
+        lastPreviewPointer = null;
         let pointerDownPos = null;
         let isDraggingPreview = false;
         let suppressNextClick = false;
@@ -7937,32 +11220,118 @@
             const overBall = Boolean(MapPreview.findBallAt(px, py));
 
             const showRecolor = RecolorBar.isToolMode || (State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]'));
-            MapPreview.canvas.style.cursor = showRecolor ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer');
+            MapPreview.canvas.style.cursor = StampMode.isActive ? StampMode.cursor : (showRecolor ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer'));
             State.previewHoveredTarget = hit;
             MapPreview.setHoveredTile(hit ? hit.highlight : null);
             redrawMainCanvas();
             refreshAnimHighlights();
 
-            if (!hit) {
+            if (!hit || !isInspectMode) {
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 return;
             }
 
+            renderPreviewInspectTooltip(hit, overBall, e);
+        };
+
+        async function renderPreviewInspectTooltip(hit, overBall, e) {
             tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
             tooltip.innerHTML = '';
-            tooltip.append(
-                el('div', { text: hit.title }, {
-                    fontWeight: '700', color: hit.isSingle ? '#7ee87e' : '#ffd700', fontSize: '13px', textAlign: 'center'
-                }),
-                el('div', { text: overBall ? 'Click: swap • Right-click: recolor • Drag: move' : 'Click: swap • Right-click: recolor' }, {
-                    fontSize: '11px', color: '#bbb', textAlign: 'center'
-                })
-            );
+
+            if (hit.kind === 'cells') {
+                const uniquePacks = new Set(hit.cells.map(([x, y]) => {
+                    const val = State.cellAssignments[`${x},${y}`];
+                    return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+                }));
+                const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
+                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText));
+
+                const maxDim = Math.max(380, Math.min(window.innerWidth * 0.85, window.innerHeight * 0.78));
+                const zoomScale = CanvasEngine.getPreviewScale(hit.cells, maxDim, inspectZoom);
+                const previewCanvas = CanvasEngine.renderCellsPreview(hit.cells, CanvasEngine.compositeCanvas, zoomScale);
+                previewCanvas.style.border = '1px solid #444';
+                previewCanvas.style.backgroundColor = '#1e1e1e';
+                tooltip.appendChild(previewCanvas);
+            } else if (hit.kind === 'extra') {
+                const resolvedList = await Promise.all(hit.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
+                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText));
+
+                const firstRes = resolvedList[0];
+                if (firstRes?.img) {
+                    if (hit.isStatic) {
+                        const isSplats = hit.file === 'splats.png';
+                        const hPx = Math.round(48 * inspectZoom);
+                        const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
+                        tooltip.appendChild(el('img', { src: firstRes.url }, {
+                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
+                            border: '1px solid #444', background: '#1e1e1e'
+                        }));
+                    } else if (hit.isSingle) {
+                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                        const rowChildren = [];
+                        if (hit.initialScope !== 'cooldown') {
+                            const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(active, firstRes.url);
+                            rowChildren.push(active);
+                        }
+                        if (hit.initialScope !== 'active') {
+                            const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(inactive, firstRes.url);
+                            rowChildren.push(inactive);
+                        }
+                        tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
+                    } else {
+                        const pxSize = `${Math.round(32 * inspectZoom)}px`;
+                        const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
+                        hit.items.forEach((it, idx) => {
+                            const res = resolvedList[idx];
+                            const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                            if (!res?.img) {
+                                col.appendChild(el('div', { text: 'Default' }, {
+                                    width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                                }));
+                            } else {
+                                const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                                const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                                setSafeBgUrl(a, res.url);
+                                setSafeBgUrl(b, res.url);
+                                col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
+                            }
+                            col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                            pairsRow.appendChild(col);
+                        });
+                        tooltip.appendChild(pairsRow);
+                    }
+                }
+            }
+
+            if (overBall) {
+                tooltip.appendChild(el('div', { text: 'Drag ball to test collisions & speed wake' }, {
+                    fontSize: '10px', color: '#888', textAlign: 'center'
+                }));
+            }
+
             tooltip.style.visibility = 'hidden';
             tooltip.style.display = 'flex';
             positionTooltip(e);
-        };
+        }
+
+        MapPreview.canvas.addEventListener('wheel', e => {
+            if (!isInspectMode || !State.previewHoveredTarget) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const dir = e.deltaY < 0 ? 1 : -1;
+            inspectZoom = Math.max(1.5, Math.min(6.0, Math.round((inspectZoom + dir * 0.5) * 2) / 2));
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+            const overBall = Boolean(MapPreview.findBallAt(px, py));
+            renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, e);
+        }, { passive: false });
 
         MapPreview.canvas.addEventListener('mouseleave', () => {
             lastPreviewPointer = null;
@@ -8059,8 +11428,12 @@
             tooltip.style.left = '-9999px';
 
             if (hit.kind === 'cells') {
+                if (StampMode.isActive) {
+                    StampMode.stampTarget({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
                 if (RecolorBar.isToolMode || e.altKey) {
-                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells });
+                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
                     return;
                 }
                 Dialogs.openCellsPickerSubwindow(
@@ -8071,8 +11444,12 @@
                     () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
                 );
             } else if (hit.kind === 'extra') {
+                if (StampMode.isActive) {
+                    StampMode.stampTarget({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
                 if (RecolorBar.isToolMode || e.altKey) {
-                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope });
+                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
                     return;
                 }
                 Dialogs.openExtraPickerSubwindow(
@@ -8088,6 +11465,14 @@
         MapPreview.canvas.addEventListener('contextmenu', e => {
             e.preventDefault();
             e.stopPropagation();
+            if (StampMode.isActive) {
+                StampMode.exit();
+                return;
+            }
+            if (RecolorBar.isArmed) {
+                RecolorBar.setToolMode(false);
+                return;
+            }
             State.isShiftHeld = e.shiftKey;
             const rect = MapPreview.canvas.getBoundingClientRect();
             const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
@@ -8103,41 +11488,228 @@
             tooltip.style.left = '-9999px';
 
             if (hit.kind === 'cells') {
-                RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells });
+                RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
             } else if (hit.kind === 'extra') {
-                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope });
+                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
             }
         });
 
-        const rightPreviewPane = el('div', {}, {
-            display: isPreviewOpenInit ? 'flex' : 'none',
+        const TABLET_FULL_W = MapPreview.canvas.width + 26;
+
+        const previewTabletBody = el('div', {}, {
+            display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            gap: '5px',
-            borderLeft: '1px solid #383838',
-            paddingLeft: '12px',
-            flexShrink: '0'
+            gap: '6px',
+            width: `${TABLET_FULL_W}px`,
+            backgroundColor: '#23262f',
+            backgroundImage: 'linear-gradient(175deg, #2a2e38 0%, #1e2129 100%)',
+            borderTop: '1px solid #4c5263',
+            borderRight: '1px solid #16181f',
+            borderBottom: '1px solid #12141a',
+            borderLeft: 'none',
+            borderRadius: '0 6px 6px 0',
+            padding: '10px 10px 9px 14px',
+            boxShadow: [
+                'inset 12px 0 18px -8px rgba(0, 0, 0, 0.95)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+                'inset 0 -1px 0 rgba(0, 0, 0, 0.6)',
+                '14px 18px 38px rgba(0, 0, 0, 0.85)'
+            ].join(', '),
+            boxSizing: 'border-box',
+            flexShrink: '0',
+            transform: isPreviewOpenInit ? 'translateX(0)' : 'translateX(-100%)',
+            transition: 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
         }, [previewHeader, previewCanvasWrap, previewCaption]);
 
+        const rightPreviewPane = el('div', {}, {
+            display: 'flex',
+            overflow: 'hidden',
+            flexShrink: '0',
+            padding: '18px 0 24px 0',
+            margin: '-18px 0 -24px 0',
+            maxWidth: isPreviewOpenInit ? `${TABLET_FULL_W}px` : '0px',
+            opacity: isPreviewOpenInit ? '1' : '0',
+            pointerEvents: isPreviewOpenInit ? 'auto' : 'none',
+            transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease ' + (isPreviewOpenInit ? '0s' : '0.16s')
+        }, [previewTabletBody]);
+
+        const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
+            fontSize: '11px',
+            fontWeight: '700',
+            color: '#c2c9db',
+            lineHeight: '1',
+            pointerEvents: 'none',
+            textShadow: '0 1px 2px rgba(0, 0, 0, 0.9)'
+        });
+
+        const knurledPad = el('div', {}, {
+            width: '10px',
+            height: '96px',
+            borderRadius: '3px',
+            backgroundColor: '#16181f',
+            backgroundImage: [
+                'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
+                'radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px)'
+            ].join(', '),
+            backgroundSize: '4px 4px',
+            backgroundPosition: '0 0, 2px 2px',
+            border: '1px solid #0b0c10',
+            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.14)',
+            pointerEvents: 'none'
+        });
+
+        const tabletGripTab = el('div', {
+            title: isPreviewOpenInit ? 'Click or swipe left to retract Live Map Preview' : 'Click or swipe right to pull out Live Map Preview'
+        }, {
+            position: 'relative',
+            zIndex: '3',
+            width: '21px',
+            height: '148px',
+            marginLeft: '-2px',
+            borderRadius: '0 10px 10px 0',
+            backgroundColor: '#282c36',
+            backgroundImage: 'linear-gradient(90deg, #21242d 0%, #353a47 42%, #262a34 100%)',
+            borderTop: '1px solid #6b7388',
+            borderRight: '1px solid #14161d',
+            borderBottom: '1px solid #101217',
+            borderLeft: '1px solid #181a22',
+            boxShadow: [
+                '6px 10px 22px rgba(0, 0, 0, 0.85)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
+                'inset -1px 0 0 rgba(255, 255, 255, 0.1)',
+                'inset 0 -1px 2px rgba(0, 0, 0, 0.65)'
+            ].join(', '),
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '7px',
+            cursor: 'grab',
+            flexShrink: '0',
+            userSelect: 'none',
+            touchAction: 'none'
+        }, [gripChevron, knurledPad]);
+
+        tabletGripTab.addEventListener('mouseenter', () => {
+            gripChevron.style.color = '#ffd700';
+            tabletGripTab.style.borderColor = '#6b738a';
+        });
+        tabletGripTab.addEventListener('mouseleave', () => {
+            gripChevron.style.color = '#c2c9db';
+            tabletGripTab.style.borderTopColor = '#6b7388';
+            tabletGripTab.style.borderRightColor = '#14161d';
+            tabletGripTab.style.borderBottomColor = '#101217';
+            tabletGripTab.style.borderLeftColor = '#181a22';
+        });
+
         const syncPreviewVisibility = async open => {
-            rightPreviewPane.style.display = open ? 'flex' : 'none';
+            previewCb.checked = open;
+            if (StampMode.isActive) StampMode.syncLayout();
+            gripChevron.textContent = open ? '◂' : '▸';
+            tabletGripTab.title = open
+                ? 'Click or swipe left to retract Live Map Preview'
+            : 'Click or swipe right to pull out Live Map Preview';
             try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
             if (open) {
                 await MapPreview.refreshExtras();
                 MapPreview.render();
                 MapPreview.startLoop();
+                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
+                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+                rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
+                rightPreviewPane.style.opacity = '1';
+                rightPreviewPane.style.pointerEvents = 'auto';
+                previewTabletBody.style.transform = 'translateX(0)';
             } else {
+                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
+                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+                rightPreviewPane.style.maxWidth = '0px';
+                rightPreviewPane.style.opacity = '0';
+                rightPreviewPane.style.pointerEvents = 'none';
+                previewTabletBody.style.transform = 'translateX(-100%)';
                 MapPreview.stopLoop();
             }
         };
 
+        let gripDrag = null;
+        tabletGripTab.addEventListener('pointerdown', e => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            gripDrag = {
+                startX: e.clientX,
+                startOpen: previewCb.checked,
+                moved: false,
+                lastRatio: previewCb.checked ? 1 : 0
+            };
+            tabletGripTab.style.cursor = 'grabbing';
+            tabletGripTab.setPointerCapture(e.pointerId);
+        });
+
+        tabletGripTab.addEventListener('pointermove', async e => {
+            if (!gripDrag) return;
+            const dx = e.clientX - gripDrag.startX;
+            if (!gripDrag.moved && Math.abs(dx) >= 6) {
+                gripDrag.moved = true;
+                rightPreviewPane.style.transition = 'none';
+                previewTabletBody.style.transition = 'none';
+                rightPreviewPane.style.opacity = '1';
+                if (!gripDrag.startOpen) {
+                    await MapPreview.refreshExtras();
+                    MapPreview.render();
+                    MapPreview.startLoop();
+                }
+            }
+            if (!gripDrag.moved) return;
+
+            const baseW = gripDrag.startOpen ? TABLET_FULL_W : 0;
+            const curW = Math.max(0, Math.min(TABLET_FULL_W, baseW + dx));
+            const ratio = curW / TABLET_FULL_W;
+            gripDrag.lastRatio = ratio;
+            rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
+            previewTabletBody.style.transform = `translateX(${((ratio - 1) * 100).toFixed(2)}%)`;
+        });
+
+        endGripSwipe = e => {
+            if (!gripDrag) return;
+            if (e?.pointerId !== undefined && tabletGripTab.hasPointerCapture?.(e.pointerId)) {
+                tabletGripTab.releasePointerCapture(e.pointerId);
+            }
+            const { moved, startOpen, lastRatio } = gripDrag;
+            gripDrag = null;
+            tabletGripTab.style.cursor = 'grab';
+
+            if (!moved) {
+                syncPreviewVisibility(!startOpen);
+                return;
+            }
+            const nextOpen = startOpen ? (lastRatio > 0.78) : (lastRatio > 0.18);
+            syncPreviewVisibility(nextOpen);
+        };
+        tabletGripTab.addEventListener('pointerup', endGripSwipe);
+        tabletGripTab.addEventListener('pointercancel', endGripSwipe);
+        tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
+
         previewCb.addEventListener('change', () => syncPreviewVisibility(previewCb.checked));
 
-        modal.style.flexDirection = 'row';
-        modal.style.alignItems = 'stretch';
-        modal.style.gap = '12px';
-        modal.append(leftPane, rightPreviewPane);
-        backdrop.appendChild(modal);
+        modal.append(leftPane);
+
+        const workshopAssembly = el('div', {}, {
+            display: 'flex',
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexShrink: '0',
+            maxWidth: '98vw',
+            maxHeight: '96vh'
+        }, [
+            el('div', {}, { position: 'relative', zIndex: '5', display: 'flex', maxHeight: '96vh' }, [modalBevelShell, StampMode.drawer]),
+            el('div', {}, { position: 'relative', zIndex: '1', marginLeft: '-3px', display: 'flex', alignItems: 'center' }, [rightPreviewPane]),
+            tabletGripTab,
+            StampMode.spacer
+        ]);
+
+        backdrop.appendChild(workshopAssembly);
         document.body.appendChild(backdrop);
 
         const resolveDraftTarget = draftKey => {
@@ -8231,17 +11803,34 @@
 
         const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn', text: 'Texture Workshop' }, {
             backgroundColor: '#2d5a27',
+            backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
             color: '#f0f0f0',
-            border: '1px solid #4c8c44',
+            borderTop: '1px solid #6cb862',
+            borderLeft: '1px solid #5ba352',
+            borderRight: '1px solid #1a3616',
+            borderBottom: '1px solid #142911',
             borderRadius: '4px',
             padding: '7px 14px',
             fontFamily: 'sans-serif',
             fontSize: '14px',
             fontWeight: '600',
             cursor: 'pointer',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.45)',
+            textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
+            boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
+            transition: 'transform 0.06s ease, box-shadow 0.08s ease, filter 0.1s ease',
             whiteSpace: 'nowrap'
         });
+        btn.addEventListener('pointerdown', () => {
+            btn.style.transform = 'translate(1.5px, 1.5px)';
+            btn.style.boxShadow = 'inset 2px 2px 5px rgba(0, 0, 0, 0.85)';
+        });
+        const resetLauncherBtn = () => {
+            btn.style.transform = '';
+            btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
+        };
+        btn.addEventListener('pointerup', resetLauncherBtn);
+        btn.addEventListener('pointerleave', resetLauncherBtn);
+        btn.addEventListener('pointercancel', resetLauncherBtn);
         btn.addEventListener('click', openMixerModal);
 
         const appRoot = document.querySelector('#root, main') || document.body;
