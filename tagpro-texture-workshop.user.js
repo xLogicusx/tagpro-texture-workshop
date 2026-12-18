@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.0',
+        VERSION: '2.0.0.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -3880,15 +3880,15 @@
             const status = getResetCategoryStatus();
             const hasAnyMod = Object.values(status).some(Boolean);
 
-            const selToggleLink = el('button', { text: 'Select All' }, {
-                background: 'none', border: 'none', color: '#8ecae6', cursor: 'pointer', padding: '0', textDecoration: 'underline', fontSize: '12px'
+            const selToggleLink = el('button', { className: 'tp-btn', text: 'Select None' }, {
+                height: '22px', minWidth: '82px', textAlign: 'center', boxSizing: 'border-box',
+                padding: '0 8px', fontSize: '11px', lineHeight: '1', color: '#8ecae6', outline: 'none'
             });
-            const selModLink = el('button', { text: 'Modified Only', disabled: !hasAnyMod }, {
-                background: 'none', border: 'none', color: hasAnyMod ? '#8ce68c' : '#666',
-                cursor: hasAnyMod ? 'pointer' : 'not-allowed', opacity: hasAnyMod ? '1' : '0.5',
-                padding: '0', textDecoration: hasAnyMod ? 'underline' : 'none', fontSize: '12px'
+            const selModLink = el('button', { className: 'tp-btn', text: 'Modified Only', disabled: !hasAnyMod }, {
+                height: '22px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px', lineHeight: '1',
+                color: hasAnyMod ? '#8ce68c' : '#777', outline: 'none'
             });
-            const quickActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [selToggleLink, '•', selModLink]);
+            const quickActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [selToggleLink, selModLink]);
 
             const { dialog, close } = createSubDialog({
                 title: `Reset to ${State.basePack.name}`,
@@ -3920,8 +3920,10 @@
                 { id: 'splats_vortex', label: 'Splats/Gravity Well', desc: `splats.png & gravitywell.png${describeFallback(Config.STATIC_EXTRAS)}`, modified: status.splats_vortex }
             ];
 
-            const listContainer = el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px' });
-            const checkboxes = categories.map(cat => {
+            const listContainer = el('div', {}, {
+                display: 'flex', flexDirection: 'column', borderRadius: '6px', overflow: 'hidden', border: '1px solid #333'
+            });
+            const checkboxes = categories.map((cat, idx) => {
                 const isDisabled = !cat.modified;
                 const defaultChecked = !isDisabled && (savedPrefs ? Boolean(savedPrefs[cat.id]) : true);
 
@@ -3939,7 +3941,9 @@
                 ]);
                 const row = el('label', {}, {
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-                    backgroundColor: '#181818', border: '1px solid #333', borderRadius: '5px', padding: '8px 10px',
+                    backgroundColor: '#181818',
+                    borderTop: idx > 0 ? '1px solid #2b2e36' : 'none',
+                    padding: '8px 10px',
                     opacity: isDisabled ? '0.45' : '1',
                     cursor: isDisabled ? 'not-allowed' : 'pointer'
                 }, [
@@ -3960,6 +3964,8 @@
                 const allActiveChecked = activeBoxes.length > 0 && checkedCount === activeBoxes.length;
 
                 selToggleLink.textContent = allActiveChecked ? 'Select None' : 'Select All';
+                selModLink.disabled = !hasAnyMod || allActiveChecked;
+                selModLink.style.color = !selModLink.disabled ? '#8ce68c' : '#777';
                 confirmBtn.disabled = checkedCount === 0;
                 confirmBtn.textContent = checkedCount > 0 ? `Reset Selected (${checkedCount})` : 'Reset Selected';
             };
@@ -7709,9 +7715,10 @@
                 guardAutoCloseTimer = null;
             }
             safetyCover.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+            safetyCover.style.pointerEvents = open ? 'auto' : 'none';
             if (open) {
                 safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
-                closeBtn.title = 'ARMED: Click rocker to shut off • Click/drag top hinge to close guard';
+                closeBtn.title = 'ARMED: Click rocker to shut off • Click/drag raised guard to close';
                 guardAutoCloseTimer = setTimeout(() => {
                     if (!isPoweringOff) setGuardOpen(false);
                 }, 4000);
@@ -7757,7 +7764,9 @@
             const relY = e.clientY - rect.top;
             let stage = 'guard-open';
             if (isGuardOpen) {
-                stage = relY <= 15 ? 'guard-close' : 'rocker';
+                stage = (e.target === safetyCover || safetyCover.contains(e.target) || relY <= 15)
+                    ? 'guard-close'
+                : 'rocker';
             }
 
             switchDrag = { startY: e.clientY, dragged: false, stage, ratio: 0 };
@@ -8685,8 +8694,8 @@
                     StampMode.exit();
                 } else if (isInspectMode) {
                     setInspectMode(false);
-                } else if (isInspectMode) {
-                    setInspectMode(false);
+                } else if (RecolorBar.isEditing) {
+                    RecolorBar.cancel();
                 } else if (RecolorBar.isArmed) {
                     RecolorBar.setToolMode(false);
                 } else {
