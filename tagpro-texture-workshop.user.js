@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.0.1
+// @version      2.0.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.0.1',
+        VERSION: '2.0.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -3292,7 +3292,8 @@
                     display: flex;
                     align-items: center;
                     justify-content: center;
-                    width: 124px;
+                    min-width: 124px;
+                    flex: 1;
                     box-sizing: border-box;
                     font-family: ui-monospace, 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
                     font-size: 10px;
@@ -5457,7 +5458,7 @@
             } catch (_) {}
 
             const { dialog, header, close } = createSubDialog({
-                title: 'Mix Presets & Share Codes',
+                title: 'Mix Presets',
                 titleColor: '#ffd700',
                 borderColor: '#d4af37',
                 width: savedSize?.w ? `${Math.min(Math.round(window.innerWidth * 0.92), Math.max(420, savedSize.w))}px` : '480px',
@@ -5473,6 +5474,8 @@
             });
 
             Object.assign(dialog.style, {
+                backgroundColor: '#1d2028',
+                backgroundImage: 'linear-gradient(180deg, #191c23 0%, #21242e 100%)',
                 padding: '12px 14px 10px 14px',
                 gap: '10px',
                 ...(savedSize?.h ? { height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(390, savedSize.h))}px` } : {}),
@@ -6350,20 +6353,44 @@
 
             renderBinBar();
             renderPresetList();
+
+            const presetsDeckPlate = el('div', {}, {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '7px',
+                flex: '1',
+                minHeight: '0',
+                backgroundColor: '#373c49',
+                backgroundImage: 'linear-gradient(170deg, #434958 0%, #353a47 52%, #2b2f3b 100%)',
+                borderTop: '1px solid #8891a8',
+                borderLeft: '1px solid #727b91',
+                borderRight: '1px solid #181a21',
+                borderBottom: '1px solid #12141a',
+                borderRadius: '7px',
+                padding: '9px 10px 8px 10px',
+                margin: '2px -4px -2px -4px',
+                boxShadow: [
+                    '0 -4px 10px rgba(0, 0, 0, 0.55)',
+                    '0 6px 14px rgba(0, 0, 0, 0.78)',
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.24)',
+                    'inset 1px 0 0 rgba(255, 255, 255, 0.12)'
+                ].join(', ')
+            }, [
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
+                    nameInput,
+                    groupSelect,
+                    savePresetBtn,
+                    el('div', {}, { width: '1px', height: '18px', backgroundColor: '#565d70', flexShrink: '0', margin: '0 1px' }),
+                    addGroupBtn
+                ]),
+                binBar,
+                presetListBox
+            ]);
+
             dialog.append(
                 codesGrid,
                 statusMsg,
-                el('div', {}, { display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid #3a3a3a', paddingTop: '8px', flex: '1', minHeight: '0' }, [
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
-                        nameInput,
-                        groupSelect,
-                        savePresetBtn,
-                        el('div', {}, { width: '1px', height: '18px', backgroundColor: '#3a3e4a', flexShrink: '0', margin: '0 1px' }),
-                        addGroupBtn
-                    ]),
-                    binBar,
-                    presetListBox
-                ])
+                presetsDeckPlate
             );
         }
 
@@ -7109,18 +7136,18 @@
         });
 
         const modalBevelShell = el('div', {}, {
-            padding: '6px',
-            borderRadius: '13px',
-            background: 'linear-gradient(145deg, #6e7588 0%, #494e5c 38%, #262932 72%, #191b22 100%)',
-            borderTop: '1px solid #a2aac0',
-            borderLeft: '1px solid #8c94aa',
-            borderRight: '1px solid #121419',
-            borderBottom: '1px solid #0d0e12',
+            padding: '9px',
+            borderRadius: '14px',
+            background: 'linear-gradient(145deg, #747b8f 0%, #484d5c 36%, #23262f 70%, #15171e 100%)',
+            borderTop: '1px solid #a8b0c7',
+            borderLeft: '1px solid #9098b0',
+            borderRight: '1px solid #101217',
+            borderBottom: '1px solid #0b0c10',
             boxShadow: [
                 '0 26px 60px rgba(0, 0, 0, 0.92)',
                 '0 6px 18px rgba(0, 0, 0, 0.7)',
-                'inset 0 1px 1px rgba(255, 255, 255, 0.35)',
-                'inset -1px -1px 2px rgba(0, 0, 0, 0.75)'
+                'inset 0 1px 1px rgba(255, 255, 255, 0.38)',
+                'inset -2px -2px 4px rgba(0, 0, 0, 0.85)'
             ].join(', '),
             width: 'fit-content',
             maxWidth: '97vw',
@@ -7266,7 +7293,7 @@
                 refreshBottomBars();
                 CanvasEngine.rebuildComposite();
                 redrawMainCanvas();
-                if (previewCb.checked) {
+                if (isPreviewOpen) {
                     await MapPreview.refreshExtras();
                     MapPreview.render();
                 } else {
@@ -7921,24 +7948,47 @@
         const tooltip = el('div', {}, {
             all: 'initial', position: 'fixed', left: '-9999px', top: '-9999px', pointerEvents: 'none',
             display: 'none', flexDirection: 'column', alignItems: 'center', gap: '6px', width: 'max-content',
-            fontFamily: 'sans-serif', color: '#e5e5e5', backgroundColor: '#16181d', border: '2px solid #d4af37',
-            borderRadius: '6px', padding: '10px', boxShadow: '0 6px 20px rgba(0,0,0,0.85)', zIndex: '10002'
+            fontFamily: 'sans-serif', color: '#e5e5e5',
+            backgroundColor: '#1a1d24',
+            backgroundImage: 'linear-gradient(165deg, #232731 0%, #15171d 100%)',
+            border: '1.5px solid #d4af37',
+            borderRadius: '8px',
+            padding: '9px 10px',
+            boxShadow: '0 12px 32px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(0,0,0,0.65)',
+            zIndex: '10002'
         });
         document.body.appendChild(tooltip);
         const prevBodyOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
 
+        let isInspectPinned = false;
+
         function positionTooltip(e) {
-            const pad = 16;
+            if (isInspectPinned) return;
             tooltip.style.left = '0px';
             tooltip.style.top = '0px';
             const { width: w, height: h } = tooltip.getBoundingClientRect();
-            let left = e.clientX + pad;
-            let top = e.clientY + pad;
-            if (left + w > window.innerWidth - 10) left = e.clientX - w - pad;
-            if (top + h > window.innerHeight - 10) top = e.clientY - h - pad;
+
+            const overPreview = Boolean(State.previewHoveredTarget);
+            const refRect = overPreview
+            ? previewCanvasWrap.getBoundingClientRect()
+            : canvasWrap.getBoundingClientRect();
+
+            let left;
+            if (overPreview) {
+                // Dock cleanly to the left of the Live Map Preview so the preview stays 100% uncovered
+                left = refRect.left - w - 12;
+                if (left < 8) left = Math.min(window.innerWidth - w - 8, refRect.right + 12);
+            } else {
+                // Dock cleanly to the right of the main grid so the grid stays 100% uncovered
+                left = refRect.right + 12;
+                if (left + w > window.innerWidth - 8) left = Math.max(8, refRect.left - w - 12);
+            }
+
+            let top = e.clientY - Math.round(h * 0.45);
+            top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
             tooltip.style.left = `${Math.max(8, left)}px`;
-            tooltip.style.top = `${Math.max(8, top)}px`;
+            tooltip.style.top = `${top}px`;
             tooltip.style.visibility = 'visible';
         }
 
@@ -8273,7 +8323,7 @@
 
                 itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
                 itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
-                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#191b20'));
+                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#373c4a'));
 
                 const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
                 const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
@@ -8458,9 +8508,12 @@
 
                 if (isAllDefault) {
                     Object.assign(groupBox.style, {
-                        backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
-                        padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
-                        justifyContent: 'space-between', gap: '10px', cursor: 'pointer'
+                        backgroundColor: '#232631',
+                        borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                        borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                        borderRadius: '6px', padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
+                        justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
+                        boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)'
                     });
 
                     attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
@@ -8469,7 +8522,7 @@
                     });
 
                     groupBox.append(
-                        el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                        el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd', textShadow: '0 -1px 0 rgba(0, 0, 0, 0.9)' }),
                         el('div', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' })
                     );
                     animBar.appendChild(groupBox);
@@ -8477,8 +8530,11 @@
                 }
 
                 Object.assign(groupBox.style, {
-                    backgroundColor: '#141414', border: '2px solid #444', borderRadius: '6px',
-                    padding: '6px', display: 'flex', flexDirection: 'column', gap: '5px', cursor: 'pointer'
+                    backgroundColor: '#121318',
+                    borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                    borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                    borderRadius: '6px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '5px', cursor: 'pointer',
+                    boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.08)'
                 });
 
                 const itemsRow = el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' });
@@ -8511,9 +8567,13 @@
                     });
 
                     const itemBox = el('div', { className: 'tp-anim-item-box', 'data-file': item.file }, {
-                        backgroundColor: '#191b20', border: '1px solid #2e313a', borderRadius: '4px', padding: '4px',
+                        backgroundColor: '#373c4a',
+                        backgroundImage: 'linear-gradient(160deg, #454b5c 0%, #313542 58%, #282b36 100%)',
+                        border: '1px solid',
+                        borderColor: '#7a8299 #14161c #101217 #687085',
+                        borderRadius: '4px', padding: '4px',
                         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '3px',
-                        boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.35)'
+                        boxShadow: '0 3px 7px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.2)'
                     }, [pair, caption]);
 
                     attachFileDropZone(itemBox, [item.file], async res => {
@@ -8546,10 +8606,21 @@
                         return;
                     }
                     const isSplats = item.file === 'splats.png';
+                    const isGw = item.file === 'gravitywell.png';
                     const thumb = el('div', {}, {
                         height: '44px', width: isSplats ? '154px' : '44px',
                         backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', imageRendering: 'pixelated',
-                        border: '1px solid #333', backgroundColor: '#1e1e1e', boxSizing: 'border-box', flexShrink: '0'
+                        border: '1px solid',
+                        borderColor: isGw
+                        ? '#596073 #14161c #101217 #4b5163'
+                        : '#7a8299 #14161c #101217 #687085',
+                        borderRadius: '4px',
+                        backgroundColor: isGw ? '#232630' : '#353a47',
+                        backgroundImage: isGw
+                        ? 'none'
+                        : 'linear-gradient(160deg, #434959 0%, #2e323e 100%)',
+                        boxSizing: 'border-box', flexShrink: '0',
+                        boxShadow: '0 3px 7px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, ' + (isGw ? '0.14' : '0.22') + ')'
                     });
                     setSafeBgUrl(thumb, res.url);
                     thumbHolder.appendChild(thumb);
@@ -8565,12 +8636,15 @@
                 ]);
 
                 const isLegacyGw = item.file === 'gravitywell.png';
-                const baseSlotBg = isLegacyGw ? '#262932' : '#141414';
-                const baseSlotBorder = isLegacyGw ? '#4c5161' : '#444';
+                const baseSlotBg = isLegacyGw ? '#282c38' : '#232631';
                 const slotBox = el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
-                    backgroundColor: baseSlotBg, border: `2px solid ${baseSlotBorder}`, borderRadius: '6px',
+                    backgroundColor: baseSlotBg,
+                    borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                    borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                    borderRadius: '6px',
                     padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
-                    opacity: isLegacyGw ? '0.82' : '1'
+                    boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)',
+                    opacity: isLegacyGw ? '0.86' : '1'
                 }, [
                     labelCol,
                     thumbHolder
@@ -8601,7 +8675,7 @@
 
                 slotBox.addEventListener('mousemove', positionTooltip);
                 slotBox.addEventListener('mouseleave', () => {
-                    slotBox.style.borderColor = baseSlotBorder;
+                    slotBox.style.borderColor = '#0b0c10 #4c5263 #4c5263 #0b0c10';
                     slotBox.style.backgroundColor = baseSlotBg;
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
@@ -8740,6 +8814,7 @@
         });
 
         mainCanvas.addEventListener('mouseleave', () => {
+            if (isInspectPinned) return;
             State.hoveredCell = null;
             tooltip.style.display = 'none';
             tooltip.style.left = '-9999px';
@@ -8748,6 +8823,15 @@
         });
 
         mainCanvas.addEventListener('click', e => {
+            if (isInspectMode) {
+                isInspectPinned = !isInspectPinned;
+                if (!isInspectPinned) {
+                    updateTooltipContent();
+                    positionTooltip(e);
+                }
+                return;
+            }
+
             State.isShiftHeld = e.shiftKey;
             const active = getActiveSelection();
             if (!active) return;
@@ -8808,6 +8892,7 @@
             Storage.setOnQuotaExceeded(null);
             RecolorBar.destroy();
             tooltip.remove();
+            document.getElementById('tp-stamp-wire-svg')?.remove();
             backdrop.remove();
             document.body.style.overflow = prevBodyOverflow;
         }
@@ -8831,7 +8916,7 @@
                     pointerDownOnMainBackdrop = false;
                     return;
                 }
-                cleanupModal();
+                triggerPowerOff();
             }
             pointerDownOnMainBackdrop = false;
         });
@@ -9597,7 +9682,7 @@
                         mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
                     });
                     redrawMainCanvas();
-                    if (previewCb.checked) MapPreview.render();
+                    if (isPreviewOpen) MapPreview.render();
                 } else if (activeTarget.kind === 'extra') {
                     const T = Config.TILE_SIZE;
                     const scope = state.frameScope || 'all';
@@ -9706,7 +9791,7 @@
                             }
                         }, 140);
                     }
-                    if (previewCb.checked) MapPreview.render();
+                    if (isPreviewOpen) MapPreview.render();
                 }
             }
 
@@ -9832,14 +9917,14 @@
                     if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
                     CanvasEngine.rebuildComposite();
                     redrawMainCanvas();
-                    if (previewCb.checked) MapPreview.render();
+                    if (isPreviewOpen) MapPreview.render();
                 } else if (activeTarget.kind === 'extra') {
                     for (const item of activeTarget.items) {
                         State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
                     }
                     if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
                     refreshBottomBars();
-                    if (previewCb.checked) {
+                    if (isPreviewOpen) {
                         await MapPreview.refreshExtras();
                         MapPreview.render();
                     }
@@ -10299,6 +10384,18 @@
                 }, 130);
             };
 
+            const stampModePill = el('span', { text: 'STAMP' }, {
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '9.5px',
+                fontWeight: '800',
+                letterSpacing: '0.6px',
+                color: '#0e1a11',
+                backgroundColor: '#7ee87e',
+                borderRadius: '3px',
+                padding: '1.5px 5px',
+                flexShrink: '0',
+                boxShadow: '0 0 6px rgba(126, 232, 126, 0.5)'
+            });
             const drawerTitle = el('strong', { text: 'Stamp Source' }, {
                 fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
             });
@@ -10308,7 +10405,7 @@
             const drawerHeader = el('div', {}, {
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
                 borderBottom: '1px solid #2e4a32', paddingBottom: '6px'
-            }, [drawerTitle, changeBtn, doneBtn]);
+            }, [stampModePill, drawerTitle, changeBtn, doneBtn]);
 
             const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
                 display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
@@ -10408,14 +10505,21 @@
                 gap: '8px',
                 width: drawerWidth + 'px',
                 backgroundColor: '#1a241c',
-                backgroundImage: 'linear-gradient(175deg, #212e24 0%, #151d17 100%)',
-                borderTop: '1px solid #5ba352',
-                borderRight: '2px solid #4c8c44',
-                borderBottom: '1px solid #162618',
+                backgroundImage: 'linear-gradient(168deg, #27382b 0%, #1b261e 48%, #121a14 100%)',
+                borderTop: '2px solid #75bd6c',
+                borderRight: '3px solid #356330',
+                borderBottom: '3px solid #0e1710',
                 borderLeft: 'none',
-                borderRadius: '0 8px 8px 0',
-                padding: '10px 12px 9px 14px',
-                boxShadow: 'inset 12px 0 18px -8px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(160, 255, 165, 0.16), 14px 16px 36px rgba(0, 0, 0, 0.88)',
+                borderRadius: '0 11px 11px 0',
+                padding: '10px 13px 10px 15px',
+                boxShadow: [
+                    'inset 12px 0 18px -8px rgba(0, 0, 0, 0.94)',
+                    'inset 0 1px 1px rgba(195, 255, 200, 0.28)',
+                    'inset -1px -2px 2px rgba(0, 0, 0, 0.8)',
+                    'inset 0 0 0 2px rgba(16, 24, 18, 0.65)',
+                    '14px 18px 38px rgba(0, 0, 0, 0.9)',
+                    '0 4px 10px rgba(0, 0, 0, 0.7)'
+                ].join(', '),
                 boxSizing: 'border-box',
                 flexShrink: '0',
                 transform: 'translateX(-100%)',
@@ -10436,6 +10540,303 @@
                 opacity: '0',
                 transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
             }, [drawerBody]);
+            let conduitActivity = 0.06; // 0..1 ambient signal level (0.04-0.10 idle, 0.6-1.0 burst)
+            let conduitBurstUntil = 0;
+            let conduitRaf = null;
+            const conduitMotes = Array.from({ length: 18 }, (_, idx) => ({
+                t: (idx / 18),
+                dir: idx % 2 === 0 ? 1 : -1,
+                speed: 0.14 + (idx % 5) * 0.045,
+                phase: idx * 1.7,
+                size: 1.2 + (idx % 3) * 0.45
+            }));
+            const conduitPackets = []; // { t, dir, speed, alpha }
+
+            const conduitCanvas = el('canvas', { id: 'tp-stamp-wire-svg' }, {
+                position: 'fixed',
+                inset: '0',
+                width: '100vw',
+                height: '100vh',
+                pointerEvents: 'none',
+                zIndex: '10006'
+            });
+            const cCtx = conduitCanvas.getContext('2d');
+            backdrop.appendChild(conduitCanvas);
+
+            const getConduitPoints = () => {
+                if (typeof stampToolBtn === 'undefined' || !stampToolBtn.isConnected || !modalBevelShell.isConnected) return null;
+                const btnR = stampToolBtn.getBoundingClientRect();
+                const shellR = modalBevelShell.getBoundingClientRect();
+                const faceR = modal.getBoundingClientRect();
+                const deckR = topBar.getBoundingClientRect();
+                const bodyR = drawerBody.getBoundingClientRect();
+                if (!btnR.width || !shellR.width || !faceR.width || !deckR.width) return null;
+
+                const xStart = Math.round(btnR.left + btnR.width * 0.5);
+                const yStart = Math.round(btnR.top);
+                const yChannel = yStart - 10;
+                const deckRight = Math.round(deckR.right - 1);
+                const xLower = Math.round(faceR.right + (shellR.right - faceR.right) * 0.52);
+                const yLowerChannel = yChannel + 9;
+                const yDock = source && bodyR.height
+                ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
+                : Math.round(shellR.top + shellR.height * 0.42);
+
+                return {
+                    deckRight,
+                    xLower,
+                    yChannel,
+                    yLowerChannel,
+                    pts: [
+                        { x: xStart, y: yStart },
+                        { x: xStart, y: yChannel },
+                        { x: deckRight, y: yChannel },
+                        // Hidden Z-axis drop inside the cliff wall (occluded between deckRight and xLower)
+                        { x: xLower, y: yLowerChannel },
+                        { x: xLower, y: yDock },
+                        { x: Math.round(shellR.right), y: yDock }
+                    ]
+                };
+            };
+
+            const samplePolyline = (pts, segLens, totalLen, u) => {
+                const targetDist = Math.max(0, Math.min(1, u)) * totalLen;
+                let acc = 0;
+                for (let i = 0; i < segLens.length; i++) {
+                    const len = segLens[i];
+                    if (acc + len >= targetDist || i === segLens.length - 1) {
+                        const localT = len > 0 ? (targetDist - acc) / len : 0;
+                        return {
+                            x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
+                            y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT
+                        };
+                    }
+                    acc += len;
+                }
+                return pts[0];
+            };
+
+            const triggerConduitPulse = (direction = 'to-tablet', intensity = 0.85) => {
+                conduitActivity = Math.max(conduitActivity, intensity);
+                conduitBurstUntil = performance.now() + 750;
+                conduitPackets.push({
+                    t: direction === 'to-tablet' ? 0 : 1,
+                    dir: direction === 'to-tablet' ? 1 : -1,
+                    speed: 1.55 + Math.random() * 0.45,
+                    alpha: 1.0
+                });
+            };
+
+            let lastConduitTs = performance.now();
+            const tickConduit = now => {
+                conduitRaf = requestAnimationFrame(tickConduit);
+                if (!conduitCanvas.isConnected) {
+                    cancelAnimationFrame(conduitRaf);
+                    return;
+                }
+                const dt = Math.min(0.05, (now - lastConduitTs) / 1000);
+                lastConduitTs = now;
+
+                const dpr = window.devicePixelRatio || 1;
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                if (conduitCanvas.width !== Math.round(w * dpr) || conduitCanvas.height !== Math.round(h * dpr)) {
+                    conduitCanvas.width = Math.round(w * dpr);
+                    conduitCanvas.height = Math.round(h * dpr);
+                }
+                cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                cCtx.clearRect(0, 0, w, h);
+
+                const geom = getConduitPoints();
+                if (!geom) return;
+                const { pts, deckRight, xLower, yChannel, yLowerChannel } = geom;
+
+                const isActive = Boolean(source);
+                const baseTarget = isActive ? (0.44 + 0.08 * Math.sin(now / 850)) : 0.0;
+                if (now > conduitBurstUntil) {
+                    conduitActivity += (baseTarget - conduitActivity) * Math.min(1, dt * 4.5);
+                }
+
+                // Clip into two separate visible segments so the Z-axis turn inside the cliff wall is physically interrupted:
+                // 1) Upper deck horizontal run up to deckRight
+                // 2) Lower side-wall channel emerging cleanly at (xLower, yLowerChannel)
+                cCtx.save();
+                cCtx.beginPath();
+                cCtx.rect(0, 0, deckRight, yChannel + 5);
+                cCtx.rect(xLower - 4, yLowerChannel - 1, w - (xLower - 4), h - (yLowerChannel - 1));
+                cCtx.clip();
+
+                const tracePath = () => {
+                    cCtx.beginPath();
+                    pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
+                };
+
+                cCtx.lineCap = 'butt';
+                cCtx.lineJoin = 'miter';
+                cCtx.miterLimit = 3;
+
+                // Outer chamfered lip (catches warm amber glint when energized)
+                tracePath();
+                cCtx.strokeStyle = isActive
+                    ? `rgba(255, 206, 84, ${(0.18 + conduitActivity * 0.22).toFixed(3)})`
+                    : 'rgba(255, 255, 255, 0.16)';
+                cCtx.lineWidth = 7.0;
+                cCtx.stroke();
+
+                // Inner trench shadow wall
+                tracePath();
+                cCtx.strokeStyle = '#181b22';
+                cCtx.lineWidth = 5.6;
+                cCtx.stroke();
+
+                // Deep dark trench floor
+                tracePath();
+                cCtx.strokeStyle = '#07080b';
+                cCtx.lineWidth = 4.6;
+                cCtx.stroke();
+
+                // 2. Warm amber filament + soft energized halo tucked inside the floor
+                if (isActive) {
+                    cCtx.save();
+                    tracePath();
+                    cCtx.strokeStyle = `rgba(255, 196, 54, ${(0.22 + conduitActivity * 0.28).toFixed(3)})`;
+                    cCtx.shadowColor = '#ffb703';
+                    cCtx.shadowBlur = 6 + conduitActivity * 8;
+                    cCtx.lineWidth = 2.6;
+                    cCtx.stroke();
+                    cCtx.restore();
+                }
+
+                const filamentAlpha = isActive ? (0.72 + conduitActivity * 0.28) : 0.62;
+                tracePath();
+                cCtx.strokeStyle = isActive
+                    ? `rgba(255, 224, 115, ${filamentAlpha.toFixed(3)})`
+                    : `rgba(214, 146, 34, ${filamentAlpha.toFixed(3)})`;
+                cCtx.lineWidth = isActive ? 1.5 : 1.35;
+                cCtx.stroke();
+
+                // Overhanging upper-left machined lip: occludes the top-left edge of the amber core & 45° elbow for recessed depth
+                cCtx.save();
+                cCtx.translate(-1.35, -1.55);
+                tracePath();
+                cCtx.strokeStyle = '#181b22';
+                cCtx.lineWidth = 2.6;
+                cCtx.stroke();
+                cCtx.translate(-0.7, -0.75);
+                tracePath();
+                cCtx.strokeStyle = 'rgba(22, 25, 32, 0.85)';
+                cCtx.lineWidth = 1.6;
+                cCtx.stroke();
+                cCtx.restore();
+
+                // Machined retaining straps holding the fiber-optic inside the long horizontal trench
+                const strapSpacing = 96;
+                for (let sx = pts[0].x + 58; sx < deckRight - 24; sx += strapSpacing) {
+                    cCtx.fillStyle = '#2d313d';
+                    cCtx.fillRect(sx - 2, yChannel - 3.6, 4, 7.2);
+                    cCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+                    cCtx.fillRect(sx - 2, yChannel - 3.6, 4, 1);
+                    cCtx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+                    cCtx.fillRect(sx - 2, yChannel + 2.6, 4, 1.2);
+                }
+
+                // Terminal contact pads + recessed tunnel entry/exit shadow caps
+                const startPt = pts[0];
+                const endPt = pts[pts.length - 1];
+
+                // Start terminal (top of Stamp button) + warm bounce spill onto button top edge
+                if (isActive) {
+                    const startSpill = cCtx.createRadialGradient(startPt.x, startPt.y, 0, startPt.x, startPt.y, 11);
+                    startSpill.addColorStop(0, `rgba(255, 210, 90, ${(0.45 + conduitActivity * 0.35).toFixed(3)})`);
+                    startSpill.addColorStop(1, 'rgba(255, 180, 40, 0)');
+                    cCtx.fillStyle = startSpill;
+                    cCtx.beginPath();
+                    cCtx.arc(startPt.x, startPt.y, 11, 0, Math.PI * 2);
+                    cCtx.fill();
+                }
+                cCtx.fillStyle = isActive ? '#ffe073' : '#a67222';
+                cCtx.beginPath();
+                cCtx.arc(startPt.x, startPt.y, isActive ? 2.5 : 2.0, 0, Math.PI * 2);
+                cCtx.fill();
+
+                // Optical coupler housing at the Stamp tablet dock (bridges amber conduit -> emerald tablet)
+                cCtx.fillStyle = '#141816';
+                cCtx.fillRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+                cCtx.strokeStyle = isActive ? '#7ee87e' : '#3a423d';
+                cCtx.lineWidth = 1;
+                cCtx.strokeRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+                if (isActive) {
+                    const dockSpill = cCtx.createRadialGradient(endPt.x + 1, endPt.y, 0, endPt.x + 1, endPt.y, 14);
+                    dockSpill.addColorStop(0, `rgba(126, 232, 126, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`);
+                    dockSpill.addColorStop(0.5, 'rgba(255, 200, 70, 0.25)');
+                    dockSpill.addColorStop(1, 'rgba(126, 232, 126, 0)');
+                    cCtx.fillStyle = dockSpill;
+                    cCtx.beginPath();
+                    cCtx.arc(endPt.x + 1, endPt.y, 14, 0, Math.PI * 2);
+                    cCtx.fill();
+                }
+
+                // Tunnel mouth shadows at the cliff entry (deckRight, yChannel) & lower emergence (xLower, yLowerChannel)
+                cCtx.fillStyle = '#07080b';
+                cCtx.fillRect(deckRight - 2.5, yChannel - 2.5, 3, 5);
+                cCtx.fillRect(xLower - 2.5, yLowerChannel - 1, 5, 3);
+
+                const segLens = [];
+                let totalLen = 0;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+                    segLens.push(l);
+                    totalLen += l;
+                }
+                if (totalLen <= 1) {
+                    cCtx.restore();
+                    return;
+                }
+
+                // 3. Tiny cloudy bidirectional signal motes (active when Stamp Mode is on)
+                if (isActive && conduitActivity > 0.01) {
+                    const visibleCount = Math.max(8, Math.round(conduitMotes.length * Math.min(1, 0.35 + conduitActivity * 0.85)));
+                    for (let i = 0; i < visibleCount; i++) {
+                        const m = conduitMotes[i];
+                        m.t = (m.t + m.dir * m.speed * (0.75 + conduitActivity * 0.95) * dt + 1) % 1;
+                        const fade = 0.5 + 0.5 * Math.sin(now / 380 + m.phase);
+                        const edgeFade = Math.sin(m.t * Math.PI);
+                        const alpha = fade * edgeFade * (0.45 + conduitActivity * 0.5);
+                        if (alpha <= 0.03) continue;
+                        const pos = samplePolyline(pts, segLens, totalLen, m.t);
+                        const grad = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, m.size * 2.2);
+                        grad.addColorStop(0, `rgba(255, 236, 150, ${alpha.toFixed(3)})`);
+                        grad.addColorStop(1, 'rgba(255, 180, 40, 0)');
+                        cCtx.fillStyle = grad;
+                        cCtx.beginPath();
+                        cCtx.arc(pos.x, pos.y, m.size * 2.2, 0, Math.PI * 2);
+                        cCtx.fill();
+                    }
+                }
+
+                // 4. Directional bright burst packets (Workshop <-> Tablet)
+                for (let i = conduitPackets.length - 1; i >= 0; i--) {
+                    const pkt = conduitPackets[i];
+                    pkt.t += pkt.dir * pkt.speed * dt;
+                    if (pkt.t < 0 || pkt.t > 1) {
+                        conduitPackets.splice(i, 1);
+                        continue;
+                    }
+                    const pos = samplePolyline(pts, segLens, totalLen, pkt.t);
+                    const glow = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 7);
+                    glow.addColorStop(0, 'rgba(255, 248, 200, 0.95)');
+                    glow.addColorStop(0.45, 'rgba(255, 196, 54, 0.65)');
+                    glow.addColorStop(1, 'rgba(255, 180, 40, 0)');
+                    cCtx.fillStyle = glow;
+                    cCtx.beginPath();
+                    cCtx.arc(pos.x, pos.y, 7, 0, Math.PI * 2);
+                    cCtx.fill();
+                }
+                cCtx.restore();
+            };
+            conduitRaf = requestAnimationFrame(tickConduit);
+            const updateStampWire = () => {};
+
             const stampLayoutSpacer = el('div', {}, {
                 width: '0px',
                 minWidth: '0px',
@@ -10457,7 +10858,7 @@
                 drawerBody.style.width = drawerWidth + 'px';
                 if (source) {
                     drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
-                    setSpacerWidth(previewCb.checked ? 0 : drawerWidth);
+                    setSpacerWidth(isPreviewOpen ? 0 : drawerWidth);
                 }
 
                 const parentEl = drawerWrap.parentElement;
@@ -10466,6 +10867,7 @@
                 const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
                 drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
                 drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
+                updateStampWire();
             };
 
             const ASPECT_RATIO = 11 / 16;
@@ -10696,8 +11098,9 @@
                     drawerWrap.style.opacity = '1';
                     drawerWrap.style.pointerEvents = 'auto';
                     drawerBody.style.transform = 'translateX(0)';
-                    setSpacerWidth(previewCb.checked ? 0 : drawerWidth);
+                    setSpacerWidth(isPreviewOpen ? 0 : drawerWidth);
                     requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
+                    setTimeout(updateStampWire, 300);
                 } else {
                     drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
                     drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -10724,6 +11127,7 @@
                 source = nextSource;
                 syncUI();
                 buildSourcePreview(nextSource);
+                triggerConduitPulse('to-tablet', 0.95);
             };
 
             const exit = () => {
@@ -10733,16 +11137,24 @@
             };
 
             changeBtn.addEventListener('click', () => {
+                triggerConduitPulse('to-button', 0.85);
                 if (source && source.kind === 'preset') {
                     Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
                 } else {
                     Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
                 }
             });
-            doneBtn.addEventListener('click', exit);
+            doneBtn.addEventListener('click', () => {
+                triggerConduitPulse('to-button', 0.8);
+                exit();
+            });
 
             async function stampTarget(target, coords = null) {
                 if (!source || !target) return;
+
+                const isSingleStamp = (target.kind === 'cells' && target.cells.length === 1)
+                || (target.kind === 'extra' && target.items.length === 1);
+                triggerConduitPulse('to-tablet', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
 
                 if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
                     const puffCount = 6;
@@ -10894,15 +11306,37 @@
             boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
         }, bgButtons.map(x => x.btn));
 
-        const previewCb = el('input', { type: 'checkbox', checked: isPreviewOpenInit }, {
-            accentColor: '#3a7bd5', cursor: 'pointer', margin: '0', verticalAlign: 'middle'
+        let isPreviewOpen = isPreviewOpenInit;
+        const previewBtnLabel = el('span', { text: 'Preview' }, {
+            display: 'inline-block', transition: 'transform 0.08s ease', lineHeight: '1'
         });
-        const previewToggleLabel = el('label', { title: 'Toggle Live Map Preview' }, {
-            display: 'inline-flex', alignItems: 'center', gap: '4px', height: '24px', boxSizing: 'border-box', margin: '0',
-            fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
-            padding: '0 7px', backgroundColor: '#2a2a2a', border: '1px solid #555', borderRadius: '4px', lineHeight: '1',
-            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06)'
-        }, [previewCb, el('span', { text: 'Preview' }, { lineHeight: '1' })]);
+        const previewToggleBtn = el('button', {
+            type: 'button',
+            className: 'tp-btn',
+            title: 'Toggle Live Map Preview'
+        }, {
+            height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
+            fontWeight: '600', lineHeight: '1', outline: 'none'
+        }, [previewBtnLabel]);
+
+        const syncPreviewButtonStyle = () => {
+            const active = isPreviewOpen;
+            previewToggleBtn.style.borderTopColor = active ? '#3a3014' : '#6e7587';
+            previewToggleBtn.style.borderLeftColor = active ? '#3a3014' : '#5e6475';
+            previewToggleBtn.style.borderRightColor = active ? '#5c4b1e' : '#23262f';
+            previewToggleBtn.style.borderBottomColor = active ? '#5c4b1e' : '#1b1e26';
+            previewToggleBtn.style.color = active ? '#ffe866' : '#e2e5ed';
+            previewToggleBtn.style.textShadow = active ? '0 0 7px rgba(255, 215, 0, 0.65)' : '0 -1px 0 rgba(0, 0, 0, 0.85)';
+            previewToggleBtn.style.backgroundColor = active ? '#382d12' : '#2c303a';
+            previewToggleBtn.style.backgroundImage = active
+                ? 'radial-gradient(circle at 54% 52%, rgba(255, 215, 0, 0.34), rgba(32, 25, 9, 0.96))'
+            : 'linear-gradient(155deg, #363b47 0%, #262932 100%)';
+            previewToggleBtn.style.boxShadow = active
+                ? 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)'
+            : '1px 2px 3px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.1)';
+            previewBtnLabel.style.transform = active ? 'translate(2px, 2px)' : 'translate(0, 0)';
+        };
+        syncPreviewButtonStyle();
 
         const makeToolIcon = pathHtml => {
             const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
@@ -10957,16 +11391,16 @@
             if (isInspectMode) {
                 if (StampMode.isActive) StampMode.exit();
                 if (RecolorBar.isToolMode) RecolorBar.close();
+            } else {
+                isInspectPinned = false;
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
             }
             inspectLed.classList.toggle('is-amber', isInspectMode);
             inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
             inspectToolBtn.style.borderColor = isInspectMode ? '#ffd700' : '';
             inspectToolBtn.style.color = isInspectMode ? '#ffe866' : '';
             inspectToolBtn.style.backgroundColor = isInspectMode ? '#2b2616' : '';
-            if (!isInspectMode) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-            }
             RecolorBar.syncCursors();
         };
         inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
@@ -10993,7 +11427,7 @@
 
         const viewGroup = el('div', {}, {
             display: 'flex', alignItems: 'center', gap: '6px'
-        }, [bgGroup, previewToggleLabel]);
+        }, [bgGroup, previewToggleBtn]);
 
         const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
         const topBarWidth = deckTotalWidth;
@@ -11016,12 +11450,15 @@
             el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
         ]);
         const headerRightCluster = el('div', {}, {
-            display: 'flex', flexDirection: 'row', alignItems: 'stretch', gap: '6px', flexShrink: '0',
+            display: 'flex', flexDirection: 'row', alignItems: 'stretch', alignSelf: 'stretch', gap: '6px', flex: '1', minWidth: '156px',
             marginTop: '2px'
         }, [uploadStatusPill, closeBtn]);
         const headerTopRow = el('div', {}, {
-            display: 'flex', alignItems: 'stretch', justifyContent: 'space-between', gap: '6px', width: '100%'
+            display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', width: '100%',
+            paddingBottom: '13px'
         }, [title, centerControls, headerRightCluster]);
+        title.style.alignSelf = 'stretch';
+        title.style.marginBottom = '-6px';
         const controls = el('div', {}, {
             display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
             boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
@@ -11035,23 +11472,45 @@
             makeToolbarSep(),
             applyExportBtn
         ]);
+        centerControls.style.alignSelf = 'stretch';
         const topBar = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
-            width: topBarWidth, maxWidth: '100%'
+            alignSelf: 'stretch', margin: '-10px -12px 0 -12px', boxSizing: 'border-box',
+            backgroundColor: '#3f4452',
+            backgroundImage: 'linear-gradient(170deg, #4d5363 0%, #3b404e 58%, #2e323e 100%)',
+            borderTop: '1px solid #969fb5',
+            borderLeft: '1px solid #80889e',
+            borderRight: '1px solid #1b1d24',
+            borderBottom: '3px solid #101217',
+            borderRadius: '7px 7px 3px 3px',
+            padding: '10px 12px 7px 12px',
+            boxShadow: [
+                '0 6px 12px rgba(0, 0, 0, 0.78)',
+                '0 2px 3px rgba(0, 0, 0, 0.9)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
+                'inset 1px 0 0 rgba(255, 255, 255, 0.14)'
+            ].join(', '),
+            position: 'relative',
+            zIndex: '2'
         }, [headerTopRow, controls]);
         const footerLegend = el('div', {}, {
             display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '6px 14px', fontSize: '11px',
-            color: '#999', backgroundColor: '#16171b', border: '1px solid #2c2e36', borderRadius: '5px',
-            padding: '5px 10px', marginTop: 'auto', width: topBarWidth, maxWidth: '100%', boxSizing: 'border-box'
+            color: '#9aa2b8', backgroundColor: '#16181e',
+            borderTop: '1px solid #0d0e12', borderLeft: '1px solid #0d0e12',
+            borderRight: '1px solid #484e5e', borderBottom: '1px solid #484e5e',
+            borderRadius: '5px', padding: '5px 10px', marginTop: 'auto', width: topBarWidth, maxWidth: '100%', boxSizing: 'border-box',
+            boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.88), 0 1px 0 rgba(255, 255, 255, 0.08)',
+            textShadow: '0 -1px 0 rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.08)'
         }, [
-            el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700' }), ' Swap Group']),
-            el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e' }), ' Single Tile / Frame']),
-            el('span', {}, {}, [el('b', { text: 'Right / Alt + Click:' }, { color: '#00e5ff' }), ' Recolor']),
-            el('span', {}, {}, [el('b', { text: 'Shift + Apply:' }, { color: '#7ab8ff' }), ' Export / Download'])
+            el('span', {}, {}, [el('b', { text: 'Click:' }, { color: '#ffd700', textShadow: '0 0 6px rgba(255, 215, 0, 0.35)' }), ' Swap Group']),
+            el('span', {}, {}, [el('b', { text: 'Shift + Click:' }, { color: '#7ee87e', textShadow: '0 0 6px rgba(126, 232, 126, 0.35)' }), ' Single Tile / Frame']),
+            el('span', {}, {}, [el('b', { text: 'Right / Alt + Click:' }, { color: '#00e5ff', textShadow: '0 0 6px rgba(0, 229, 255, 0.35)' }), ' Recolor']),
+            el('span', {}, {}, [el('b', { text: 'Shift + Apply:' }, { color: '#7ab8ff', textShadow: '0 0 6px rgba(122, 184, 255, 0.35)' }), ' Export / Download'])
         ]);
 
         const leftPane = el('div', {}, {
-            display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px', flexShrink: '0'
+            display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px',
+            width: deckTotalWidth, flexShrink: '0'
         }, [topBar, workshopNotice, RecolorBar.bar, canvasWrap, animBar, staticExtrasBar, footerLegend]);
         leftPane.addEventListener('wheel', e => {
             if (!isInspectMode) return;
@@ -11092,7 +11551,10 @@
 
         const previewCaption = el('div', {
             text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
-        }, { fontSize: '11px', color: '#b5bac7', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.15' });
+        }, {
+            fontSize: '11px', color: '#9ea5b8', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.2',
+            textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.12)'
+        });
 
         function syncClutterButtons() {
             const c = MapPreview.isCluttered;
@@ -11195,7 +11657,15 @@
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
             borderBottom: '1px solid #333', paddingBottom: '5px'
         }, [
-            el('strong', { text: 'Live Map Preview' }, { fontSize: '13px', color: '#ffd700' }),
+            el('strong', { text: 'LIVE MAP PREVIEW' }, {
+                fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                fontSize: '13.5px',
+                fontWeight: '800',
+                letterSpacing: '0.8px',
+                color: '#c8b472',
+                textShadow: '0 -1px 1px rgba(0, 0, 0, 0.98), 0 1px 0 rgba(255, 255, 255, 0.16)',
+                userSelect: 'none'
+            }),
             el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
         ]);
 
@@ -11338,6 +11808,7 @@
         }, { passive: false });
 
         MapPreview.canvas.addEventListener('mouseleave', () => {
+            if (isInspectPinned) return;
             lastPreviewPointer = null;
             State.previewHoveredTarget = null;
             MapPreview.setHoveredTile(null);
@@ -11412,6 +11883,15 @@
         MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
 
         MapPreview.canvas.addEventListener('click', e => {
+            if (isInspectMode) {
+                isInspectPinned = !isInspectPinned;
+                if (!isInspectPinned) {
+                    updateTooltipContent();
+                    positionTooltip(e);
+                }
+                return;
+            }
+
             e.stopPropagation();
             if (suppressNextClick) {
                 suppressNextClick = false;
@@ -11608,7 +12088,8 @@
         });
 
         const syncPreviewVisibility = async open => {
-            previewCb.checked = open;
+            isPreviewOpen = open;
+            syncPreviewButtonStyle();
             if (StampMode.isActive) StampMode.syncLayout();
             gripChevron.textContent = open ? '◂' : '▸';
             tabletGripTab.title = open
@@ -11643,9 +12124,9 @@
             e.stopPropagation();
             gripDrag = {
                 startX: e.clientX,
-                startOpen: previewCb.checked,
+                startOpen: isPreviewOpen,
                 moved: false,
-                lastRatio: previewCb.checked ? 1 : 0
+                lastRatio: isPreviewOpen ? 1 : 0
             };
             tabletGripTab.style.cursor = 'grabbing';
             tabletGripTab.setPointerCapture(e.pointerId);
@@ -11695,7 +12176,7 @@
         tabletGripTab.addEventListener('pointercancel', endGripSwipe);
         tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
 
-        previewCb.addEventListener('change', () => syncPreviewVisibility(previewCb.checked));
+        previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
 
         modal.append(leftPane);
 
@@ -11713,6 +12194,7 @@
             StampMode.spacer
         ]);
 
+        workshopAssembly.style.visibility = 'hidden';
         backdrop.appendChild(workshopAssembly);
         document.body.appendChild(backdrop);
 
@@ -11745,6 +12227,7 @@
 
         HistoryManager.push();
         await syncAllUI(false);
+        workshopAssembly.style.visibility = 'visible';
 
         const draftKeys = Object.keys(State.recolorDrafts || {});
         if (draftKeys.length > 0) {
@@ -11798,7 +12281,7 @@
                 };
             }
         }
-        if (previewCb.checked) MapPreview.startLoop();
+        if (isPreviewOpen) MapPreview.startLoop();
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
