@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.3
+// @version      2.0.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.3',
+        VERSION: '2.0.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -9954,7 +9954,7 @@
                     fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
                     fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
                     backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
-                    padding: '1px 5px', minWidth: '34px', textAlign: 'center',
+                    padding: '1px 0', width: '46px', boxSizing: 'border-box', textAlign: 'center',
                     boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
                 });
 
@@ -10794,6 +10794,15 @@
                 redrawMainCanvas();
                 refreshAnimHighlights();
                 if (hasRestoredDraft) {
+                    if (workshopNotice.dataset.isDraftBanner === 'true') {
+                        delete workshopNotice.dataset.isDraftBanner;
+                        workshopNotice.onclick = null;
+                        workshopNotice.style.display = 'none';
+                        if (workshopNoticeTimer) {
+                            clearTimeout(workshopNoticeTimer);
+                            workshopNoticeTimer = null;
+                        }
+                    }
                     flashInfoToast('↺ Restored unsaved draft');
                     renderLivePreview();
                 }
