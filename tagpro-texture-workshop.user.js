@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.4
+// @version      2.0.5
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.4',
+        VERSION: '2.0.5',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -192,10 +192,6 @@
 
         isExtraModified(file) {
             const assigned = this.extraAssignments[file] ?? null;
-            if (this.presetBaseline) {
-                const baseVal = file in this.presetBaseline.extras ? this.presetBaseline.extras[file] : null;
-                return assigned !== baseVal;
-            }
             const base = this.basePack;
             if (!base) return false;
             if (base.slug === Config.CUSTOM_SLUG) {
@@ -213,9 +209,7 @@
         isTilesModified() {
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) {
-                    const key = `${x},${y}`;
-                    const expected = this.presetBaseline ? this.presetBaseline.cells[key] : this.basePackIndex;
-                    if (this.cellAssignments[key] !== expected) return true;
+                    if (this.cellAssignments[`${x},${y}`] !== this.basePackIndex) return true;
                 }
             }
             return false;
@@ -4227,7 +4221,8 @@
         async function gatherExportableEntries() {
             const basePack = State.basePack;
             const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
-            const tilesNeedsHost = State.isTilesModified() || tilesIsLocal;
+            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            const tilesNeedsHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             const tilesHash = tilesNeedsHost ? await Storage.computeCanvasHash(CanvasEngine.compositeCanvas) : null;
             const cachedTilesUrl = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
             const defaultTilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
@@ -4237,8 +4232,8 @@
             const list = [{
                 filename: 'tiles.png',
                 formLabel: 'Tiles',
-                sourceName: State.isTilesModified() ? 'Custom Mix' : basePack.name,
-                modified: State.isTilesModified(),
+                sourceName: tilesNeedsHost ? 'Custom Mix' : basePack.name,
+                modified: tilesNeedsHost,
                 needsUpload: tilesNeedsHost && !cachedTilesUrl,
                 hasUrlBox: tilesNeedsHost,
                 hash: tilesHash,
@@ -7830,7 +7825,8 @@
         async function syncUploadStatusPill() {
             const seq = ++hashCheckSeq;
             const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
-            const tilesNeedCheck = State.isTilesModified() || tilesIsLocal;
+            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            const tilesNeedCheck = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             const localExtras = State.getModifiedLocalExtras();
 
             matchedTilesUrl = null;
@@ -8167,8 +8163,9 @@
         });
         undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
-        presetsBtn.addEventListener('click', () => {
-            if (RecolorBar.isToolMode) RecolorBar.close();
+        presetsBtn.addEventListener('click', async () => {
+            if (RecolorBar.isEditing) await RecolorBar.commit();
+            else if (RecolorBar.isToolMode) RecolorBar.close();
             Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter);
         });
         const triggerApplyOrExport = async (forceManualDialog = false) => {
