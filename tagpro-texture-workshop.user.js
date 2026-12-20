@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.2
+// @version      2.0.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.2',
+        VERSION: '2.0.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1223,6 +1223,7 @@
         }
 
         function rebuildComposite() {
+            cachedFloorPattern = null;
             compositeCtx.clearRect(0, 0, compositeCanvas.width, compositeCanvas.height);
             const pendingCustomUrls = new Set();
 
@@ -1451,13 +1452,24 @@
             }
         })();
 
+        let cachedFloorPattern = null;
+        let cachedFloorTileKey = '';
+
         function drawBackdrop(targetCtx, w, h) {
             if (bgMode === 'floor') {
                 const T = Config.TILE_SIZE;
-                for (let py = 0; py < h; py += T) {
-                    for (let px = 0; px < w; px += T) {
-                        targetCtx.drawImage(compositeCanvas, 13 * T, 4 * T, T, T, px, py, T, T);
-                    }
+                const floorKey = String(State.cellAssignments['13,4']);
+                if (!cachedFloorPattern || cachedFloorTileKey !== floorKey) {
+                    const tileC = document.createElement('canvas');
+                    tileC.width = T;
+                    tileC.height = T;
+                    tileC.getContext('2d').drawImage(compositeCanvas, 13 * T, 4 * T, T, T, 0, 0, T, T);
+                    cachedFloorPattern = targetCtx.createPattern(tileC, 'repeat');
+                    cachedFloorTileKey = floorKey;
+                }
+                if (cachedFloorPattern) {
+                    targetCtx.fillStyle = cachedFloorPattern;
+                    targetCtx.fillRect(0, 0, w, h);
                 }
             } else {
                 targetCtx.fillStyle = bgMode === 'light' ? '#d4d4d4' : '#121212';
@@ -2225,15 +2237,19 @@
 
         function drawTintedSprite(tex, hexColor, x, y, scale, rotRad, alpha) {
             if (!tex?.width || !tex?.height || alpha <= 0.01 || scale <= 0.005) return;
+            const w = tex.width * scale;
+            const h = tex.height * scale;
+            const halfSpan = (w > h ? w : h) * 0.75;
+            if (x + halfSpan < 0 || x - halfSpan > canvas.width || y + halfSpan < 0 || y - halfSpan > canvas.height) return;
+
             const typeKey = tex === MapPreview._particleSprites?.fire ? 'f' : 'p';
             const sprite = getTintedSprite(tex, typeKey, hexColor);
-            const w = sprite.width * scale;
-            const h = sprite.height * scale;
-            ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+            ctx.globalAlpha = alpha >= 1 ? 1 : alpha;
             ctx.translate(x, y);
             if (rotRad) ctx.rotate(rotRad);
             ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            if (rotRad) ctx.rotate(-rotRad);
+            ctx.translate(-x, -y);
             ctx.globalAlpha = 1;
         }
 
@@ -2446,6 +2462,7 @@
                     const curRad = Math.max(0, 240 - inwardDist);
                     const px = gvCx + Math.cos(ringAng) * curRad;
                     const py = gvCy + Math.sin(ringAng) * curRad;
+                    if (px < -16 || px > canvas.width + 16 || py < -16 || py > canvas.height + 16) continue;
                     const rotSpeedRad = ((90 + hash01(i, cycle + 15.8) * 90) * Math.PI) / 180;
                     const rot = ringAng + Math.PI + rotSpeedRad * life * age;
                     const scale = 0.5 + (0.15 - 0.5) * age;
@@ -7548,6 +7565,7 @@
                 refreshBottomBars();
                 CanvasEngine.rebuildComposite();
                 redrawMainCanvas();
+                syncSpecimenWellBackdrops();
                 if (isPreviewOpen) {
                     await MapPreview.refreshExtras();
                     MapPreview.render();
@@ -8286,7 +8304,7 @@
         const workshopNotice = el('div', {}, {
             display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
             backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '5px',
-            padding: '6px 10px', fontSize: '11px', color: '#ffd166', lineHeight: '1.35',
+            padding: '6px 10px', marginBottom: '-6px', fontSize: '11px', color: '#ffd166', lineHeight: '1.35',
             width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', boxSizing: 'border-box', cursor: 'pointer'
         });
         workshopNotice.title = 'Click to dismiss';
@@ -8822,12 +8840,26 @@
 
                 const itemsRow = el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' });
                 group.items.forEach(item => {
-                    const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, { aspectRatio: '1 / 1' });
-                    const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { aspectRatio: '1 / 1' });
-                    const caption = el('div', { text: item.short }, { fontSize: '10px', color: '#999' });
+                    const makeSpecimenWell = spriteEl => el('div', { className: 'tp-specimen-well' }, {
+                        aspectRatio: '1 / 1',
+                        padding: '2px',
+                        borderRadius: '3px',
+                        backgroundColor: '#121318',
+                        borderTop: '1px solid #08090c',
+                        borderLeft: '1px solid #08090c',
+                        borderRight: '1px solid #596073',
+                        borderBottom: '1px solid #596073',
+                        boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
+                        boxSizing: 'border-box',
+                        display: 'flex'
+                    }, [spriteEl]);
+
+                    const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, { width: '100%', height: '100%' });
+                    const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '100%', height: '100%' });
+                    const caption = el('div', { text: item.short }, { fontSize: '10px', color: '#aeb5c7' });
                     const pair = el('div', {}, {
-                        display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2px', width: '100%', position: 'relative'
-                    }, [activeDiv, inactiveDiv]);
+                        display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '3px', width: '100%', position: 'relative'
+                    }, [makeSpecimenWell(activeDiv), makeSpecimenWell(inactiveDiv)]);
 
                     const renderDefaultSlot = () => {
                         activeDiv.style.backgroundColor = '#181818';
@@ -8891,22 +8923,32 @@
                     const isSplats = item.file === 'splats.png';
                     const isGw = item.file === 'gravitywell.png';
                     const thumb = el('div', {}, {
-                        height: '44px', width: isSplats ? '154px' : '44px',
-                        backgroundSize: '100% 100%', backgroundRepeat: 'no-repeat', imageRendering: 'pixelated',
-                        border: '1px solid',
-                        borderColor: isGw
-                        ? '#596073 #14161c #101217 #4b5163'
-                        : '#7a8299 #14161c #101217 #687085',
-                        borderRadius: '4px',
-                        backgroundColor: isGw ? '#232630' : '#353a47',
-                        backgroundImage: isGw
-                        ? 'none'
-                        : 'linear-gradient(160deg, #434959 0%, #2e323e 100%)',
-                        boxSizing: 'border-box', flexShrink: '0',
-                        boxShadow: '0 3px 7px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, ' + (isGw ? '0.14' : '0.22') + ')'
+                        width: '100%',
+                        height: '100%',
+                        backgroundSize: '100% 100%',
+                        backgroundRepeat: 'no-repeat',
+                        imageRendering: 'pixelated'
                     });
                     setSafeBgUrl(thumb, res.url);
-                    thumbHolder.appendChild(thumb);
+
+                    const thumbWell = el('div', { className: 'tp-specimen-well' }, {
+                        height: '44px',
+                        width: isSplats ? '158px' : '44px',
+                        padding: '2px',
+                        borderRadius: '4px',
+                        backgroundColor: '#121318',
+                        borderTop: '1px solid #08090c',
+                        borderLeft: '1px solid #08090c',
+                        borderRight: '1px solid #596073',
+                        borderBottom: '1px solid #596073',
+                        boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
+                        boxSizing: 'border-box',
+                        flexShrink: '0',
+                        display: 'flex'
+                    }, [thumb]);
+
+                    thumbHolder.appendChild(thumbWell);
+                    syncSpecimenWellBackdrops();
                 });
 
                 const labelCol = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }, [
@@ -9017,6 +9059,7 @@
 
                 staticExtrasBar.appendChild(slotBox);
             });
+            syncSpecimenWellBackdrops();
             if (typeof RecolorBar !== 'undefined') RecolorBar.syncCursors();
         }
 
@@ -9089,9 +9132,13 @@
         window.addEventListener('keydown', onKeyChange);
         window.addEventListener('keyup', onKeyChange);
 
+        let cachedMainRect = null;
+        const getMainRect = () => cachedMainRect || (cachedMainRect = mainCanvas.getBoundingClientRect());
+        mainCanvas.addEventListener('pointerenter', () => { cachedMainRect = mainCanvas.getBoundingClientRect(); });
+
         mainCanvas.addEventListener('mousemove', e => {
             State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            const rect = mainCanvas.getBoundingClientRect();
+            const rect = getMainRect();
             const scaleX = mainCanvas.width / rect.width;
             const scaleY = mainCanvas.height / rect.height;
             const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
@@ -9121,10 +9168,10 @@
         let suppressNextMainClick = false;
         const clonedStrokeKeys = new Set();
 
-        let cloneStrokeQueue = Promise.resolve();
+        const activeSwipePromises = new Set();
         const applyCloneAtPointer = e => {
             State.isShiftHeld = e.shiftKey;
-            const rect = mainCanvas.getBoundingClientRect();
+            const rect = getMainRect();
             const scaleX = mainCanvas.width / rect.width;
             const scaleY = mainCanvas.height / rect.height;
             const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
@@ -9132,28 +9179,29 @@
             State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
 
             const active = getActiveSelection();
-            if (!active) return cloneStrokeQueue;
-            const unseenCells = active.cells.filter(([x, y]) => !clonedStrokeKeys.has(`${x},${y}`));
-            if (!unseenCells.length) return cloneStrokeQueue;
+            if (!active) return Promise.resolve();
+            const unseenCells = active.cells.filter(([x, y]) => !clonedStrokeKeys.has(x + ',' + y));
+            if (!unseenCells.length) return Promise.resolve();
 
-            unseenCells.forEach(([x, y]) => clonedStrokeKeys.add(`${x},${y}`));
+            unseenCells.forEach(([x, y]) => clonedStrokeKeys.add(x + ',' + y));
             const subTarget = { kind: 'cells', title: active.title, cells: unseenCells };
-            if (StampMode.isTargetAlreadyMatching(subTarget)) return cloneStrokeQueue;
+            if (StampMode.isTargetAlreadyMatching(subTarget)) return Promise.resolve();
 
             cloneDragDirty = true;
             StampMode.pulsePress();
             redrawMainCanvas();
 
             const coords = { x: e.clientX, y: e.clientY };
-            cloneStrokeQueue = cloneStrokeQueue.then(() =>
-                                                     StampMode.stampTarget(subTarget, coords, true)
-                                                    );
-            return cloneStrokeQueue;
+            const p = StampMode.stampTarget(subTarget, coords, true);
+            activeSwipePromises.add(p);
+            p.finally(() => activeSwipePromises.delete(p));
+            return p;
         };
 
         mainCanvas.addEventListener('pointerdown', async e => {
             if (e.button !== 0 || !StampMode.isActive) return;
             e.preventDefault();
+            cachedMainRect = mainCanvas.getBoundingClientRect();
             isCloneDragging = true;
             cloneDragDirty = false;
             suppressNextMainClick = true;
@@ -9174,11 +9222,12 @@
             }
             isCloneDragging = false;
             clonedStrokeKeys.clear();
-            await cloneStrokeQueue;
+            if (activeSwipePromises.size > 0) {
+                await Promise.all(Array.from(activeSwipePromises));
+            }
             if (cloneDragDirty) {
                 cloneDragDirty = false;
-                HistoryManager.push();
-                syncUndoRedoButtons();
+                await syncAllUI(true);
             }
         };
         mainCanvas.addEventListener('pointerup', endCloneDrag);
@@ -9297,7 +9346,6 @@
         const RecolorBar = (() => {
             let isToolMode = false;
             let activeTarget = null;
-            let isPoppedOut = false;
             let barBorderTimer = null;
             let toastTimer = null;
             let scopePulseActive = false;
@@ -9314,7 +9362,6 @@
                 }, 700);
             };
             let previewRafPending = false;
-            let thumbSyncTimer = null;
 
             let initialParams = null;
             let savedMetaSnapshot = null;
@@ -9347,12 +9394,51 @@
                 tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
             });
 
-            const gripHandle = el('span', { text: '⋮⋮', title: 'Drag to pop out / move Recolor bar' }, {
-                color: '#888', fontSize: '13px', cursor: 'grab', userSelect: 'none', paddingRight: '4px'
+            const targetBadge = el('span', { text: 'No target selected' }, {
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '11.5px',
+                fontWeight: '700',
+                letterSpacing: '0.45px',
+                lineHeight: '1.2',
+                color: '#ffe866',
+                textShadow: '0 0 6px rgba(255, 232, 102, 0.45)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                minWidth: '0'
             });
-            const targetBadge = el('strong', { text: 'No target selected' }, {
-                fontSize: '12px', color: '#ffd700', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: '0'
-            });
+
+            const targetHeaderCluster = el('div', {}, {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                minWidth: '0'
+            }, [
+                el('span', { text: 'RECOLORING' }, {
+                    fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                    fontSize: '11.5px',
+                    fontWeight: '800',
+                    letterSpacing: '1.1px',
+                    color: '#9ad8e6',
+                    textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(140, 246, 255, 0.24)',
+                    userSelect: 'none',
+                    flexShrink: '0'
+                }),
+                el('div', {}, {
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    backgroundColor: '#0d1117',
+                    borderTop: '1px solid #06080b',
+                    borderLeft: '1px solid #06080b',
+                    borderRight: '1px solid #3f5c6b',
+                    borderBottom: '1px solid #3f5c6b',
+                    borderRadius: '4px',
+                    padding: '3.5px 10px',
+                    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.1)',
+                    minWidth: '0'
+                }, [targetBadge])
+            ]);
+
             const saveToast = el('span', {}, {
                 display: 'none', fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
                 border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
@@ -9465,9 +9551,6 @@
                 mixedPopover.style.display = 'flex';
             });
 
-            const dockBtn = el('button', { className: 'tp-btn', text: '📌 Dock', title: 'Dock Recolor bar back into top bar' }, {
-                padding: '2px 7px', fontSize: '11px', display: 'none', whiteSpace: 'nowrap'
-            });
             const revertOpenBtn = el('button', {
                 className: 'tp-btn',
                 text: '↺ Revert',
@@ -9556,7 +9639,7 @@
 
             const bayInnerWrap = el('div', {}, {
                 position: 'relative',
-                padding: '10px 0px 0px 0px'
+                padding: '0px 0px 15px 0px'
             }, [barInner]);
 
             const bayWrap = el('div', {}, {
@@ -9569,7 +9652,7 @@
                 marginRight: '-12px',
                 height: '0px',
                 marginTop: '-10px',
-                marginBottom: '-10px',
+                marginBottom: '0px',
                 backgroundColor: 'transparent',
                 boxSizing: 'border-box'
             }, [bayInnerWrap]);
@@ -9589,20 +9672,20 @@
                     bayWrap.style.display = 'block';
                     bayWrap.style.overflow = 'hidden';
                     bayWrap.style.height = 'auto';
-                    const targetH = bayInnerWrap.offsetHeight || 124;
-                    const halfShift = Math.round(targetH / 2);
+                    const targetH = bayInnerWrap.offsetHeight || 139;
+                    const halfShift = Math.round((targetH - 15) / 2);
 
                     bayWrap.style.height = '0px';
                     bayWrap.style.marginTop = '-10px';
-                    bayWrap.style.marginBottom = '-10px';
+                    bayWrap.style.marginBottom = '0px';
                     barInner.style.transform = `translateY(-${halfShift}px)`;
                     bar.style.transform = 'scale(0.985, 0.94)';
                     bar.style.filter = 'brightness(0.45)';
                     barCastShadow.style.opacity = '0';
 
                     const a1 = bayWrap.animate([
-                        { height: '0px', marginBottom: '-10px' },
-                        { height: `${targetH}px`, marginBottom: '0px' }
+                        { height: '0px', marginBottom: '0px' },
+                        { height: `${targetH}px`, marginBottom: '-20px' }
                     ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
                     const a2 = barInner.animate([
@@ -9624,7 +9707,7 @@
                     a1.onfinish = () => {
                         bayAnims = [];
                         bayWrap.style.height = `${targetH}px`;
-                        bayWrap.style.marginBottom = '0px';
+                        bayWrap.style.marginBottom = '-20px';
                         bayWrap.style.overflow = 'visible';
                         barInner.style.transform = 'translateY(0px)';
                         bar.style.transform = 'scale(1, 1)';
@@ -9634,13 +9717,13 @@
                         if (onComplete) onComplete();
                     };
                 } else {
-                    const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 124;
-                    const halfShift = Math.round(currentH / 2);
+                    const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 139;
+                    const halfShift = Math.round((currentH - 15) / 2);
                     bayWrap.style.overflow = 'hidden';
 
                     const a1 = bayWrap.animate([
-                        { height: `${currentH}px`, marginBottom: '0px' },
-                        { height: '0px', marginBottom: '-10px' }
+                        { height: `${currentH}px`, marginBottom: '-20px' },
+                        { height: '0px', marginBottom: '0px' }
                     ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
                     const a2 = barInner.animate([
@@ -9663,7 +9746,7 @@
                         bayAnims = [];
                         bayWrap.style.display = 'none';
                         bayWrap.style.height = '0px';
-                        bayWrap.style.marginBottom = '-10px';
+                        bayWrap.style.marginBottom = '0px';
                         barInner.style.transform = `translateY(-${halfShift}px)`;
                         bar.style.transform = 'scale(0.985, 0.94)';
                         bar.style.filter = 'brightness(0.45)';
@@ -9674,118 +9757,296 @@
                 }
             };
 
-            function dockInline() {
-                isPoppedOut = false;
-                dockBtn.style.display = 'none';
-                barCastShadow.style.display = 'block';
-                Object.assign(bar.style, {
-                    position: 'static', left: '', top: '', width: '100%',
-                    boxShadow: [
+            const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
+            window.addEventListener('beforeunload', onBeforeUnloadFlush);
+
+            function flashSavedFeedback(savedName, pulsePayload = null) {
+                if (pulsePayload) triggerTargetSavePulse(pulsePayload);
+                saveToast.textContent = `✓ Saved ${savedName}`;
+                saveToast.style.color = '#8ce68c';
+                saveToast.style.backgroundColor = '#1c3320';
+                saveToast.style.borderColor = '#3c6e44';
+                saveToast.style.display = 'inline-block';
+                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    saveToast.style.opacity = '0';
+                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+                }, 1900);
+
+                bar.style.transition = 'border-color 0.15s ease, box-shadow 0.15s ease';
+                bar.style.borderColor = '#5cb85c';
+                bar.style.boxShadow = '0 0 14px rgba(92, 184, 92, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34)';
+                if (barBorderTimer) clearTimeout(barBorderTimer);
+                barBorderTimer = setTimeout(() => {
+                    bar.style.borderColor = '';
+                    bar.style.borderTop = '1.5px solid #80f6ff';
+                    bar.style.borderLeft = '1.5px solid #4adcf0';
+                    bar.style.borderRight = '1.5px solid #134a54';
+                    bar.style.borderBottom = '3px solid #0e1015';
+                    bar.style.boxShadow = [
                         'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
                         'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
                         'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
-                    ].join(', ')
-                });
+                    ].join(', ');
+                }, 700);
             }
 
-            function popOutAt(left, top) {
-                isPoppedOut = true;
-                dockBtn.style.display = 'inline-block';
-                Object.assign(bar.style, {
-                    position: 'fixed',
-                    left: `${Math.max(8, Math.min(window.innerWidth - 560, left))}px`,
-                    top: `${Math.max(8, Math.min(window.innerHeight - 130, top))}px`,
-                    width: '550px',
-                    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.85)'
-                });
-                barCastShadow.style.display = 'none';
+            function flashInfoToast(msg) {
+                saveToast.textContent = msg;
+                saveToast.style.color = '#8ecae6';
+                saveToast.style.backgroundColor = '#182633';
+                saveToast.style.borderColor = '#3a7bd5';
+                saveToast.style.display = 'inline-block';
+                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    saveToast.style.opacity = '0';
+                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+                }, 2200);
             }
 
-            dockBtn.addEventListener('click', dockInline);
-            const onWinResizeClamp = () => {
-                if (!isPoppedOut) return;
-                const rect = bar.getBoundingClientRect();
-                popOutAt(rect.left, rect.top);
-            };
-            const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
-            window.addEventListener('resize', onWinResizeClamp);
-            window.addEventListener('beforeunload', onBeforeUnloadFlush);
+            const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
+                const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
+                const defDeg = valToDeg(defaultVal);
 
-            let dragStart = null;
-            gripHandle.addEventListener('pointerdown', e => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                const rect = bar.getBoundingClientRect();
-                dragStart = { mouseX: e.clientX, mouseY: e.clientY, boxX: rect.left, boxY: rect.top };
-                gripHandle.style.cursor = 'grabbing';
-                gripHandle.setPointerCapture(e.pointerId);
-            });
-            gripHandle.addEventListener('pointermove', e => {
-                if (!dragStart) return;
-                const dx = e.clientX - dragStart.mouseX;
-                const dy = e.clientY - dragStart.mouseY;
-                if (!isPoppedOut && Math.hypot(dx, dy) >= 12) {
-                    popOutAt(dragStart.boxX + dx, dragStart.boxY + dy);
-                } else if (isPoppedOut) {
-                    popOutAt(dragStart.boxX + dx, dragStart.boxY + dy);
-                }
-            });
-            const endGripDrag = e => {
-                if (e?.pointerId !== undefined && gripHandle.hasPointerCapture?.(e.pointerId)) {
-                    gripHandle.releasePointerCapture(e.pointerId);
-                }
-                dragStart = null;
-                gripHandle.style.cursor = 'grab';
-            };
-            gripHandle.addEventListener('pointerup', endGripDrag);
-            gripHandle.addEventListener('pointercancel', endGripDrag);
-
-            const makeSlider = (label, min, max, step, unit, defaultVal, getter, setter) => {
-                const valSpan = el('span', { text: `${getter()}${unit}` }, { fontSize: '11px', color: '#bbb', minWidth: '38px', textAlign: 'right' });
-                const input = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(getter()) }, {
-                    flex: '1', accentColor: '#ffd700', cursor: 'pointer', minWidth: '70px'
+                const valSpan = el('span', { text: getter() + unit }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '10px', fontWeight: '700', color: '#a8dadc',
+                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                    padding: '1px 5px', minWidth: '40px', textAlign: 'center',
+                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)'
                 });
-                const resetThis = () => {
-                    if (getter() === defaultVal) return;
-                    setter(defaultVal);
-                    input.value = String(defaultVal);
-                    valSpan.textContent = `${defaultVal}${unit}`;
-                    scheduleLivePreview();
+
+                const arcRing = el('div', {}, {
+                    position: 'absolute', inset: '0', borderRadius: '50%', pointerEvents: 'none',
+                    webkitMaskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)',
+                    maskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)'
+                });
+
+                const pointerPip = el('div', {}, {
+                    position: 'absolute', top: '3px', left: '50%', width: '2px', height: '6px',
+                    marginLeft: '-1px', borderRadius: '1px', backgroundColor: '#80f6ff',
+                    boxShadow: '0 0 5px rgba(0, 229, 255, 0.95)', pointerEvents: 'none'
+                });
+
+                const knobCap = el('div', {}, {
+                    position: 'relative', width: '22px', height: '22px', borderRadius: '50%',
+                    backgroundColor: '#2c313d',
+                    backgroundImage: 'linear-gradient(145deg, #4b5263 0%, #2d323e 48%, #1a1d24 100%)',
+                    borderTop: '1px solid #9aa3ba', borderLeft: '1px solid #828ba3',
+                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                    boxShadow: '2px 3px 5px rgba(0,0,0,0.92), inset 0 1px 1px rgba(255,255,255,0.32)',
+                    transformOrigin: 'center center', pointerEvents: 'none'
+                }, [pointerPip]);
+
+                const knobWell = el('div', {
+                    title: 'Drag up/down (Shift = fine) • Scroll to nudge (Shift = fine) • Double-click or right-click to reset ' + label
+                }, {
+                    position: 'relative', width: '32px', height: '32px', borderRadius: '50%',
+                    backgroundColor: '#101218',
+                    borderTop: '1px solid #08090c', borderLeft: '1px solid #08090c',
+                    borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
+                    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.08)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'grab', touchAction: 'none', flexShrink: '0'
+                }, [arcRing, knobCap]);
+
+                const renderKnobVisual = () => {
+                    const v = getter();
+                    const deg = valToDeg(v);
+                    const mod = v !== defaultVal;
+                    valSpan.textContent = v + unit;
+                    valSpan.style.color = mod ? '#ffe866' : '#9fb3c8';
+                    valSpan.style.borderColor = mod ? '#6e5a24' : '#262b36';
+                    knobCap.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
+
+                    if (isHue) {
+                        arcRing.style.background = 'conic-gradient(from 225deg, #ff3b30 0deg, #ffd60a 45deg, #34c759 90deg, #00e5ff 135deg, #0a84ff 180deg, #bf5af2 225deg, #ff3b30 270deg, transparent 270deg 360deg)';
+                        pointerPip.style.backgroundColor = mod ? '#ffe866' : '#80f6ff';
+                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(255,232,102,0.95)' : '0 0 5px rgba(0,229,255,0.85)';
+                    } else {
+                        const sA = (Math.min(deg, defDeg) + 135).toFixed(1);
+                        const eA = (Math.max(deg, defDeg) + 135).toFixed(1);
+                        const col = mod ? '#00e5ff' : '#4a5568';
+                        arcRing.style.background = 'conic-gradient(from 225deg, #1b202b 0deg ' + sA + 'deg, ' + col + ' ' + sA + 'deg ' + eA + 'deg, #1b202b ' + eA + 'deg 270deg, transparent 270deg 360deg)';
+                        pointerPip.style.backgroundColor = mod ? '#80f6ff' : '#9aa3ba';
+                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(0,229,255,0.95)' : 'none';
+                    }
                 };
+
                 const applyVal = raw => {
                     const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
                     if (clamped === getter()) return;
                     setter(clamped);
-                    input.value = String(clamped);
-                    valSpan.textContent = `${clamped}${unit}`;
+                    renderKnobVisual();
                     scheduleLivePreview();
                 };
-                input.addEventListener('input', () => applyVal(Number(input.value)));
-                const wrap = el('label', { title: `Scroll to nudge (±${step}${unit}, Shift ±${step * 5}${unit}) • Right-click or double-click to reset ${label}` }, {
-                    display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: '#ccc'
+
+                const resetThis = () => {
+                    if (getter() === defaultVal) return;
+                    setter(defaultVal);
+                    renderKnobVisual();
+                    scheduleLivePreview();
+                };
+
+                let drag = null;
+                knobWell.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault(); e.stopPropagation();
+                    drag = { x: e.clientX, y: e.clientY, accum: getter() };
+                    knobWell.style.cursor = 'grabbing';
+                    knobWell.setPointerCapture(e.pointerId);
+                });
+                knobWell.addEventListener('pointermove', e => {
+                    if (!drag) return;
+                    const dy = e.clientY - drag.y;
+                    drag.y = e.clientY;
+                    drag.accum = Math.max(min, Math.min(max, drag.accum - dy * ((max - min) / 280) * (e.shiftKey ? 0.5 : 1)));
+                    applyVal(drag.accum);
+                });
+                const endDrag = e => {
+                    if (!drag) return;
+                    if (e?.pointerId !== undefined && knobWell.hasPointerCapture?.(e.pointerId)) knobWell.releasePointerCapture(e.pointerId);
+                    drag = null; knobWell.style.cursor = 'grab';
+                };
+                knobWell.addEventListener('pointerup', endDrag);
+                knobWell.addEventListener('pointercancel', endDrag);
+                knobWell.addEventListener('wheel', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    applyVal(getter() + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 5));
+                }, { passive: false });
+                knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
+                knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
+
+                const infoCol = el('div', {}, {
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
                 }, [
-                    el('span', { text: label }, { minWidth: '52px', fontWeight: '600' }),
-                    input,
+                    el('span', { text: label.toUpperCase() }, {
+                        fontFamily: "'Arial Narrow', 'Bahnschrift', sans-serif", fontSize: '10px', fontWeight: '800',
+                        letterSpacing: '0.7px', color: '#cbd5e1', textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
+                    }),
                     valSpan
                 ]);
-                wrap.addEventListener('wheel', e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const dir = e.deltaY < 0 ? 1 : -1;
-                    applyVal(getter() + dir * step * (e.shiftKey ? 5 : 1));
-                }, { passive: false });
-                wrap.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
-                wrap.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
-                return {
-                    wrap,
-                    sync: () => { input.value = String(getter()); valSpan.textContent = `${getter()}${unit}`; }
-                };
+
+                const wrap = el('div', {}, {
+                    display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+                    padding: '5px 8px', borderRadius: '5px',
+                    backgroundColor: '#1a2029',
+                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+                }, [knobWell, infoCol]);
+
+                renderKnobVisual();
+                return { wrap, sync: renderKnobVisual };
             };
 
-            const hueCtl = makeSlider('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; });
-            const satCtl = makeSlider('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
-            const briCtl = makeSlider('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
-            const conCtl = makeSlider('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
+            const hueCtl = makeKnob('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; }, { isHue: true });
+            const satCtl = makeKnob('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
+            const briCtl = makeKnob('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
+            const conCtl = makeKnob('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
+
+            const makeFader = (minInit, max, step, unit, getter, setter, onReset) => {
+                let minVal = minInit;
+                const valSpan = el('span', { text: getter() + unit }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
+                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                    padding: '1px 5px', minWidth: '34px', textAlign: 'center',
+                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
+                });
+
+                const fillBar = el('div', {}, {
+                    position: 'absolute', top: '0', bottom: '0', left: '0', width: '0%',
+                    borderRadius: '3px 0 0 3px',
+                    background: 'linear-gradient(90deg, #0a6c7a 0%, #00e5ff 100%)',
+                    boxShadow: '0 0 6px rgba(0, 229, 255, 0.45)',
+                    pointerEvents: 'none'
+                });
+
+                const thumbCap = el('div', {}, {
+                    position: 'absolute', top: '50%', left: '0%', width: '12px', height: '16px',
+                    transform: 'translate(-50%, -50%)', borderRadius: '3px',
+                    backgroundColor: '#363c4a',
+                    backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
+                    borderTop: '1px solid #b4bdd4', borderLeft: '1px solid #96a0b8',
+                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                    boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    pointerEvents: 'none'
+                }, [
+                    el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px' })
+                ]);
+
+                const track = el('div', {
+                    title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
+                }, {
+                    position: 'relative', flex: '1', minWidth: '58px', height: '8px', borderRadius: '4px',
+                    backgroundColor: '#0c0e13',
+                    borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+                    borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
+                    boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
+                    cursor: 'ew-resize', touchAction: 'none'
+                }, [fillBar, thumbCap]);
+
+                const sync = (isActive = true) => {
+                    const v = getter();
+                    const pct = Math.max(0, Math.min(100, ((v - minVal) / Math.max(0.001, max - minVal)) * 100));
+                    fillBar.style.width = pct.toFixed(1) + '%';
+                    fillBar.style.opacity = isActive ? '1' : '0.3';
+                    thumbCap.style.left = pct.toFixed(1) + '%';
+                    valSpan.textContent = v + unit;
+                    valSpan.style.color = isActive ? '#ffe866' : '#9fb3c8';
+                    valSpan.style.borderColor = isActive ? '#6e5a24' : '#262b36';
+                };
+
+                const setFromClientX = clientX => {
+                    const r = track.getBoundingClientRect();
+                    if (!r.width) return;
+                    const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+                    const raw = minVal + ratio * (max - minVal);
+                    const snapped = Math.max(minVal, Math.min(max, Math.round(raw / step) * step));
+                    setter(snapped);
+                };
+
+                let dragging = false;
+                track.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault(); e.stopPropagation();
+                    dragging = true;
+                    track.setPointerCapture(e.pointerId);
+                    setFromClientX(e.clientX);
+                });
+                track.addEventListener('pointermove', e => { if (dragging) setFromClientX(e.clientX); });
+                const endFader = e => {
+                    if (!dragging) return;
+                    if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
+                    dragging = false;
+                };
+                track.addEventListener('pointerup', endFader);
+                track.addEventListener('pointercancel', endFader);
+                track.addEventListener('wheel', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    const dir = e.deltaY < 0 ? 1 : -1;
+                    const mult = step >= 1 ? (e.shiftKey ? 1 : 5) : 1;
+                    const next = Math.max(minVal, Math.min(max, Math.round((getter() + dir * step * mult) / step) * step));
+                    setter(next);
+                }, { passive: false });
+                if (onReset) {
+                    track.addEventListener('contextmenu', onReset);
+                    track.addEventListener('dblclick', onReset);
+                    valSpan.addEventListener('contextmenu', onReset);
+                    valSpan.addEventListener('dblclick', onReset);
+                }
+
+                return {
+                    track, valSpan, sync,
+                    get min() { return minVal; },
+                    set min(v) { minVal = Number(v); sync(); }
+                };
+            };
 
             const syncHueTintState = () => {
                 const tintActive = state.tintEnabled && state.tintStrength > 0;
@@ -9800,284 +10061,164 @@
                 : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
             };
 
-            const tintCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
-            const tintLabel = el('label', { title: 'Right-click to reset Colorize / Tint' }, {
-                display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
-            }, [tintCb, el('span', { text: 'Colorize / Tint' })]);
-            const tintPicker = el('input', { type: 'color', value: state.tintColor }, {
-                width: '24px', height: '20px', padding: '0', border: '1px solid #555', background: 'none', cursor: 'pointer'
-            });
-            const tintStrInput = el('input', { type: 'range', min: '0', max: '100', step: '1', value: String(state.tintStrength) }, {
-                width: '65px', accentColor: '#ffd700', cursor: 'pointer'
-            });
-            const tintValSpan = el('span', { text: `${state.tintStrength}%` }, { fontSize: '11px', color: '#bbb', minWidth: '30px' });
+            const makeLedToggle = (label, tip, onToggle, onRightReset) => {
+                const led = el('span', { className: 'tp-led-dot' });
+                const lbl = el('span', { text: label }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+                const btn = el('button', { type: 'button', className: 'tp-btn', title: tip }, {
+                    height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
+                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
+                }, [led, lbl]);
+                btn.addEventListener('click', onToggle);
+                btn.addEventListener('contextmenu', onRightReset);
+                return {
+                    btn,
+                    sync(active) {
+                        btn.classList.toggle('tp-btn-latched', active);
+                        led.classList.toggle('is-cyan', active);
+                        btn.style.borderColor = active ? '#00e5ff' : '';
+                        btn.style.color = active ? '#80f6ff' : '#cbd5e1';
+                        btn.style.backgroundColor = active ? '#132830' : '';
+                        lbl.style.transform = active ? 'translate(1.5px, 1.5px)' : 'translate(0, 0)';
+                    }
+                };
+            };
+
             const resetTintSection = e => {
                 e.preventDefault();
                 if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
                 state.tintEnabled = false;
                 state.tintColor = DEFAULT_PARAMS.tintColor;
                 state.tintStrength = 0;
-                tintCb.checked = false;
                 tintPicker.value = state.tintColor;
-                tintStrInput.value = '0';
-                tintValSpan.textContent = '0%';
+                tintToggle.sync(false);
+                tintFader.sync(false);
                 scheduleLivePreview();
             };
+
             const resetTintStrengthOnly = e => {
                 e.preventDefault();
                 e.stopPropagation();
                 const targetStr = state.tintEnabled ? 60 : 0;
                 if (state.tintStrength === targetStr) return;
                 state.tintStrength = targetStr;
-                tintStrInput.value = String(targetStr);
-                tintValSpan.textContent = `${targetStr}%`;
+                tintFader.sync(state.tintEnabled);
                 scheduleLivePreview();
             };
-            [tintLabel, tintPicker].forEach(node => {
-                node.title = 'Right-click to reset Colorize / Tint';
-                node.addEventListener('contextmenu', resetTintSection);
-            });
-            [tintStrInput, tintValSpan].forEach(node => {
-                node.title = 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset';
-                node.addEventListener('contextmenu', resetTintStrengthOnly);
-                node.addEventListener('dblclick', resetTintStrengthOnly);
-            });
 
-            const maskCb = el('input', { type: 'checkbox', checked: false }, { accentColor: '#ffd700', cursor: 'pointer', margin: '0' });
-            const maskLabel = el('label', { title: 'Punch out square background into a transparent circle • Right-click to reset' }, {
-                display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#ccc', cursor: 'pointer'
-            }, [maskCb, el('span', { text: 'Circle Mask' })]);
-            const maskRadInput = el('input', { type: 'range', min: '14', max: '20', step: '0.5', value: String(state.circleRadius) }, {
-                width: '60px', accentColor: '#ffd700', cursor: 'pointer'
-            });
-            const maskValSpan = el('span', { text: `${state.circleRadius}px` }, { fontSize: '11px', color: '#bbb', minWidth: '34px' });
-            const resetMaskSection = e => {
-                e.preventDefault();
-                const defaultRad = Math.max(Number(maskRadInput.min), DEFAULT_PARAMS.circleRadius);
-                if (!state.circleMask && state.circleRadius === defaultRad) return;
-                state.circleMask = false;
-                state.circleRadius = defaultRad;
-                maskCb.checked = false;
-                maskRadInput.value = String(defaultRad);
-                maskValSpan.textContent = `${defaultRad}px`;
+            const tintToggle = makeLedToggle('Colorize / Tint', 'Toggle colorize tint • Right-click to reset', () => {
+                state.tintEnabled = !state.tintEnabled;
+                if (state.tintEnabled && state.tintStrength === 0) state.tintStrength = 60;
+                else if (!state.tintEnabled) state.tintStrength = 0;
+                tintToggle.sync(state.tintEnabled);
+                tintFader.sync(state.tintEnabled);
                 scheduleLivePreview();
-            };
-            [maskLabel, maskRadInput, maskValSpan].forEach(node => {
-                node.title = 'Right-click to reset Circle Mask';
-                node.addEventListener('contextmenu', resetMaskSection);
+            }, resetTintSection);
+
+            const tintPicker = el('input', { type: 'color', value: state.tintColor, title: 'Pick tint color • Right-click to reset' }, {
+                width: '22px', height: '20px', padding: '0', border: 'none', background: 'none', cursor: 'pointer', display: 'block'
             });
+            const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
+                padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
+                borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+                borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
+                boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0'
+            }, [tintPicker]);
+            tintSwatchWell.addEventListener('contextmenu', resetTintSection);
 
-            const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames of 200×40 portal/boost sheets to recolor' }, {
-                padding: '1px 4px', fontSize: '11px', height: '22px', cursor: 'pointer'
-            }, [
-                el('option', { value: 'all', text: 'All' }),
-                el('option', { value: 'active', text: 'Active (1–4)' }),
-                el('option', { value: 'cooldown', text: 'Cooldown (5)' })
-            ]);
-            frameScopeSelect.addEventListener('change', async () => {
-                const nextScope = frameScopeSelect.value;
-                const prevScope = state.frameScope || 'all';
-                if (nextScope === prevScope || !activeTarget) return;
-
-                if (activeTarget.kind === 'cells') {
-                    if (activeTarget.id !== 'flags') return;
-                    const prevCells = getScopedCells();
-                    if (!areParamsEqual(state, initialParams) && prevCells.length > 0) {
-                        const savedParams = extractColorParams(state);
-                        if (isDefaultParams()) {
-                            prevCells.forEach(([x, y]) => {
-                                State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
-                                State.clearCellRecolor(x, y);
-                            });
-                        } else {
-                            const T = Config.TILE_SIZE;
-                            const box = CanvasEngine.getBoundingBox(prevCells);
-                            const bw = box.w * T;
-                            const bh = box.h * T;
-
-                            const cropSrc = document.createElement('canvas');
-                            cropSrc.width = bw;
-                            cropSrc.height = bh;
-                            cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
-
-                            const filtered = document.createElement('canvas');
-                            filtered.width = bw;
-                            filtered.height = bh;
-                            CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
-                            if (state.circleMask) {
-                                CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, { radius: state.circleRadius, isMarsBall: false });
-                            }
-
-                            const outCanvas = document.createElement('canvas');
-                            outCanvas.width = bw;
-                            outCanvas.height = bh;
-                            const outCtx = outCanvas.getContext('2d');
-                            prevCells.forEach(([x, y]) => {
-                                const lx = (x - box.minX) * T;
-                                const ly = (y - box.minY) * T;
-                                outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
-                            });
-
-                            const dataUrl = outCanvas.toDataURL('image/png');
-                            const img = await ImageLoader.loadExternalCORS(dataUrl);
-                            if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
-                            prevCells.forEach(([x, y]) => {
-                                State.cellAssignments[`${x},${y}`] = dataUrl;
-                                State.recolorMeta[`cell:${x},${y}`] = {
-                                    source: activeTarget.origSources.get(`${x},${y}`),
-                                    params: { ...savedParams }
-                                };
-                            });
-                        }
-                        prevCells.forEach(([x, y]) => {
-                            activeTarget.prevAssignments.set(`${x},${y}`, State.cellAssignments[`${x},${y}`]);
-                        });
-                        await syncAllUI(true);
-                        savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
-                        const scopeLabel = prevScope === 'active' ? 'In Base' : (prevScope === 'cooldown' ? 'Taken' : 'All');
-                        flashSavedFeedback(`${activeTarget.title} (${scopeLabel})`, { cells: prevCells });
-                    }
-
-                    state.frameScope = nextScope;
-                    const nextCells = getScopedCells();
-                    const firstCell = nextCells.at(0) || activeTarget.cells.at(0);
-                    const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
-                    loadParams({ ...DEFAULT_PARAMS, ...(firstMeta?.params || {}), frameScope: nextScope });
-                    initialParams = extractColorParams(state);
-                    redrawMainCanvas();
-                    persistDraft(true);
-                    triggerScopePulse();
-                    return;
-                }
-
-                if (activeTarget.kind !== 'extra') return;
-
-                if (!areParamsEqual(state, initialParams)) {
-                    const curColor = extractColorParams(state);
-                    for (const item of activeTarget.items) {
-                        if (activeTarget.excludedKeys?.has(item.file)) continue;
-                        const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        if (prevScope === 'active') existing.active = { ...curColor };
-                        else if (prevScope === 'cooldown') existing.cooldown = { ...curColor };
-                        else { existing.active = { ...curColor }; existing.cooldown = { ...curColor }; }
-                        activeTarget.scopeParams.set(item.file, existing);
-
-                        const bothDefault = isDefaultParams(existing.active) && isDefaultParams(existing.cooldown);
-                        if (bothDefault) {
-                            State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
-                            State.clearExtraRecolor(item.file);
-                        } else {
-                            State.recolorMeta[`extra:${item.file}`] = {
-                                source: activeTarget.origSources.get(item.file) ?? null,
-                                activeParams: { ...existing.active },
-                                cooldownParams: { ...existing.cooldown }
-                            };
-                        }
-                        activeTarget.prevAssignments.set(item.file, State.extraAssignments[item.file] ?? null);
-                    }
-                    await syncAllUI(true);
-                    savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
-                    const scopeLabel = prevScope === 'active' ? 'Active' : (prevScope === 'cooldown' ? 'Cooldown' : 'All');
-                    flashSavedFeedback(`${activeTarget.title} (${scopeLabel})`, { files: activeTarget.items.map(it => it.file) });
-                }
-
-                state.frameScope = nextScope;
-                const firstFile = activeTarget.items[0]?.file;
-                const firstScoped = activeTarget.scopeParams.get(firstFile) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                const nextParams = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
-                loadParams({ ...nextParams, frameScope: nextScope });
-                initialParams = extractColorParams(state);
-                persistDraft(true);
-                triggerScopePulse();
-            });
-            frameScopeSelect.style.minWidth = '104px';
-            const frameScopeWrap = el('div', {}, {
-                display: 'none', alignItems: 'center', marginLeft: 'auto'
-            }, [frameScopeSelect]);
-            const syncScopeLabels = isFlags => {
-                frameScopeSelect.options[0].text = isFlags ? 'All Flags' : 'All Frames';
-                frameScopeSelect.options[1].text = isFlags ? 'In Base' : 'Active (1–4)';
-                frameScopeSelect.options[2].text = isFlags ? 'Taken' : 'Cooldown (5)';
-            };
-            const getScopedCells = () => {
-                if (!activeTarget || activeTarget.kind !== 'cells') return [];
-                const ex = activeTarget.excludedKeys;
-                const base = (activeTarget.id !== 'flags' || state.frameScope === 'all')
-                ? activeTarget.cells
-                : activeTarget.cells.filter(([, y]) => y === (state.frameScope === 'active' ? 1 : 2));
-                return ex?.size ? base.filter(([x, y]) => !ex.has(`${x},${y}`)) : base;
-            };
-
-            maskCb.addEventListener('change', () => { state.circleMask = maskCb.checked; scheduleLivePreview(); });
-            maskRadInput.addEventListener('input', () => {
-                state.circleRadius = Number(maskRadInput.value);
-                maskValSpan.textContent = `${state.circleRadius}px`;
-                if (!state.circleMask) { state.circleMask = true; maskCb.checked = true; }
+            const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
+                state.tintStrength = v;
+                state.tintEnabled = v > 0;
+                tintToggle.sync(state.tintEnabled);
+                tintFader.sync(state.tintEnabled);
                 scheduleLivePreview();
-            });
+            }, resetTintStrengthOnly);
 
-            tintCb.addEventListener('change', () => {
-                state.tintEnabled = tintCb.checked;
-                if (state.tintEnabled && state.tintStrength === 0) {
-                    state.tintStrength = 60;
-                    tintStrInput.value = '60';
-                    tintValSpan.textContent = '60%';
-                } else if (!state.tintEnabled) {
-                    state.tintStrength = 0;
-                    tintStrInput.value = '0';
-                    tintValSpan.textContent = '0%';
-                }
-                scheduleLivePreview();
-            });
             tintPicker.addEventListener('input', () => {
                 state.tintColor = tintPicker.value;
                 if (!state.tintEnabled) {
                     state.tintEnabled = true;
-                    tintCb.checked = true;
-                    if (state.tintStrength === 0) {
-                        state.tintStrength = 60;
-                        tintStrInput.value = '60';
-                        tintValSpan.textContent = '60%';
-                    }
+                    if (state.tintStrength === 0) state.tintStrength = 60;
                 }
-                scheduleLivePreview();
-            });
-            tintStrInput.addEventListener('input', () => {
-                state.tintStrength = Number(tintStrInput.value);
-                tintValSpan.textContent = `${state.tintStrength}%`;
-                state.tintEnabled = state.tintStrength > 0;
-                tintCb.checked = state.tintEnabled;
+                tintToggle.sync(state.tintEnabled);
+                tintFader.sync(state.tintEnabled);
                 scheduleLivePreview();
             });
 
-            tintStrInput.addEventListener('wheel', e => {
+            const resetMaskSection = e => {
                 e.preventDefault();
-                e.stopPropagation();
-                const dir = e.deltaY < 0 ? 1 : -1;
-                const next = Math.max(0, Math.min(100, state.tintStrength + dir * (e.shiftKey ? 5 : 1)));
-                if (next === state.tintStrength) return;
-                state.tintStrength = next;
-                tintStrInput.value = String(next);
-                tintValSpan.textContent = `${next}%`;
-                state.tintEnabled = next > 0;
-                tintCb.checked = state.tintEnabled;
+                const defaultRad = Math.max(maskRadInput.min, DEFAULT_PARAMS.circleRadius);
+                if (!state.circleMask && state.circleRadius === defaultRad) return;
+                state.circleMask = false;
+                state.circleRadius = defaultRad;
+                maskToggle.sync(false);
+                maskRadInput.sync(false);
                 scheduleLivePreview();
-            }, { passive: false });
+            };
 
-            maskRadInput.addEventListener('wheel', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const minR = Number(maskRadInput.min);
-                const maxR = Number(maskRadInput.max);
-                const dir = e.deltaY < 0 ? 1 : -1;
-                const next = Math.max(minR, Math.min(maxR, Math.round((state.circleRadius + dir * (e.shiftKey ? 1 : 0.5)) * 2) / 2));
-                if (next === state.circleRadius && state.circleMask) return;
-                state.circleRadius = next;
-                maskRadInput.value = String(next);
-                maskValSpan.textContent = `${next}px`;
-                if (!state.circleMask) { state.circleMask = true; maskCb.checked = true; }
+            const maskToggle = makeLedToggle('Circle Mask', 'Punch out square background into a transparent circle • Right-click to reset', () => {
+                state.circleMask = !state.circleMask;
+                maskToggle.sync(state.circleMask);
+                maskRadInput.sync(state.circleMask);
                 scheduleLivePreview();
-            }, { passive: false });
+            }, resetMaskSection);
+
+            const maskRadInput = makeFader(14, 20, 0.5, 'px', () => state.circleRadius, v => {
+                state.circleRadius = v;
+                if (!state.circleMask) state.circleMask = true;
+                maskToggle.sync(true);
+                maskRadInput.sync(true);
+                scheduleLivePreview();
+            }, resetMaskSection);
+
+            const optAll = el('option', { value: 'all', text: 'Both' });
+            const optAct = el('option', { value: 'active', text: 'Active (1–4)' });
+            const optCd = el('option', { value: 'cooldown', text: 'Cooldown (5)' });
+            const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames/states to recolor' }, {
+                padding: '2px 5px', fontSize: '11px', height: '24px', cursor: 'pointer'
+            }, [optAll, optAct, optCd]);
+
+            const syncScopeLabels = isFlags => {
+                optAll.textContent = isFlags ? 'All Flags' : 'Both';
+                optAct.textContent = isFlags ? 'Regular' : 'Active (1–4)';
+                optCd.textContent = isFlags ? 'Taken' : 'Cooldown (5)';
+            };
+
+            const frameScopeWrap = el('div', {}, {
+                display: 'none', alignItems: 'center', gap: '4px', marginLeft: '2px', flexShrink: '0'
+            }, [
+                el('span', { text: 'Scope:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '600' }),
+                frameScopeSelect
+            ]);
+
+            const getScopedCells = () => {
+                if (!activeTarget || activeTarget.kind !== 'cells') return [];
+                const excl = activeTarget.excludedKeys;
+                let cells = activeTarget.cells;
+                if (activeTarget.id === 'flags') {
+                    const sc = state.frameScope || 'all';
+                    if (sc === 'active') cells = cells.filter(([, y]) => y === 1);
+                    else if (sc === 'cooldown') cells = cells.filter(([, y]) => y === 2);
+                }
+                return excl && excl.size > 0 ? cells.filter(([x, y]) => !excl.has(`${x},${y}`)) : cells;
+            };
+
+            frameScopeSelect.addEventListener('change', async () => {
+                const nextScope = frameScopeSelect.value || 'all';
+                state.frameScope = nextScope;
+                if (activeTarget?.kind === 'extra') {
+                    const firstScoped = activeTarget.scopeParams.get(activeTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                    const p = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                    loadParams({ ...p, frameScope: nextScope });
+                    initialParams = extractColorParams(state);
+                } else if (activeTarget?.kind === 'cells' && activeTarget.id === 'flags') {
+                    const refKey = nextScope === 'cooldown' ? 'cell:13,2' : 'cell:13,1';
+                    const p = State.recolorMeta[refKey]?.params || DEFAULT_PARAMS;
+                    loadParams({ ...p, frameScope: nextScope });
+                    initialParams = extractColorParams(state);
+                }
+                triggerScopePulse();
+                await renderLivePreview();
+            });
 
             const getTargetDraftKey = t => {
                 if (!t) return null;
@@ -10133,19 +10274,67 @@
 
             const loadParams = (params = DEFAULT_PARAMS) => {
                 Object.assign(state, DEFAULT_PARAMS, params);
-                state.circleRadius = Math.max(Number(maskRadInput.min), Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
+                state.circleRadius = Math.max(maskRadInput.min, Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
                 hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
-                tintCb.checked = state.tintEnabled;
+                tintToggle.sync(state.tintEnabled);
                 tintPicker.value = state.tintColor;
-                tintStrInput.value = String(state.tintStrength);
-                tintValSpan.textContent = `${state.tintStrength}%`;
-                maskCb.checked = state.circleMask; maskRadInput.value = String(state.circleRadius); maskValSpan.textContent = `${state.circleRadius}px`;
+                tintFader.sync(state.tintEnabled);
+                maskToggle.sync(state.circleMask);
+                maskRadInput.sync(state.circleMask);
                 frameScopeSelect.value = state.frameScope || 'all';
                 revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
                 syncHueTintState();
             };
 
             const getFilterOpts = () => toFilterOpts(state);
+
+            const liveThumbCanvases = new Map();
+            const clearLiveThumbCanvases = () => {
+                liveThumbCanvases.forEach(list => list.forEach(c => c.remove()));
+                liveThumbCanvases.clear();
+            };
+
+            const paintLiveCanvasToSlot = (file, srcCanvas) => {
+                const T = Config.TILE_SIZE;
+                const is5Frame = srcCanvas.width === 5 * T && srcCanvas.height === T;
+
+                const ensureSubCanvas = (container, key, sx, sy, sw, sh) => {
+                    let c = container.querySelector(`canvas[data-live-slot="${key}"]`);
+                    if (!c) {
+                        c = el('canvas', { width: sw, height: sh, 'data-live-slot': key }, {
+                            position: 'absolute',
+                            inset: '0',
+                            width: '100%',
+                            height: '100%',
+                            imageRendering: 'pixelated',
+                            pointerEvents: 'none'
+                        });
+                        if (!container.style.position || container.style.position === 'static') {
+                            container.style.position = 'relative';
+                        }
+                        container.appendChild(c);
+                        if (!liveThumbCanvases.has(file)) liveThumbCanvases.set(file, []);
+                        liveThumbCanvases.get(file).push(c);
+                    }
+                    const ctx = c.getContext('2d');
+                    ctx.clearRect(0, 0, sw, sh);
+                    ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+                };
+
+                const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
+                if (itemBox && is5Frame) {
+                    const actWell = itemBox.querySelector('.tp-mixer-anim-active')?.parentElement;
+                    const inactWell = itemBox.querySelector('.tp-mixer-anim-inactive')?.parentElement;
+                    if (actWell) ensureSubCanvas(actWell, 'act', 0, 0, T, T);
+                    if (inactWell) ensureSubCanvas(inactWell, 'cd', 4 * T, 0, T, T);
+                }
+
+                const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
+                if (staticBox) {
+                    const well = staticBox.querySelector('.tp-specimen-well');
+                    if (well) ensureSubCanvas(well, 'static', 0, 0, srcCanvas.width, srcCanvas.height);
+                }
+            };
 
             async function renderLivePreview() {
                 if (!activeTarget) return;
@@ -10214,6 +10403,8 @@
 
                         if (isDefaultParams(actP) && isDefaultParams(cdP)) {
                             delete State.liveExtraCanvases[item.file];
+                            liveThumbCanvases.get(item.file)?.forEach(c => c.remove());
+                            liveThumbCanvases.delete(item.file);
                             const orig = activeTarget.origSources.get(item.file) ?? null;
                             if (State.extraAssignments[item.file] !== orig) {
                                 const prevUrl = State.extraAssignments[item.file];
@@ -10259,45 +10450,9 @@
                     }
 
                     if (pendingThumbFiles.length > 0) {
-                        const applyLiveThumbs = () => {
-                            for (const { file, canvas } of pendingThumbFiles) {
-                                const dataUrl = canvas.toDataURL('image/png');
-                                const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
-                                if (itemBox) {
-                                    const act = itemBox.querySelector('.tp-mixer-anim-active');
-                                    const inact = itemBox.querySelector('.tp-mixer-anim-inactive');
-                                    if (act) setSafeBgUrl(act, dataUrl);
-                                    if (inact) setSafeBgUrl(inact, dataUrl);
-                                }
-                                const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
-                                if (staticBox) {
-                                    const thumb = staticBox.querySelector('div[style*="background-size"]');
-                                    if (thumb) setSafeBgUrl(thumb, dataUrl);
-                                }
-                            }
-                        };
-
-                        if (thumbSyncTimer) clearTimeout(thumbSyncTimer);
-                        const targetRef = activeTarget;
-                        if (!activeTarget.lastThumbPaint || (performance.now() - activeTarget.lastThumbPaint) >= 32) {
-                            activeTarget.lastThumbPaint = performance.now();
-                            applyLiveThumbs();
+                        for (const { file, canvas } of pendingThumbFiles) {
+                            paintLiveCanvasToSlot(file, canvas);
                         }
-                        thumbSyncTimer = setTimeout(async () => {
-                            thumbSyncTimer = null;
-                            if (activeTarget !== targetRef) return;
-                            applyLiveThumbs();
-                            for (const { file, canvas } of pendingThumbFiles) {
-                                const prevUrl = State.extraAssignments[file];
-                                const dataUrl = canvas.toDataURL('image/png');
-                                await ImageLoader.loadExternalCORS(dataUrl);
-                                if (activeTarget !== targetRef) return;
-                                if (State.isLocalDataUrl(prevUrl) && prevUrl !== dataUrl) {
-                                    ImageLoader.evictExternalCache(prevUrl);
-                                }
-                                State.extraAssignments[file] = dataUrl;
-                            }
-                        }, 140);
                     }
                     if (isPreviewOpen) MapPreview.render();
                 }
@@ -10404,6 +10559,7 @@
                     }
                 }
 
+                clearLiveThumbCanvases();
                 activeTarget = null;
                 State.liveExtraCanvases = {};
                 savedMetaSnapshot = null;
@@ -10627,7 +10783,7 @@
                     loadParams(savedDraft);
                 }
 
-                targetBadge.textContent = `Recoloring: ${activeTarget.title}`;
+                targetBadge.textContent = activeTarget.title;
                 if (bayWrap.style.display === 'none' || bayWrap.offsetHeight < 10) {
                     animateBay(true);
                 }
@@ -10741,12 +10897,11 @@
                 if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
                 scopePulseActive = false;
 
-                if (thumbSyncTimer) { clearTimeout(thumbSyncTimer); thumbSyncTimer = null; }
-
                 if (editPulseRaf) {
                     cancelAnimationFrame(editPulseRaf);
                     editPulseRaf = null;
                 }
+                clearLiveThumbCanvases();
                 activeTarget = null;
                 State.liveExtraCanvases = {};
                 isToolMode = false;
@@ -10759,9 +10914,7 @@
                 saveToast.style.display = 'none';
                 mixedEditBadge.style.display = 'none';
                 frameScopeWrap.style.display = 'none';
-                animateBay(false, () => {
-                    if (!activeTarget) dockInline();
-                });
+                animateBay(false);
             }
 
             revertOpenBtn.addEventListener('click', async () => {
@@ -10785,25 +10938,32 @@
 
             bar.append(
                 el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
-                    gripHandle,
-                    targetBadge,
+                    targetHeaderCluster,
                     saveToast,
                     el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto', flexShrink: '0' }, [
-                        mixedEditBadge, dockBtn, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
+                        mixedEditBadge, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
                     ])
                 ]),
-                el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '6px 14px' }, [
+                el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }, [
                     hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
                 ]),
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #2e323b', paddingTop: '5px', height: '22px' }, [
-                    tintLabel,
-                    tintPicker,
-                    tintStrInput,
-                    tintValSpan,
-                    el('span', { text: '|' }, { color: '#3b404c', margin: '0 2px' }),
-                    maskLabel,
-                    maskRadInput,
-                    maskValSpan,
+                el('div', {}, {
+                    display: 'flex', alignItems: 'center', gap: '8px',
+                    padding: '5px 8px', borderRadius: '5px',
+                    backgroundColor: '#1a2029',
+                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+                }, [
+                    tintToggle.btn,
+                    tintSwatchWell,
+                    tintFader.track,
+                    tintFader.valSpan,
+                    el('div', {}, { width: '1px', height: '18px', backgroundColor: '#2d3542', margin: '0 2px', flexShrink: '0' }),
+                    maskToggle.btn,
+                    maskRadInput.track,
+                    maskRadInput.valSpan,
                     frameScopeWrap
                 ])
             );
@@ -10842,7 +11002,6 @@
                     mixedPopover.remove();
                     if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
                     document.removeEventListener('click', onDocClickCloseMixed);
-                    window.removeEventListener('resize', onWinResizeClamp);
                     window.removeEventListener('beforeunload', onBeforeUnloadFlush);
                 }
             };
@@ -10895,8 +11054,8 @@
                     pressResetTimer = setTimeout(() => {
                         pressStage = 0;
                         RecolorBar.syncCursors();
-                    }, 120);
-                }, 130);
+                    }, 75);
+                }, 80);
             };
 
             const stampModePill = el('span', { text: 'CLONE' }, {
@@ -11101,7 +11260,7 @@
                 width: '100vw',
                 height: '100vh',
                 pointerEvents: 'none',
-                zIndex: '3'
+                zIndex: '6'
             });
             const cCtx = conduitCanvas.getContext('2d');
 
@@ -11122,7 +11281,7 @@
                 const yLowerChannel = yChannel + 9;
                 const yDock = source && bodyR.height
                 ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
-                : Math.round(shellR.top + shellR.height * 0.42);
+                : Math.max(yLowerChannel + 88, Math.round(shellR.top + 208));
 
                 return {
                     deckRight,
@@ -11242,14 +11401,6 @@
                     cCtx.restore();
                 }
 
-                const filamentAlpha = isActive ? (0.72 + conduitActivity * 0.28) : 0.62;
-                tracePath();
-                cCtx.strokeStyle = isActive
-                    ? `rgba(255, 224, 115, ${filamentAlpha.toFixed(3)})`
-                    : `rgba(214, 146, 34, ${filamentAlpha.toFixed(3)})`;
-                cCtx.lineWidth = isActive ? 1.5 : 1.35;
-                cCtx.stroke();
-
                 cCtx.save();
                 cCtx.translate(-1.35, -1.55);
                 tracePath();
@@ -11262,6 +11413,14 @@
                 cCtx.lineWidth = 1.6;
                 cCtx.stroke();
                 cCtx.restore();
+
+                const filamentAlpha = isActive ? (0.82 + conduitActivity * 0.18) : 0.78;
+                tracePath();
+                cCtx.strokeStyle = isActive
+                    ? `rgba(255, 224, 115, ${filamentAlpha.toFixed(3)})`
+                    : `rgba(224, 158, 42, ${filamentAlpha.toFixed(3)})`;
+                cCtx.lineWidth = isActive ? 1.6 : 1.5;
+                cCtx.stroke();
 
                 const strapSpacing = 96;
                 for (let sx = pts[0].x + 58; sx < deckRight - 24; sx += strapSpacing) {
@@ -11786,8 +11945,8 @@
                 const dy = dstY - srcY;
                 const sx = dstW / Math.max(1, srcW);
                 const sy = dstH / Math.max(1, srcH);
-                const hoverLift = -62;
-                const duration = fastSwipe ? 260 : 340;
+                const hoverLift = fastSwipe ? -26 : -56;
+                const duration = fastSwipe ? 135 : 220;
 
                 if (typeof flyer.animate !== 'function') {
                     activeFlyers.delete(flyer);
@@ -11795,13 +11954,21 @@
                     return null;
                 }
 
-                const anim = flyer.animate([
+                const keyframes = fastSwipe
+                ? [
+                    { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 4px 10px rgba(0,0,0,0.7)', offset: 0 },
+                    { transform: 'translate(' + Math.round(dx * 0.55) + 'px, ' + Math.round(dy * 0.55 + hoverLift) + 'px) scale(' + (sx * 1.12).toFixed(3) + ', ' + (sy * 1.12).toFixed(3) + ')', boxShadow: '0 12px 20px rgba(0,0,0,0.82), 0 0 8px rgba(126,232,126,0.4)', offset: 0.5 },
+                    { transform: 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ')', boxShadow: '0 2px 6px rgba(0,0,0,0.8)', offset: 1 }
+                ]
+                : [
                     { transform: 'translate(0px, 0px) scale(0.94, 0.94) rotate(0deg)', boxShadow: '0 1px 2px rgba(0,0,0,0.6)', offset: 0 },
                     { transform: 'translate(0px, -2px) scale(0.90, 0.90) rotate(-1.5deg)', boxShadow: '0 2px 4px rgba(0,0,0,0.7)', offset: 0.10 },
                     { transform: 'translate(4px, -16px) scale(1.18, 1.18) rotate(3deg)', boxShadow: '0 12px 22px rgba(0,0,0,0.85), 0 0 10px rgba(126,232,126,0.45)', offset: 0.24 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * 1.16).toFixed(3)}, ${(sy * 1.16).toFixed(3)}) rotate(-2deg)`, boxShadow: '0 22px 34px rgba(0,0,0,0.88), 0 0 12px rgba(126,232,126,0.5)', offset: 0.76 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotate(0deg)`, boxShadow: '0 2px 6px rgba(0,0,0,0.8)', offset: 1 }
-                ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+                    { transform: 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy + hoverLift) + 'px) scale(' + (sx * 1.16).toFixed(3) + ', ' + (sy * 1.16).toFixed(3) + ') rotate(-2deg)', boxShadow: '0 22px 34px rgba(0,0,0,0.88), 0 0 12px rgba(126,232,126,0.5)', offset: 0.76 },
+                    { transform: 'translate(' + Math.round(dx) + 'px, ' + Math.round(dy) + 'px) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ') rotate(0deg)', boxShadow: '0 2px 6px rgba(0,0,0,0.8)', offset: 1 }
+                ];
+
+                const anim = flyer.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
                 anim.onfinish = () => {
                     activeFlyers.delete(flyer);
                     flyer.remove();
@@ -11821,6 +11988,17 @@
                 });
             };
 
+            let swipeSyncRaf = null;
+            const scheduleCoalescedSwipeSync = () => {
+                CanvasEngine.rebuildComposite();
+                redrawMainCanvas();
+                if (swipeSyncRaf !== null) return;
+                swipeSyncRaf = requestAnimationFrame(() => {
+                    swipeSyncRaf = null;
+                    syncAllUI(false);
+                });
+            };
+
             async function stampTarget(target, coords = null, skipHistory = false) {
                 if (!source || !target || isTargetAlreadyMatching(target)) return;
 
@@ -11834,7 +12012,7 @@
                 }
 
                 if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
-                    const puffCount = 6;
+                    const puffCount = skipHistory ? 3 : 6;
                     for (let i = 0; i < puffCount; i++) {
                         const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
                         const dist = 12 + Math.random() * 8;
@@ -11861,7 +12039,8 @@
                         showWorkshopNotice(res.error);
                         return;
                     }
-                    await syncAllUI(!skipHistory);
+                    if (skipHistory) scheduleCoalescedSwipeSync();
+                    else await syncAllUI(true);
                     triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
                     if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
                     return;
@@ -11876,7 +12055,8 @@
                         State.cellAssignments[x + ',' + y] = source.packIdx;
                         State.clearCellRecolor(x, y);
                     });
-                    await syncAllUI(!skipHistory);
+                    if (skipHistory) scheduleCoalescedSwipeSync();
+                    else await syncAllUI(true);
                     triggerTargetSavePulse({ cells: target.cells });
                 } else if (target.kind === 'extra') {
                     const scope = target.scope || null;
@@ -11960,6 +12140,7 @@
                 CanvasEngine.setBgMode(m.id);
                 syncBgButtons();
                 redrawMainCanvas();
+                syncSpecimenWellBackdrops();
             });
             return { id: m.id, btn: b, labelSpan };
         });
@@ -11986,6 +12167,39 @@
             });
         }
         syncBgButtons();
+
+        let cachedFloorTileUrl = '';
+        function syncSpecimenWellBackdrops() {
+            const mode = CanvasEngine.bgMode;
+            if (mode === 'floor') {
+                const fCanvas = document.createElement('canvas');
+                fCanvas.width = Config.TILE_SIZE;
+                fCanvas.height = Config.TILE_SIZE;
+                fCanvas.getContext('2d').drawImage(
+                    CanvasEngine.compositeCanvas,
+                    13 * Config.TILE_SIZE, 4 * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                    0, 0, Config.TILE_SIZE, Config.TILE_SIZE
+                );
+                cachedFloorTileUrl = fCanvas.toDataURL('image/png');
+            }
+            document.querySelectorAll('.tp-specimen-well').forEach(well => {
+                if (mode === 'light') {
+                    well.style.backgroundColor = '#d4d4d4';
+                    well.style.backgroundImage = 'none';
+                } else if (mode === 'floor' && cachedFloorTileUrl) {
+                    well.style.backgroundColor = '#121318';
+                    setSafeBgUrl(well, cachedFloorTileUrl);
+                    well.style.backgroundSize = 'auto 100%';
+                    well.style.backgroundRepeat = 'repeat';
+                    well.style.backgroundOrigin = 'content-box';
+                    well.style.backgroundPosition = '0 0';
+                    well.style.imageRendering = 'pixelated';
+                } else {
+                    well.style.backgroundColor = '#121318';
+                    well.style.backgroundImage = 'none';
+                }
+            });
+        }
 
         const bgGroup = el('div', {}, {
             display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
@@ -12113,6 +12327,8 @@
         };
         inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
         window.addEventListener('resize', () => {
+            cachedMainRect = null;
+            cachedPreviewRect = null;
             if (isInspectMode || StampMode.isActive) StampMode.syncLayout(isInspectMode);
             StampMode.redrawConduit();
         });
@@ -12417,11 +12633,14 @@
         let pendingDragOffset = null;
 
         MapPreview.canvas.style.cursor = 'pointer';
+        let cachedPreviewRect = null;
+        const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
+        MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
 
         const updatePreviewHover = e => {
             if (isDraggingPreview || MapPreview.isDraggingBall) return;
             State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            const rect = MapPreview.canvas.getBoundingClientRect();
+            const rect = getPreviewRect();
             const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
             const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
             const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
@@ -12577,7 +12796,8 @@
 
         MapPreview.canvas.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
-            const rect = MapPreview.canvas.getBoundingClientRect();
+            cachedPreviewRect = MapPreview.canvas.getBoundingClientRect();
+            const rect = cachedPreviewRect;
             const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
             const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
             pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -12589,7 +12809,7 @@
         });
 
         MapPreview.canvas.addEventListener('pointermove', e => {
-            const rect = MapPreview.canvas.getBoundingClientRect();
+            const rect = getPreviewRect();
             const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
             const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
 
@@ -12751,7 +12971,7 @@
             boxSizing: 'border-box',
             flexShrink: '0',
             transform: isPreviewOpenInit ? 'translateX(0)' : 'translateX(-100%)',
-            transition: 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
+            transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
         }, [previewHeader, previewCanvasWrap, previewCaption]);
 
         const rightPreviewPane = el('div', {}, {
@@ -12981,7 +13201,11 @@
         syncUndoRedoButtons();
         workshopAssembly.style.visibility = 'visible';
         StampMode.redrawConduit();
-        const conduitResizeObs = new ResizeObserver(() => StampMode.redrawConduit());
+        const conduitResizeObs = new ResizeObserver(() => {
+            cachedMainRect = null;
+            cachedPreviewRect = null;
+            StampMode.redrawConduit();
+        });
         conduitResizeObs.observe(modal);
         modal.addEventListener('scroll', () => StampMode.redrawConduit(), { passive: true });
 
@@ -13001,6 +13225,7 @@
                 });
                 discardLink.addEventListener('click', e => {
                     e.stopPropagation();
+                    delete workshopNotice.dataset.isDraftBanner;
                     State.recolorDrafts = {};
                     Storage.saveState();
                     workshopNotice.onclick = null;
@@ -13018,18 +13243,21 @@
                 });
                 dismissLink.addEventListener('click', e => {
                     e.stopPropagation();
+                    delete workshopNotice.dataset.isDraftBanner;
                     workshopNotice.onclick = null;
                     workshopNotice.style.display = 'none';
                 });
 
                 const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
 
+                workshopNotice.dataset.isDraftBanner = 'true';
                 showWorkshopNotice(
                     `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
                     rightActions,
                     0
                 );
                 workshopNotice.onclick = () => {
+                    delete workshopNotice.dataset.isDraftBanner;
                     workshopNotice.onclick = null;
                     workshopNotice.style.display = 'none';
                     if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
