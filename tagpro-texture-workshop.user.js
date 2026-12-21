@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.6
+// @version      2.0.6.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.6',
+        VERSION: '2.0.6.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -4102,7 +4102,7 @@
                     pointer-events: none !important;
                 }
                 .tp-stamp-cursor-lock, .tp-stamp-cursor-lock * {
-                    cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2226%22%20height%3D%2226%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23000%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23f2f5fc%22%2F%3E%3C%2Fsvg%3E") 15 15, crosshair !important;
+                    cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2226%22%20height%3D%2226%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cg%20transform%3D%22rotate(90%208%208)%22%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23000%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.8%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M2%202h7v7H2V2zm9%203h3v9H5v-3h2v1h5V7h-1V5z%22%20fill%3D%22%23f2f5fc%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 7 17, crosshair !important;
                 }
                 @keyframes tpStampInkPop {
                     0%   { opacity: 0.95; transform: translate(-50%, -50%) scale(0.25); border-width: 3px; }
@@ -7252,7 +7252,7 @@
                                 svg.setAttribute('height', '12');
                                 svg.setAttribute('viewBox', '0 0 16 16');
                                 svg.style.display = 'block';
-                                svg.innerHTML = '<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>';
+                                svg.innerHTML = '<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>';
                                 return svg;
                             })();
 
@@ -7826,7 +7826,7 @@
                 svg.setAttribute('viewBox', '0 0 16 16');
                 svg.style.verticalAlign = '-2px';
                 svg.style.marginRight = '4px';
-                svg.innerHTML = '<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>';
+                svg.innerHTML = '<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>';
                 return svg;
             };
 
@@ -7842,8 +7842,8 @@
 
             const STAMP_CURSOR_CSS = (() => {
                 const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                const svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#f2f5fc"/></svg>';
-                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 15 15, crosshair';
+                const svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#f2f5fc"/></g></svg>';
+                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
             })();
 
             let observer;
@@ -10283,7 +10283,7 @@
 
             const isSubsequentSwipe = clonedStrokeKeys.size > unseenCells.length;
             const coords = { x: e.clientX, y: e.clientY };
-            const p = StampMode.stampTarget(subTarget, coords, isSubsequentSwipe, activeSrc);
+            const p = StampMode.stampTarget(subTarget, coords, true, activeSrc, isSubsequentSwipe);
             activeSwipePromises.add(p);
             p.finally(() => activeSwipePromises.delete(p));
             return p;
@@ -12147,13 +12147,13 @@
                 const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
                 let svg;
                 if (stage === 1) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="10" height="10" fill="#000"/><rect x="5" y="5" width="9" height="9" fill="#ffffff"/><rect x="6.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="10" height="10" fill="#000"/><rect x="2" y="5" width="9" height="9" fill="#ffffff"/><rect x="3.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
                 } else if (stage === 2) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></svg>';
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></g></svg>';
                 } else {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></svg>';
+                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></g></svg>';
                 }
-                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 15 15, crosshair';
+                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
             };
 
             const pulsePress = () => {
@@ -13160,7 +13160,7 @@
                 });
             };
 
-            async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null) {
+            async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null, fastSwipe = skipHistory) {
                 const activeSrc = srcOverride || source;
                 if (!activeSrc || !target || isTargetAlreadyMatching(target, activeSrc)) return;
 
@@ -13168,14 +13168,14 @@
                 || (target.kind === 'extra' && target.items.length === 1);
                 if (source) {
                     triggerConduitPulse('to-tablet', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
-                    const flightPromise = launchCloneTileFlight(target, skipHistory);
+                    const flightPromise = launchCloneTileFlight(target, fastSwipe);
                     if (flightPromise) {
                         await flightPromise;
                     }
                 }
 
                 if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
-                    const puffCount = skipHistory ? 3 : 6;
+                    const puffCount = fastSwipe ? 3 : 6;
                     for (let i = 0; i < puffCount; i++) {
                         const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
                         const dist = 12 + Math.random() * 8;
@@ -13433,7 +13433,7 @@
         });
 
         const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
-        const stampToolSvg = makeToolIcon('<path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/>');
+        const stampToolSvg = makeToolIcon('<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>');
         const stampToolBtn = el('button', {
             className: 'tp-btn',
             title: 'Clone Tool [C]: Clone single tiles or Shift+Click groups (Alt+Click anywhere, or Shift+C / Right-Click to resume)'
