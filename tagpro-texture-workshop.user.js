@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.6.1
+// @version      2.0.6.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.6.1',
+        VERSION: '2.0.6.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -8379,6 +8379,14 @@
                 State.pruneRecolorMeta();
                 if (pushHistory) {
                     if (!RecolorBar.isEditing) State.recolorDrafts = {};
+                    if (workshopNotice.dataset.isShareBanner === 'true') {
+                        delete workshopNotice.dataset.isShareBanner;
+                        workshopNotice.style.display = 'none';
+                        if (workshopNoticeTimer) {
+                            clearTimeout(workshopNoticeTimer);
+                            workshopNoticeTimer = null;
+                        }
+                    }
                     HistoryManager.push();
                 }
                 Storage.saveState();
@@ -14403,12 +14411,29 @@
                 }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
                 saveSharedBtn.addEventListener('click', e => {
                     e.stopPropagation();
+                    delete workshopNotice.dataset.isShareBanner;
                     workshopNotice.style.display = 'none';
                     Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter, resolvedName);
                 });
+                const dismissShareBtn = el('button', {
+                    type: 'button',
+                    text: '✕',
+                    title: 'Dismiss'
+                }, {
+                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                    padding: '0 2px 0 4px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+                });
+                dismissShareBtn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    delete workshopNotice.dataset.isShareBanner;
+                    workshopNotice.style.display = 'none';
+                });
+                const shareActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [saveSharedBtn, dismissShareBtn]);
+
                 const labelPart = resolvedName ? `"${resolvedName}"` : 'shared mix';
                 const warnDetail = res.warnings?.length ? ` — ${res.warnings.join(' ')}` : ' — modify freely or save as a preset.';
-                showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, saveSharedBtn, 0);
+                workshopNotice.dataset.isShareBanner = 'true';
+                showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, shareActions, 0);
                 if (ShareCodec.findImgurUrls().length > 0) {
                     const mirrorInlineBtn = el('button', {
                         type: 'button',
@@ -14427,7 +14452,7 @@
                             mirrorInlineBtn.textContent = '☁ Mirror Imgur';
                         }
                     });
-                    workshopNotice.insertBefore(mirrorInlineBtn, saveSharedBtn);
+                    shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
                 }
             }
         } else if (!Object.keys(State.recolorDrafts || {}).length) {
