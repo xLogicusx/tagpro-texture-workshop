@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8
+// @version      2.0.8.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8',
+        VERSION: '2.0.8.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -8973,6 +8973,7 @@
             if (State.isAltHeld || State.isShiftHeld) {
                 State.isAltHeld = false;
                 State.isShiftHeld = false;
+                syncApplyExportButtonLabel();
                 RecolorBar.syncCursors();
             }
         };
@@ -9023,9 +9024,11 @@
         });
         const applyExportBtn = el('button', {
             className: 'tp-btn tp-btn-green',
-            text: 'Apply / Export...',
+            text: 'Apply →',
             title: 'Apply pack to TagPro Profile or download files • Shift + Click to instantly download .zip'
         }, {
+            minWidth: '78px',
+            textAlign: 'center',
             padding: '5px 11px',
             fontWeight: '700',
             border: '1px solid #74cf78',
@@ -9119,10 +9122,11 @@
                 uploadStatusPill.title = canAuto
                     ? `Ready for 1-click auto-upload via Catbox.moe: ${unhostedFiles.join(', ')}`
                     : `Needs hosted URL in Apply / Export...: ${unhostedFiles.join(', ')}`;
-                applyExportBtn.textContent = canAuto ? '☁ Apply' : 'Apply / Export...';
+                applyExportBtn.dataset.defaultLabel = canAuto ? '☁ Apply' : 'Apply / Export...';
                 applyExportBtn.title = canAuto
                     ? 'Auto-upload modified files & apply to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) for Export / Manual URLs'
                 : 'Open Apply & Export screen to host modified files • Right-Click (or Shift/Alt+Click) anytime';
+                syncApplyExportButtonLabel();
                 return;
             }
 
@@ -9133,8 +9137,9 @@
             uploadStatusPill.title = matchedTilesUrl
                 ? `Hosted URL linked (${matchedTilesUrl}) — Click to apply in 1 click.`
                 : 'All active files already have direct URLs — Click to apply in 1 click.';
-            applyExportBtn.textContent = 'Apply →';
+            applyExportBtn.dataset.defaultLabel = 'Apply →';
             applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
+            syncApplyExportButtonLabel();
         }
 
         let isPoweringOff = false;
@@ -9448,6 +9453,25 @@
                 checkAndPromptImgurMirror();
             }, showWorkshopNotice, StampMode.enter);
         });
+        let isApplyBtnHovered = false;
+        const syncApplyExportButtonLabel = () => {
+            if (!applyExportBtn || applyExportBtn.disabled) return;
+            const modHeld = isApplyBtnHovered && (State.isShiftHeld || State.isAltHeld);
+            applyExportBtn.textContent = modHeld
+                ? 'Export...'
+            : (applyExportBtn.dataset.defaultLabel || 'Apply →');
+        };
+        applyExportBtn.addEventListener('mouseenter', e => {
+            isApplyBtnHovered = true;
+            State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+            State.isAltHeld = e.altKey && !document.querySelector('[data-tp-submodal="true"]');
+            syncApplyExportButtonLabel();
+        });
+        applyExportBtn.addEventListener('mouseleave', () => {
+            isApplyBtnHovered = false;
+            syncApplyExportButtonLabel();
+        });
+
         const triggerApplyOrExport = async (forceManualDialog = false) => {
             const entries = await Dialogs.gatherExportableEntries();
             const unhosted = entries.filter(x => x.needsUpload);
@@ -10825,6 +10849,7 @@
             }
             if (e.altKey !== State.isAltHeld) {
                 State.isAltHeld = e.altKey && !hasSubModal;
+                syncApplyExportButtonLabel();
                 RecolorBar.syncCursors();
                 if (State.hoveredCell) redrawMainCanvas();
                 if (State.hoveredAnimInfo) refreshAnimHighlights();
@@ -10832,6 +10857,7 @@
             const effectiveShift = e.shiftKey && !isShiftWheelZooming;
             if (effectiveShift !== State.isShiftHeld) {
                 State.isShiftHeld = effectiveShift;
+                syncApplyExportButtonLabel();
                 if (State.hoveredCell) {
                     redrawMainCanvas();
                     updateTooltipContent();
