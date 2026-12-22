@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.7.5
+// @version      2.0.8
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.7.5',
+        VERSION: '2.0.8',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -6228,7 +6228,9 @@
                 for (const group of data.rc) {
                     if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
                     let srcVal = null;
-                    if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                    if (group.src === Config.CUSTOM_SLUG && data.u) {
+                        srcVal = data.u;
+                    } else if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                     } else if (slugToIdx.has(group.src)) {
                         srcVal = slugToIdx.get(group.src);
@@ -6254,6 +6256,8 @@
                     let srcVal = null;
                     if (spec.src === null) {
                         srcVal = null;
+                    } else if (spec.src === Config.CUSTOM_SLUG && data.u) {
+                        srcVal = data.u;
                     } else if (typeof spec.src === 'string' && spec.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = spec.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                     } else if (slugToIdx.has(spec.src)) {
@@ -6414,7 +6418,9 @@
                 for (const group of data.rc) {
                     if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
                     let srcVal = null;
-                    if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                    if (group.src === Config.CUSTOM_SLUG && data.u) {
+                        srcVal = data.u;
+                    } else if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                     } else if (slugToIdx.has(group.src)) {
                         srcVal = slugToIdx.get(group.src);
@@ -6978,16 +6984,25 @@
                 }));
 
                 validBins.forEach((bin, idx) => {
+                    const isCompactStar = bin.group === 'Favorites' && bin.icon === '★';
                     const slot = el('button', {
                         type: 'button',
                         className: 'tp-btn',
                         title: `Drop preset here → ${bin.group} • Click to jump • Right-click to edit/unpin`
                     }, {
-                        padding: '2px 7px', fontSize: '12px', lineHeight: '1.2', flexShrink: '0',
-                        display: 'inline-flex', alignItems: 'center', gap: '4px'
+                        padding: isCompactStar ? '2px 8px' : '2px 7px',
+                        fontSize: '12px',
+                        lineHeight: '1.2',
+                        flexShrink: '0',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: isCompactStar ? '#ffd700' : ''
                     }, [
                         el('span', { text: bin.icon }),
-                        el('span', { text: bin.group }, { fontSize: '10.5px', color: '#ccc', maxWidth: '72px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
+                        isCompactStar
+                        ? null
+                        : el('span', { text: bin.group }, { fontSize: '10.5px', color: '#ccc', maxWidth: '72px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
                     ]);
 
                     slot.addEventListener('dragover', e => {
@@ -9165,6 +9180,19 @@
             uploadStatusPill.classList.add('tp-lcd-poweroff');
             footerLegend.classList.add('tp-lcd-poweroff');
 
+            const hadSideDrawerOpen = isPreviewOpen || StampMode.isActive;
+            if (StampMode.isActive) {
+                StampMode.exit();
+            }
+            if (isPreviewOpen) {
+                rightPreviewPane.style.transition = 'max-width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.12s ease 0.10s';
+                rightPreviewPane.style.maxWidth = '0px';
+                rightPreviewPane.style.opacity = '0';
+                rightPreviewPane.style.pointerEvents = 'none';
+                gripChevron.textContent = '▸';
+            }
+
+            const collapseDelay = hadSideDrawerOpen ? 220 : 130;
             setTimeout(() => {
                 const asmR = workshopAssembly.getBoundingClientRect();
                 const wireEl = document.getElementById('tp-stamp-wire-svg');
@@ -9175,9 +9203,9 @@
                 }
                 workshopAssembly.classList.add('tp-crt-poweroff');
                 wireEl?.classList.add('tp-crt-poweroff');
-            }, 130);
+            }, collapseDelay);
 
-            setTimeout(() => cleanupModal(), 560);
+            setTimeout(() => cleanupModal(), collapseDelay + 430);
         };
 
         const rockerInner = el('div', {}, {
@@ -9686,7 +9714,7 @@
 
             const countLabel = imgurUrls.length === 1 ? '1 Imgur URL' : `${imgurUrls.length} Imgur URLs`;
             showWorkshopNotice(
-                `This mix uses ${countLabel} (Imgur links can expire or break in-game).`,
+                `This mix uses ${countLabel} (Imgur links can expire and make longer sharecodes).`,
                 mirrorBtn,
                 0
             );
@@ -13860,6 +13888,81 @@
                                 sourceExtrasMap.set(item.file, exImg || null);
                             }
                         }
+
+                        const expandP = (p = {}) => ({
+                            hue: Number(p.h) || 0,
+                            sat: p.s !== undefined ? Number(p.s) : 100,
+                            bright: p.b !== undefined ? Number(p.b) : 100,
+                            contrast: p.c !== undefined ? Number(p.c) : 100,
+                            tintEnabled: Boolean(p.te),
+                            tintColor: p.tc || '#00e5ff',
+                            tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                            circleMask: Boolean(p.cm),
+                            circleRadius: p.cr !== undefined ? Number(p.cr) : 19
+                        });
+                        const resolveSrc = tok => {
+                            if (tok === null) return null;
+                            if (tok === Config.CUSTOM_SLUG && data.u) return data.u;
+                            if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                            return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
+                        };
+
+                        const previewCellItems = [];
+                        if (Array.isArray(data.rc)) {
+                            for (const grp of data.rc) {
+                                const srcVal = resolveSrc(grp?.src);
+                                if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
+                                const params = expandP(grp.p);
+                                grp.cells.forEach(flat => {
+                                    const x = flat % Config.COLS;
+                                    const y = Math.floor(flat / Config.COLS);
+                                    if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
+                                        previewCellItems.push({ x, y, source: srcVal, params });
+                                    }
+                                });
+                            }
+                        }
+                        const previewExtraItems = [];
+                        if (data.re && typeof data.re === 'object') {
+                            for (const [file, spec] of Object.entries(data.re)) {
+                                const srcVal = resolveSrc(spec?.src);
+                                if (srcVal === undefined) continue;
+                                previewExtraItems.push({
+                                    file,
+                                    source: srcVal,
+                                    activeParams: expandP(spec.ap || spec.p || {}),
+                                    cooldownParams: expandP(spec.cp || spec.p || {})
+                                });
+                            }
+                        }
+                        if (previewCellItems.length > 0 || previewExtraItems.length > 0) {
+                            const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                                cellItems: previewCellItems,
+                                extraItems: previewExtraItems
+                            });
+                            if (seq !== renderSeq) return;
+                            const T = Config.TILE_SIZE;
+                            const cellsByUrl = new Map();
+                            bakedCells.forEach(bc => {
+                                let arr = cellsByUrl.get(bc.dataUrl);
+                                if (!arr) { arr = []; cellsByUrl.set(bc.dataUrl, arr); }
+                                arr.push([bc.x, bc.y]);
+                            });
+                            for (const [dataUrl, coords] of cellsByUrl.entries()) {
+                                const bImg = await ImageLoader.loadExternalCORS(dataUrl);
+                                if (!bImg) continue;
+                                const box = CanvasEngine.getBoundingBox(coords);
+                                coords.forEach(([x, y]) => {
+                                    const sx = (x - box.minX) * T;
+                                    const sy = (y - box.minY) * T;
+                                    ctx.clearRect(x * T, y * T, T, T);
+                                    ctx.drawImage(bImg, sx, sy, T, T, x * T, y * T, T, T);
+                                });
+                            }
+                            for (const be of bakedExtras) {
+                                sourceExtrasMap.set(be.file, be.dataUrl);
+                            }
+                        }
                     }
                 }
 
@@ -15249,21 +15352,20 @@
                 '14px 18px 38px rgba(0, 0, 0, 0.85)'
             ].join(', '),
             boxSizing: 'border-box',
-            flexShrink: '0',
-            transform: isPreviewOpenInit ? 'translateX(0)' : 'translateX(-100%)',
-            transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+            flexShrink: '0'
         }, [previewHeader, previewCanvasWrap, previewCaption]);
 
         const rightPreviewPane = el('div', {}, {
             display: 'flex',
+            justifyContent: 'flex-end',
             overflow: 'hidden',
             flexShrink: '0',
             padding: '18px 0 24px 0',
             margin: '-18px 0 -24px 0',
-            maxWidth: isPreviewOpenInit ? `${TABLET_FULL_W}px` : '0px',
-            opacity: isPreviewOpenInit ? '1' : '0',
-            pointerEvents: isPreviewOpenInit ? 'auto' : 'none',
-            transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease ' + (isPreviewOpenInit ? '0s' : '0.16s')
+            maxWidth: '0px',
+            opacity: '0',
+            pointerEvents: 'none',
+            transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease 0.16s'
         }, [previewTabletBody]);
 
         const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
@@ -15351,18 +15453,14 @@
                 MapPreview.render();
                 MapPreview.startLoop();
                 rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
-                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
                 rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
                 rightPreviewPane.style.opacity = '1';
                 rightPreviewPane.style.pointerEvents = 'auto';
-                previewTabletBody.style.transform = 'translateX(0)';
             } else {
                 rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
-                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
                 rightPreviewPane.style.maxWidth = '0px';
                 rightPreviewPane.style.opacity = '0';
                 rightPreviewPane.style.pointerEvents = 'none';
-                previewTabletBody.style.transform = 'translateX(-100%)';
                 MapPreview.stopLoop();
             }
         };
@@ -15388,7 +15486,6 @@
             if (!gripDrag.moved && Math.abs(dx) >= 6) {
                 gripDrag.moved = true;
                 rightPreviewPane.style.transition = 'none';
-                previewTabletBody.style.transition = 'none';
                 rightPreviewPane.style.opacity = '1';
                 if (!gripDrag.startOpen) {
                     await MapPreview.refreshExtras();
@@ -15403,7 +15500,6 @@
             const ratio = curW / TABLET_FULL_W;
             gripDrag.lastRatio = ratio;
             rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
-            previewTabletBody.style.transform = `translateX(${((ratio - 1) * 100).toFixed(2)}%)`;
             StampMode.redrawConduit();
         });
 
@@ -15627,7 +15723,11 @@
                 };
             }
         }
-        if (isPreviewOpen) MapPreview.startLoop();
+        if (isPreviewOpen) {
+            setTimeout(() => {
+                if (!isPoweringOff && isPreviewOpen) syncPreviewVisibility(true);
+            }, 90);
+        }
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
