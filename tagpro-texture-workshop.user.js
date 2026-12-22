@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.7.1
+// @version      2.0.7.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.7.1',
+        VERSION: '2.0.7.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -313,21 +313,104 @@
             return Config.SLUG_MAP[name] || name.toLowerCase().replace(/[^a-z0-9]/g, '');
         }
 
+        function fetchImageViaGM(url) {
+            if (typeof GM_xmlhttpRequest !== 'function' || !/^https?:\/\//i.test(url)) {
+                return Promise.resolve(null);
+            }
+            return new Promise(resolve => {
+                GM_xmlhttpRequest({
+                    method: 'GET',
+                    url,
+                    responseType: 'arraybuffer',
+                    timeout: 8000,
+                    onload: res => {
+                        if (res.status < 200 || res.status >= 300 || !res.response) {
+                            resolve(null);
+                            return;
+                        }
+                        try {
+                            const bytes = new Uint8Array(res.response);
+                            if (!bytes.length) { resolve(null); return; }
+                            let bin = '';
+                            const chunk = 0x8000;
+                            for (let i = 0; i < bytes.length; i += chunk) {
+                                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                            }
+                            const img = new Image();
+                            img.onload = async () => {
+                                if (typeof img.decode === 'function') {
+                                    try { await img.decode(); } catch (_) {}
+                                }
+                                resolve(img.naturalWidth > 0 ? img : null);
+                            };
+                            img.onerror = () => resolve(null);
+                            img.src = 'data:image/png;base64,' + btoa(bin);
+                        } catch (_) {
+                            resolve(null);
+                        }
+                    },
+                    onerror: () => resolve(null),
+                    ontimeout: () => resolve(null)
+                });
+            });
+        }
+
         function loadExternalCORS(url) {
             if (!url) return Promise.resolve(null);
             if (externalCache.has(url)) return externalCache.get(url);
 
-            const p = new Promise(resolve => {
-                const img = new Image();
-                img.crossOrigin = 'anonymous';
-                img.onload = () => resolve(img);
-                img.onerror = () => {
-                    externalCache.delete(url);
-                    if (typeof Storage !== 'undefined' && Storage.removeCachedUrl) {
-                        Storage.removeCachedUrl(url);
+            const isData = typeof url === 'string' && url.startsWith('data:');
+            const isSameOrigin = typeof url === 'string' && (url.startsWith('/') || url.startsWith(window.location.origin));
+            const isCatbox = typeof url === 'string' && /^https:\/\/files\.catbox\.moe\//i.test(url);
+
+            const p = new Promise(async resolve => {
+                if (isCatbox && typeof GM_xmlhttpRequest === 'function') {
+                    const gmImg = await fetchImageViaGM(url);
+                    if (gmImg) {
+                        resolve(gmImg);
+                        return;
                     }
-                    resolve(null);
+                }
+
+                let settled = false;
+                let fallbackStarted = false;
+                const finish = res => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    if (!res) externalCache.delete(url);
+                    resolve(res);
                 };
+
+                const tryFallbackOrFail = async () => {
+                    if (settled || fallbackStarted) return;
+                    fallbackStarted = true;
+                    clearTimeout(timer);
+                    if (!isData && !isSameOrigin) {
+                        const gmImg = await fetchImageViaGM(url);
+                        if (gmImg) {
+                            finish(gmImg);
+                            return;
+                        }
+                        if (typeof Storage !== 'undefined' && Storage.removeCachedUrl) {
+                            Storage.removeCachedUrl(url);
+                        }
+                    }
+                    finish(null);
+                };
+
+                const timer = setTimeout(() => { tryFallbackOrFail(); }, isData ? 1200 : 1500);
+
+                const img = new Image();
+                if (!isData) img.crossOrigin = 'anonymous';
+                img.onload = async () => {
+                    if (typeof img.decode === 'function') {
+                        try { await img.decode(); } catch (_) {}
+                    }
+                    if (img.naturalWidth > 0) finish(img);
+                    else tryFallbackOrFail();
+                };
+                img.onerror = () => { tryFallbackOrFail(); };
                 img.src = url;
             });
             externalCache.set(url, p);
@@ -717,10 +800,48 @@
                 if (entry) collectLocalUrl(entry.source);
             });
 
-            if (urlUpgradeMap.size === 0) return { ok: true, uploadedCount: 0 };
+            // Also host & cache baked composite tiles.png / recolored extras so Apply is instant
+            let uploadedCount = 0;
+            const tilesIsLocal = base?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            const tilesNeedHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
+            if (tilesNeedHost) {
+                CanvasEngine.rebuildComposite();
+                const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                if (tilesHash && !Storage.getCachedUrlForHash(tilesHash)) {
+                    if (onProgress) onProgress('Hosting tiles.png...');
+                    const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
+                    const res = await ImageLoader.uploadBlobToHost(blob, 'tiles.png');
+                    if (!res.ok) return { ok: false, error: res.error };
+                    Storage.saveCachedUrlForHash(tilesHash, res.url);
+                    uploadedCount++;
+                }
+            }
+
+            const localRecoloredExtras = State.getModifiedLocalExtras();
+            for (let i = 0; i < localRecoloredExtras.length; i++) {
+                const item = localRecoloredExtras[i];
+                const dataUrl = State.extraAssignments[item.file];
+                const img = await ImageLoader.loadExternalCORS(dataUrl);
+                if (!img) continue;
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth || img.width;
+                c.height = img.naturalHeight || img.height;
+                c.getContext('2d').drawImage(img, 0, 0);
+                const hash = await Storage.computeCanvasHash(c);
+                if (hash && !Storage.getCachedUrlForHash(hash)) {
+                    if (onProgress) onProgress(`Hosting ${item.file}...`);
+                    const blob = await CanvasEngine.canvasToBlob(c);
+                    const res = await ImageLoader.uploadBlobToHost(blob, item.file);
+                    if (!res.ok) return { ok: false, error: res.error };
+                    Storage.saveCachedUrlForHash(hash, res.url);
+                    uploadedCount++;
+                }
+            }
+
+            if (urlUpgradeMap.size === 0) return { ok: true, uploadedCount };
 
             const localUrls = Array.from(urlUpgradeMap.keys());
-            let uploadedCount = 0;
 
             for (let i = 0; i < localUrls.length; i++) {
                 const dataUrl = localUrls[i];
@@ -1475,12 +1596,17 @@
                     State.cellAssignments[`${x},${y}`] = State.basePackIndex;
                 }
             }
-            await assignBaseExtras(State.basePackIndex);
 
             try {
                 const raw = localStorage.getItem(Config.STORAGE_KEY);
-                if (!raw) return;
+                if (!raw) {
+                    await assignBaseExtras(State.basePackIndex);
+                    return;
+                }
                 const saved = JSON.parse(raw);
+                if (!saved.extras) {
+                    await assignBaseExtras(State.basePackIndex);
+                }
                 State.recolorDrafts = (saved.recolorDrafts && typeof saved.recolorDrafts === 'object') ? saved.recolorDrafts : {};
                 State.presetBaseline = (saved.presetBaseline && typeof saved.presetBaseline === 'object' && saved.presetBaseline.name)
                     ? saved.presetBaseline
@@ -1589,6 +1715,18 @@
                     });
                 }
             } catch (_) {}
+
+            // Guarantee no cell is ever undefined/unloaded
+            await ImageLoader.loadPackImage(State.basePack);
+            for (let y = 0; y < Config.ROWS; y++) {
+                for (let x = 0; x < Config.COLS; x++) {
+                    const key = `${x},${y}`;
+                    const v = State.cellAssignments[key];
+                    if (v === undefined || v === null || (typeof v === 'number' && !State.packs[v]?.img)) {
+                        State.cellAssignments[key] = State.basePackIndex;
+                    }
+                }
+            }
         }
 
 
@@ -2094,6 +2232,9 @@
                     srcImg = await ImageLoader.loadExternalCORS(bucket.source);
                 } else if (typeof bucket.source === 'number' && State.packs[bucket.source]) {
                     srcImg = await ImageLoader.loadPackImage(State.packs[bucket.source]);
+                }
+                if (!srcImg && State.basePack) {
+                    srcImg = await ImageLoader.loadPackImage(State.basePack);
                 }
                 if (!srcImg) continue;
 
@@ -7464,10 +7605,20 @@
             async function savePresetByName(rawName, clearInput = false, targetGroup = null) {
                 const origSaveText = savePresetBtn.textContent;
                 savePresetBtn.disabled = true;
+                nameInput.disabled = true;
+                groupSelect.disabled = true;
+                statusMsg.style.display = 'none';
+
                 const hostRes = await ShareCodec.hostLocalAssetsForSharing(msg => {
                     savePresetBtn.textContent = `⏳ ${msg}`;
+                    statusMsg.style.display = 'block';
+                    statusMsg.style.color = '#ffd166';
+                    statusMsg.textContent = `☁ ${msg} — please wait before closing...`;
                 });
+
                 savePresetBtn.disabled = false;
+                nameInput.disabled = false;
+                groupSelect.disabled = false;
                 savePresetBtn.textContent = origSaveText;
 
                 if (!hostRes.ok) {
@@ -7475,6 +7626,12 @@
                     statusMsg.style.color = '#ffd166';
                     statusMsg.textContent = `⚠️ Saved preset without local file (${hostRes.error}).`;
                 } else if (hostRes.uploadedCount > 0) {
+                    statusMsg.style.display = 'block';
+                    statusMsg.style.color = '#8ce68c';
+                    statusMsg.textContent = `✓ Uploaded ${hostRes.uploadedCount} file${hostRes.uploadedCount === 1 ? '' : 's'} & saved "${rawName}".`;
+                    setTimeout(() => {
+                        if (statusMsg.textContent.startsWith('✓ Uploaded')) statusMsg.style.display = 'none';
+                    }, 2600);
                     currentCode = await ShareCodec.encode();
                     shareBox.value = currentCode;
                     if (onApplied) await onApplied();
@@ -8292,7 +8449,11 @@
         }
 
         await Storage.loadSavedStateOrDefault();
-        await ImageLoader.loadPackImage(State.basePack);
+        const initialPackIndices = new Set([State.basePackIndex]);
+        Object.values(State.cellAssignments).forEach(v => {
+            if (typeof v === 'number' && State.packs[v]) initialPackIndices.add(v);
+        });
+        await Promise.all(Array.from(initialPackIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
 
         const { el, setSafeBgUrl } = UIHelpers;
         const backdrop = el('div', { id: 'tp-mixer-backdrop' }, {
@@ -8494,11 +8655,11 @@
                 refreshBottomBars();
                 CanvasEngine.rebuildComposite();
                 redrawMainCanvas();
-                if (isInspectMode) {
+                if (isInspectMode || RecolorBar.isEditing) {
                     if (State.hoveredCell) {
                         updateTooltipContent();
                         positionTooltip();
-                    } else if (State.hoveredAnimInfo) {
+                    } else if (State.hoveredAnimInfo && isInspectMode) {
                         await updateAnimTooltipContent();
                         positionTooltip();
                     } else if (RecolorBar.isEditing) {
@@ -8512,7 +8673,7 @@
                 } else {
                     MapPreview.invalidate();
                 }
-                await syncUploadStatusPill();
+                syncUploadStatusPill();
             }).catch(() => {});
             return syncQueue;
         }
@@ -9613,7 +9774,7 @@
 
         function updateTooltipContent() {
             const active = getActiveSelection();
-            if (!isInspectMode) {
+            if (!isInspectMode && !RecolorBar.isEditing) {
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 return;
@@ -9690,13 +9851,15 @@
                 tooltip.appendChild(buildSplitCompareRow('CURRENT', curC, 'CLONE', cloneC, '#7ee87e'));
                 tooltip.style.visibility = 'hidden';
                 tooltip.style.display = 'flex';
-            } else {
+            } else if (isInspectMode) {
                 renderCellsInspectCard(active.title, active.cells, active.isSingle);
+            } else if (RecolorBar.isEditing) {
+                refreshPinnedRecolorInspect();
             }
         }
 
         function refreshPinnedRecolorInspect() {
-            if (!isInspectMode || !RecolorBar.isEditing) return;
+            if (!RecolorBar.isEditing) return;
             const info = RecolorBar.activeInfo;
             if (!info) return;
             if (info.kind === 'cells' && info.cells.length > 0) {
@@ -10539,7 +10702,7 @@
         mainCanvas.addEventListener('mouseleave', () => {
             recolorArmPrompt.style.opacity = '1';
             State.hoveredCell = null;
-            if (isInspectMode && RecolorBar.isEditing) {
+            if (RecolorBar.isEditing) {
                 refreshPinnedRecolorInspect();
             } else {
                 tooltip.style.display = 'none';
@@ -10550,7 +10713,7 @@
         });
 
         const handleMainAreaInspectWheel = async e => {
-            if (!isInspectMode || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
+            if ((!isInspectMode && !RecolorBar.isEditing) || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
             e.preventDefault();
             e.stopPropagation();
             const dir = e.deltaY < 0 ? 1 : -1;
@@ -10969,7 +11132,8 @@
 
             const syncMixedBadgeText = () => {
                 if (!activeTarget) return;
-                const totalCount = activeTarget.mixedEntries?.length || 0;
+                const allKeys = activeTarget.mixedEntries?.flatMap(en => en.keys) || [];
+                const totalCount = allKeys.length;
                 const keptCount = activeTarget.excludedKeys?.size || 0;
                 const allKept = totalCount > 0 && keptCount >= totalCount;
 
@@ -11003,11 +11167,11 @@
                 }));
 
                 activeTarget.mixedEntries.forEach(entry => {
-                    const isKept = activeTarget.excludedKeys.has(entry.key);
+                    const isKept = entry.keys.every(k => activeTarget.excludedKeys.has(k));
                     const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
                     cb.addEventListener('change', async () => {
-                        if (cb.checked) activeTarget.excludedKeys.add(entry.key);
-                        else activeTarget.excludedKeys.delete(entry.key);
+                        if (cb.checked) entry.keys.forEach(k => activeTarget.excludedKeys.add(k));
+                        else entry.keys.forEach(k => activeTarget.excludedKeys.delete(k));
                         syncMixedBadgeText();
                         await renderLivePreview();
                         redrawMainCanvas();
@@ -11447,7 +11611,7 @@
                 });
 
                 const thumbCap = el('div', {}, {
-                    position: 'absolute', top: '50%', left: '0%', width: '12px', height: '16px',
+                    position: 'absolute', top: '50%', left: '0%', width: '14px', height: '18px',
                     transform: 'translate(-50%, -50%)', borderRadius: '3px',
                     backgroundColor: '#363c4a',
                     backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
@@ -11455,10 +11619,17 @@
                     borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
                     boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    pointerEvents: 'none'
+                    cursor: 'grab', pointerEvents: 'auto', zIndex: '2'
                 }, [
-                    el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px' })
+                    el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px', pointerEvents: 'none' })
                 ]);
+
+                const hitPad = el('div', {}, {
+                    position: 'absolute',
+                    inset: '-7px -9px',
+                    cursor: 'ew-resize',
+                    zIndex: '1'
+                });
 
                 const track = el('div', {
                     title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
@@ -11468,8 +11639,8 @@
                     borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
                     borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
                     boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
-                    cursor: 'ew-resize', touchAction: 'none'
-                }, [fillBar, thumbCap]);
+                    cursor: 'ew-resize', touchAction: 'none', overflow: 'visible'
+                }, [hitPad, fillBar, thumbCap]);
 
                 const sync = (isActive = true) => {
                     const v = getter();
@@ -11492,18 +11663,30 @@
                 };
 
                 let dragging = false;
+                let thumbGrabOffset = 0;
                 track.addEventListener('pointerdown', e => {
                     if (e.button !== 0) return;
                     e.preventDefault(); e.stopPropagation();
                     dragging = true;
+                    if (e.target === thumbCap || thumbCap.contains(e.target)) {
+                        const tr = thumbCap.getBoundingClientRect();
+                        thumbGrabOffset = (tr.left + tr.width * 0.5) - e.clientX;
+                        thumbCap.style.cursor = 'grabbing';
+                    } else {
+                        thumbGrabOffset = 0;
+                        setFromClientX(e.clientX);
+                    }
                     track.setPointerCapture(e.pointerId);
-                    setFromClientX(e.clientX);
                 });
-                track.addEventListener('pointermove', e => { if (dragging) setFromClientX(e.clientX); });
+                track.addEventListener('pointermove', e => {
+                    if (dragging) setFromClientX(e.clientX + thumbGrabOffset);
+                });
                 const endFader = e => {
                     if (!dragging) return;
                     if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
                     dragging = false;
+                    thumbGrabOffset = 0;
+                    thumbCap.style.cursor = 'grab';
                 };
                 track.addEventListener('pointerup', endFader);
                 track.addEventListener('pointercancel', endFader);
@@ -11860,7 +12043,7 @@
                     });
                     redrawMainCanvas();
                     if (isPreviewOpen) MapPreview.render();
-                    if (isInspectMode && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
                         refreshPinnedRecolorInspect();
                     }
                 } else if (activeTarget.kind === 'extra') {
@@ -11938,7 +12121,7 @@
                         }
                     }
                     if (isPreviewOpen) MapPreview.render();
-                    if (isInspectMode && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
                         refreshPinnedRecolorInspect();
                     }
                 }
@@ -12021,6 +12204,7 @@
                 } else if (activeTarget.kind === 'extra') {
                     const scope = state.frameScope || 'all';
                     for (const item of activeTarget.items) {
+                        if (activeTarget.excludedKeys?.has(item.file)) continue;
                         const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
                         if (scope === 'active') existing.active = { ...savedParams };
                         else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
@@ -12231,25 +12415,53 @@
                     hasMixedEdits = mixedFiles.size > 0;
                 }
                 const mixedEntries = [];
+                const recipeGroups = new Map();
+                const addGroupedRecipe = (key, label, metaObj) => {
+                    const sig = JSON.stringify(metaObj?.params || { a: metaObj?.activeParams, c: metaObj?.cooldownParams });
+                    let grp = recipeGroups.get(sig);
+                    if (!grp) {
+                        grp = { keys: [], labels: [] };
+                        recipeGroups.set(sig, grp);
+                    }
+                    grp.keys.push(key);
+                    grp.labels.push(label);
+                };
+
                 if (nextTarget.kind === 'cells' && hasMixedEdits) {
                     nextTarget.cells.forEach(([cx, cy]) => {
                         const key = `${cx},${cy}`;
-                        if (State.recolorMeta[`cell:${key}`]) {
+                        const meta = State.recolorMeta[`cell:${key}`];
+                        if (meta) {
                             const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
-                            mixedEntries.push({ key, label });
+                            addGroupedRecipe(key, label, meta);
                         }
                     });
                 } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
                     nextTarget.items.forEach(it => {
-                        if (State.recolorMeta[`extra:${it.file}`]) {
-                            mixedEntries.push({ key: it.file, label: it.label });
+                        const meta = State.recolorMeta[`extra:${it.file}`];
+                        if (meta) {
+                            addGroupedRecipe(it.file, it.label, meta);
                         }
                     });
                 }
+
+                for (const grp of recipeGroups.values()) {
+                    const combinedLabel = grp.labels.length === 1
+                    ? grp.labels[0]
+                    : `${grp.labels.length} items (${grp.labels.slice(0, 2).join(', ')}${grp.labels.length > 2 ? '…' : ''})`;
+                    mixedEntries.push({ keys: grp.keys, label: combinedLabel });
+                }
+
+                const totalTargetCount = nextTarget.kind === 'cells' ? nextTarget.cells.length : nextTarget.items.length;
+                const totalEditedCount = Array.from(recipeGroups.values()).reduce((sum, g) => sum + g.keys.length, 0);
+                const allItemsAlreadyEdited = totalEditedCount >= totalTargetCount;
+
                 activeTarget.mixedCells = mixedCells;
                 activeTarget.mixedFiles = mixedFiles;
                 activeTarget.mixedEntries = mixedEntries;
-                activeTarget.excludedKeys = new Set(mixedEntries.map(en => en.key));
+                activeTarget.excludedKeys = allItemsAlreadyEdited
+                    ? new Set()
+                : new Set(mixedEntries.flatMap(en => en.keys));
                 syncMixedBadgeText();
                 mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
                 if (hasMixedEdits) {
@@ -12285,9 +12497,10 @@
                     showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
                 }
                 syncToolButtonStyle();
+                StampMode.syncLayout(isInspectMode);
                 redrawMainCanvas();
                 refreshAnimHighlights();
-                if (isInspectMode) refreshPinnedRecolorInspect();
+                refreshPinnedRecolorInspect();
                 if (hasRestoredDraft) {
                     if (workshopNotice.dataset.isDraftBanner === 'true') {
                         delete workshopNotice.dataset.isDraftBanner;
@@ -12413,6 +12626,7 @@
                 mixedEditBadge.style.display = 'none';
                 frameScopeWrap.style.display = 'none';
                 animateBay(false);
+                StampMode.syncLayout(isInspectMode);
                 if (!State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
@@ -13445,13 +13659,14 @@
                     drawerWrap.style.pointerEvents = 'none';
                     drawerBody.style.transform = 'translateX(-100%)';
                 }
+                const needsLoupeRoom = inspectOpen || (typeof RecolorBar !== 'undefined' && RecolorBar.isEditing);
                 const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
                 const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
                 const inspectSoloW = Math.min(soloMaxSpacer, Math.round(window.innerWidth * 0.36));
                 const previewMaxSpacer = Math.max(0, window.innerWidth - (baseAssemblyW + TABLET_FULL_W) - 36);
                 const spacerTargetW = !isPreviewOpen
-                ? (active && inspectOpen ? Math.min(soloMaxSpacer, Math.max(drawerWidth, inspectSoloW)) : (active ? Math.min(soloMaxSpacer, drawerWidth) : (inspectOpen ? inspectSoloW : 0)))
-                : (inspectOpen ? Math.min(previewMaxSpacer, Math.max(0, inspectSoloW - TABLET_FULL_W)) : 0);
+                ? (active && needsLoupeRoom ? Math.min(soloMaxSpacer, Math.max(drawerWidth, inspectSoloW)) : (active ? Math.min(soloMaxSpacer, drawerWidth) : (needsLoupeRoom ? inspectSoloW : 0)))
+                : (needsLoupeRoom ? Math.min(previewMaxSpacer, Math.max(0, inspectSoloW - TABLET_FULL_W)) : 0);
                 stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
                 setSpacerWidth(spacerTargetW);
                 invalidateCanvasRects(320);
