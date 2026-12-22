@@ -31,7 +31,7 @@ An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabea
 
 ## Applying & Exporting Your Pack
 
-Handling the actual image files is all done automatically by the Workshop when you save your mix as a preset or apply it to your profile. Purely for informational purposes, there is an LCD readout in the top-right corner which tells you if you've made an edit which hasn't yet been uploaded. This shouldn't be an issue, except it means it's not yet usable in-game. All you have to do is save it as a preset or apply it to use in-game, and URLs will be created and stored. To export, just shift-click, alt-click, or right-click the Apply button and it will let you toggle which files to download or you can copy the links for each one.
+Handling the actual image files is all done automatically by the Workshop when you save your mix as a preset or apply it to your profile. Purely for informational purposes, there's an LCD read-out in the top-right corner which tells you if you've made an edit which hasn't yet been uploaded. This shouldn't be an issue, except it means it's not yet usable in-game. All you have to do is save it as a preset or click Apply, and URLs will be created and stored. To export, just shift-click, alt-click, or right-click the Apply button and it will let you toggle which files to download or you can copy the links for each one.
 
 ## Presets & Shareable Links (`TPB3:`)
 
