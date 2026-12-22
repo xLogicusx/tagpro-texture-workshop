@@ -1,6 +1,6 @@
 # TagPro Texture Workshop
 
-An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabeast.com)**. No Photoshop or image editors required. Mix and match texture tiles from any pack on the TagPro Texture Packs page, recolor or tint any tile or sprite non-destructively, preview your pack on a live animated mini-arena, save presets, share compact mix codes, and apply or export your pack in seconds.
+An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabeast.com)**. No image editors required. Mix and match texture tiles from any pack on the TagPro Texture Packs page or other source files, clone pieces across packs or presets, recolor or tint any tile or sprite non-destructively, preview your pack on a live animated mini-arena, organize presets into groups, share compact mix links, and auto-host & apply your pack in 1 click.
 
 ## Installation (1-Click)
 
@@ -12,28 +12,37 @@ An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabea
 
 ## Features & How to Use
 
-* **Pick a Base Pack:** Choose any built-in pack from the **Base** dropdown, select **`[Load from Profile]`** to pull in your active custom pack from TagPro, or pick **`[Load Custom tiles.png (URL or File)...]`** to import an external image link or local `.png` file.
+* **Pick or Browse a Base Pack:** Choose any built-in pack from the **Base** dropdown (or click **`▦`** to browse visual mini-previews of every pack), select **`[Load from Profile]`** to pull in your active custom pack from TagPro, or pick **`[Load Custom tiles.png (URL or File)...]`** to import an external image link or local `.png` file.
 * **Swap Groups (`Click`):** Click any tile group on the main grid (Walls, Balls, Flags, Gates, Power-Ups, Floor Tiles, etc.) or any animated/static extra below (Portals, Boosts, Splats, Gravity Well) to swap it with another pack or pick **Custom URL / File...** inside any picker.
-* **Swap Individual Tiles / Frames (`Shift + Click`):** Hold **Shift** and click any single tile on the grid or an individual portal/boost color to mix and match granular pieces.
-* **Non-Destructive Recolor, Tint & Circle Mask (`🎨 Recolor` or `Alt + Click`):**
-  * Adjust **Hue, Saturation, Brightness, Contrast**, and **Colorize / Tint** live on any tile group, single tile, portal, boost, splat, or vortex, including independent **Active (frames 1–4)** vs. **Cooldown (frame 5)** frame editing for portals and boosts.
+* **Swap Individual Tiles / Halves (`Shift + Click`):** Hold **Shift** and click any single tile on the grid, an individual portal/boost color, a specific Active vs. Cooldown animation frame, or **Red Splats** (top half) vs. **Blue Splats** (bottom half) independently.
+* **Clone Mode (`[C]` or `Alt + Click/Drag`):**
+  * Click the green **Clone** button (or press **`C`**) to pick any texture pack or saved preset as a live reference tray alongside the workshop.
+  * **Click or drag** across the grid to stamp individual tiles onto your mix, or **`Shift + Click`** to stamp entire groups (Walls, Flags, Floor Tiles, Portals, Boosts, or Red/Blue Splat halves).
+  * Use **`Alt + Click/Drag`** anytime to quick-clone from your last-selected source without re-opening the tray, or **`Shift + C`** / **Right-Click** the Clone button to resume your last source.
+* **Non-Destructive Recolor, Tint & Circle Mask (`[R]` or `Right-Click`):**
+  * Right-click any tile, group, portal, boost, splat, or vortex (or press **`R`** to arm the Recolor brush) to open the live recolor console.
+  * Adjust **Hue, Saturation, Brightness, Contrast**, and **Colorize / Tint** non-destructively—including independent **Active (frames 1–4)** vs. **Cooldown (frame 5)** frame editing for portals/boosts, **Regular vs. Taken** flags, and **Red vs. Blue** splats.
   * Enable **Circle Mask** (`14px–20px`, with collision-safe `19px+` bounds enforced on Balls & Mars Ball) to punch square tile backgrounds into clean, feathered circles.
-  * Every edit remembers its original source and slider values so you can re-open and tweak sliders later without quality loss (right-click or double-click any slider to reset it).
-* **Live Animated Map Preview (`Preview`):** Toggle **Preview** in the top bar to test your custom pack on a live mini-arena with animated portals/boosts, splats, gates, power-ups, **Clean vs. Cluttered** mode (to inspect every tile type, including unused tiles), and **draggable balls** with live speed trails and chain collisions. Click or right-click directly on objects in the preview to swap or recolor them.
+  * If a group already contains mixed individual edits, use the **Keeping edits / Mixed edits** dropdown to protect specific items while recoloring the rest.
+* **Inspect Loupe (`[I]`):** Toggle **Inspect** (`I`) to magnify any tile, group, or extra on hover (scroll wheel to zoom; `Shift + Scroll` for fast zoom) and compare **CURRENT → CLONE** side-by-side while cloning. Active Recolor edits also display a live **BEFORE → AFTER** comparison automatically.
+* **Live Animated Map Preview (`Preview`):** Toggle **Preview** in the top bar (or drag the side grip tab) to test your pack on a live mini-arena with animated portals/boosts, splats, gates, power-ups, **Clean vs. Cluttered** mode (right-click **Preview** as a shortcut), and **draggable balls** with live speed trails and wall/ball collisions. Click, clone, or right-click directly on objects in the preview to edit them.
 * **Drag & Drop `.png` Files:** Drag a local `.png` file directly onto the main `tiles.png` grid (`640×440`) or onto any Portal/Boost (`200×40`), Splat (`840×240`), or Gravity Well (`40×40`) slot to drop it straight in.
 * **Undo / Redo:** Use the **↶ / ↷** buttons or **`Ctrl + Z` / `Ctrl + Y`** (`Cmd + Z` / `Cmd + Shift + Z` on Mac) at any time.
 
 ## Applying & Exporting Your Pack
 
-A status pill next to **Apply →** tells you whether your mix needs an image upload:
+The LCD readout in the top-right corner tells you whether your mix needs an image upload:
 
-* **`✓ No upload needed`:** Every active file uses a direct URL (for example, swapping portals, boosts, or splats between stock packs, or using an already-uploaded custom `tiles.png`). Clicking **Apply →** populates TagPro's form in **1 click** (`Shift + Click` **Apply →** or right-click the main grid anytime to open **Apply / Export...**).
-* **`⚠ Needs upload`:** You blended tiles inside `tiles.png`, recolored assets, or loaded a local file from your computer. Clicking **Apply / Export...** opens a unified dialog with one-click PNG **Copy** buttons (`Ctrl + V` directly onto [Imgur](https://imgur.com)), Imgur URL inputs, `.zip` export, and **Apply to Profile →** all on one screen.
+* **`✓ All assets ready to apply`:** Every active file already has a hosted URL. Clicking **Apply →** populates TagPro's form and applies your pack in **1 click**.
+* **`⚠ Needs upload`:** You blended tiles inside `tiles.png`, recolored assets, or dropped in a local file. Clicking **☁ Apply** automatically uploads only the modified files to **[Catbox.moe](https://catbox.moe)**, caches their URLs for future instant applies, and submits your profile in **1 click**.
+* **Manual URLs, Clipboard Copy & `.zip` Export:** **Right-Click** (or **`Shift + Click`**) the Apply button anytime to open the **Apply / Export...** deck, where you can toggle individual files, copy PNGs directly to your clipboard, paste custom image URLs, or download `.png` / `.zip` files.
 
-## Presets & Share Codes (`TPB2:`)
+## Presets & Shareable Links (`TPB3:`)
 
-* Click **Presets...** to save named mixes locally in your browser, overwrite or rename existing presets, drag to reorder them, or copy a compact **`TPB2:`** share code that preserves all your tile swaps, recolors, and Circle Masks when shared with others.
+* Click **Presets...** to save named mixes locally in your browser (auto-hosting any modified textures so saved presets apply instantaneously later).
+* Organize presets into collapsible **Groups** (such as `★ Favorites` and `General`), pin up to 6 quick-sort **Pins** along the top bar for drag-and-drop sorting, rename presets/groups inline, or enter **Clone Mode** directly from any saved preset.
+* Copy either a compact **`TPB3:`** share code (`📋`) or a direct clickable **`#tpw=TPB3:...` URL** (`🔗`) that automatically opens Texture Workshop and loads your mix (including its embedded preset name) for anyone with the script installed.
 
 ## License
 
-MIT - created by **Logicus**.
+MIT — created by **Logicus**.
