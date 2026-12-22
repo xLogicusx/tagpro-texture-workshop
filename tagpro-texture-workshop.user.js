@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.7.2
+// @version      2.0.7.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.7.2',
+        VERSION: '2.0.7.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1388,7 +1388,37 @@
             }
         }
 
-        return { encode, decode, hostLocalAssetsForSharing, findImgurUrls, mirrorImgurAssetsToCatbox };
+        async function withEmbeddedName(rawCode, nextName = null) {
+            const cleaned = (rawCode || '').trim();
+            if (!cleaned.startsWith('TPB3:')) return cleaned;
+            const decoded = await decode(cleaned);
+            if (!decoded.ok) return cleaned;
+
+            const compressed = base64UrlToBytes(cleaned.slice(5));
+            const bytes = await inflateBytes(compressed);
+            if (!bytes || bytes.length < 4) return cleaned;
+
+            const binVer = bytes[0];
+            if (binVer !== 3 && binVer !== 4) return cleaned;
+
+            const oldNameLen = bytes[1] | (bytes[2] << 8);
+            const restOffset = 3 + oldNameLen;
+            if (restOffset > bytes.length) return cleaned;
+
+            const nameBytes = new TextEncoder().encode((nextName || '').trim());
+            const tail = bytes.subarray(restOffset);
+            const out = new Uint8Array(3 + nameBytes.length + tail.length);
+            out[0] = binVer;
+            out[1] = nameBytes.length & 0xff;
+            out[2] = (nameBytes.length >> 8) & 0xff;
+            out.set(nameBytes, 3);
+            out.set(tail, 3 + nameBytes.length);
+
+            const recompressed = await deflateBytes(out);
+            return `TPB3:${bytesToBase64Url(recompressed || out)}`;
+        }
+
+        return { encode, decode, withEmbeddedName, hostLocalAssetsForSharing, findImgurUrls, mirrorImgurAssetsToCatbox };
     })();
 
     // =========================================================================
@@ -2325,6 +2355,7 @@
                 const w = srcImg.naturalWidth;
                 const h = srcImg.naturalHeight;
                 const is5FrameSheet = w === 5 * T && h === T;
+                const isSplatsSheet = file === 'splats.png' && h >= 2;
                 const actP = activeParams || {};
                 const cdP = cooldownParams || actP;
 
@@ -2348,6 +2379,10 @@
                 if (is5FrameSheet) {
                     outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
                     outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                } else if (isSplatsSheet) {
+                    const halfH = Math.floor(h / 2);
+                    outCtx.drawImage(renderPass(actP), 0, 0, w, halfH, 0, 0, w, halfH);
+                    outCtx.drawImage(renderPass(cdP), 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
                 } else {
                     outCtx.drawImage(renderPass(actP), 0, 0);
                 }
@@ -3318,7 +3353,8 @@
                         (ap.clutter && !isCluttered ? ghostBoxes : visibleBoxes).push([ap.x * T, ap.y * T, T, T]);
                     }
                     if (files.has('splats.png')) {
-                        visibleBoxes.push([2.2 * T, 1 * T, 60, 60], [9 * T + 6, 14 * T + 6, 60, 60]);
+                        if (scope !== 'cooldown') visibleBoxes.push([2.2 * T, 1 * T, 60, 60]);
+                        if (scope !== 'active') visibleBoxes.push([9 * T + 6, 14 * T + 6, 60, 60]);
                     }
                 }
 
@@ -3433,11 +3469,11 @@
                 }
             }
 
-            // 4. Splats (above portals/boosts, alpha-checked)
+            // 4. Splats (above portals/boosts, alpha-checked; Shift targets Red vs. Blue half independently)
             const splatImg = getExtraImg('splats.png');
             const splatBoxes = [
-                { x: 2.2 * T, y: 1 * T, w: 60, h: 60, sy: 0 },
-                { x: 9 * T + 6, y: 14 * T + 6, w: 60, h: 60, sy: 120 }
+                { x: 2.2 * T, y: 1 * T, w: 60, h: 60, sy: 0, scope: 'active', label: 'Red Splats' },
+                { x: 9 * T + 6, y: 14 * T + 6, w: 60, h: 60, sy: 120, scope: 'cooldown', label: 'Blue Splats' }
             ];
             for (const sb of splatBoxes) {
                 if (splatImg && isSpritePixelOpaque(splatImg, 0, sb.sy, 120, 120, px - sb.x, py - sb.y, sb.w, sb.h)) {
@@ -3447,10 +3483,11 @@
                             kind: 'extra',
                             file: 'splats.png',
                             isStatic: true,
-                            title: splatItem.label,
+                            initialScope: isShift ? sb.scope : undefined,
+                            title: isShift ? sb.label : splatItem.label,
                             items: [splatItem],
-                            isSingle: false,
-                            highlight: { gx, gy, px: sb.x, py: sb.y, w: sb.w, h: sb.h, isSingle: false }
+                            isSingle: isShift,
+                            highlight: { gx, gy, px: sb.x, py: sb.y, w: sb.w, h: sb.h, isSingle: isShift }
                         };
                     }
                 }
@@ -6723,17 +6760,9 @@
             });
 
             const buildShareUrl = async (code, rawName = null) => {
-                const cleanName = includeNameInLink ? (rawName || '').trim() : '';
-                if (!cleanName) return window.location.origin + '/textures#tpw=' + code;
-                const decoded = await ShareCodec.decode(code);
-                if (decoded.ok && decoded.data?.n === cleanName) {
-                    return window.location.origin + '/textures#tpw=' + code;
-                }
-                if (code === currentCode) {
-                    const namedCode = await ShareCodec.encode(cleanName);
-                    return window.location.origin + '/textures#tpw=' + namedCode;
-                }
-                return window.location.origin + '/textures#tpw=' + code + '&name=' + encodeURIComponent(cleanName).replace(/%20/g, '+');
+                const targetName = includeNameInLink ? (rawName || '').trim() : '';
+                const finalCode = await ShareCodec.withEmbeddedName(code, targetName);
+                return window.location.origin + '/textures#tpw=' + finalCode;
             };
 
             const copyLinkBtn = el('button', {
@@ -7509,7 +7538,8 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1' });
                             cpBtn.addEventListener('click', async () => {
                                 try {
-                                    await navigator.clipboard.writeText(item.code);
+                                    const codeToCopy = await ShareCodec.withEmbeddedName(item.code, includeNameInLink ? item.name : '');
+                                    await navigator.clipboard.writeText(codeToCopy);
                                     cpBtn.textContent = '✓';
                                     cpBtn.style.color = '#8ce68c';
                                     setTimeout(() => { cpBtn.textContent = '📋'; cpBtn.style.color = ''; }, 1200);
@@ -7609,12 +7639,67 @@
                 groupSelect.disabled = true;
                 statusMsg.style.display = 'none';
 
-                const hostRes = await ShareCodec.hostLocalAssetsForSharing(msg => {
+                let hostDone = false;
+                const hostPromise = ShareCodec.hostLocalAssetsForSharing(msg => {
                     savePresetBtn.textContent = `⏳ ${msg}`;
                     statusMsg.style.display = 'block';
                     statusMsg.style.color = '#ffd166';
                     statusMsg.textContent = `☁ ${msg} — please wait before closing...`;
-                });
+                }).finally(() => { hostDone = true; });
+
+                const initialList = Storage.getPresets();
+                const initialDupIdx = initialList.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
+                let resolvedChoice = { action: 'new', name: rawName };
+                if (initialDupIdx >= 0) {
+                    const existingNames = new Set(initialList.map(p => p.name.toLowerCase()));
+                    resolvedChoice = await openDuplicatePresetDialog(initialList[initialDupIdx].name, existingNames);
+                    if (resolvedChoice.action === 'cancel') {
+                        hostPromise.finally(() => {
+                            savePresetBtn.disabled = false;
+                            nameInput.disabled = false;
+                            groupSelect.disabled = false;
+                            savePresetBtn.textContent = origSaveText;
+                            if (statusMsg.textContent.startsWith('☁ ')) statusMsg.style.display = 'none';
+                        });
+                        return;
+                    }
+                }
+
+                const finalName = resolvedChoice.name;
+                const chosenGroup = targetGroup || groupSelect.value || 'General';
+
+                const upsertPresetEntry = async () => {
+                    const list = Storage.getPresets();
+                    const matchIdx = list.findIndex(p => p.name.toLowerCase() === finalName.toLowerCase());
+                    const code = await ShareCodec.encode(finalName);
+
+                    let customTilesUrl = null;
+                    if (State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.url && !State.isLocalDataUrl(State.basePack.url) && !State.isTilesModified()) {
+                        customTilesUrl = State.basePack.url;
+                    } else if (State.isTilesModified() || (State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url))) {
+                        const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                        customTilesUrl = Storage.getCachedUrlForHash(hash);
+                    }
+
+                    const entry = customTilesUrl
+                    ? { name: finalName, code, group: chosenGroup, customTilesUrl }
+                    : { name: finalName, code, group: chosenGroup };
+
+                    if (matchIdx >= 0) {
+                        entry.group = list[matchIdx].group || chosenGroup;
+                        list[matchIdx] = entry;
+                    } else {
+                        list.push(entry);
+                    }
+                    Storage.setPresets(list);
+                };
+
+                // Immediately save & show the preset in the list as soon as the dialog resolves
+                await upsertPresetEntry();
+                if (clearInput) nameInput.value = '';
+                renderPresetList();
+
+                const hostRes = await hostPromise;
 
                 savePresetBtn.disabled = false;
                 nameInput.disabled = false;
@@ -7626,52 +7711,20 @@
                     statusMsg.style.color = '#ffd166';
                     statusMsg.textContent = `⚠️ Saved preset without local file (${hostRes.error}).`;
                 } else if (hostRes.uploadedCount > 0) {
+                    // Silently upgrade the already-listed preset with the newly hosted URLs & code
+                    await upsertPresetEntry();
+                    renderPresetList();
                     statusMsg.style.display = 'block';
                     statusMsg.style.color = '#8ce68c';
-                    statusMsg.textContent = `✓ Uploaded ${hostRes.uploadedCount} file${hostRes.uploadedCount === 1 ? '' : 's'} & saved "${rawName}".`;
+                    statusMsg.textContent = `✓ Uploaded ${hostRes.uploadedCount} file${hostRes.uploadedCount === 1 ? '' : 's'} & updated "${finalName}".`;
                     setTimeout(() => {
                         if (statusMsg.textContent.startsWith('✓ Uploaded')) statusMsg.style.display = 'none';
                     }, 2600);
-                    currentCode = await ShareCodec.encode();
-                    shareBox.value = currentCode;
+                    await refreshCurrentShareBox();
                     if (onApplied) await onApplied();
+                } else if (statusMsg.textContent.startsWith('☁ ')) {
+                    statusMsg.style.display = 'none';
                 }
-
-                const list = Storage.getPresets();
-                const existingIdx = list.findIndex(p => p.name.toLowerCase() === rawName.toLowerCase());
-                const code = await ShareCodec.encode(rawName);
-                const chosenGroup = targetGroup || groupSelect.value || 'General';
-
-                let customTilesUrl = null;
-                if (State.basePack?.slug === Config.CUSTOM_SLUG && State.basePack.url && !State.isLocalDataUrl(State.basePack.url) && !State.isTilesModified()) {
-                    customTilesUrl = State.basePack.url;
-                } else if (State.isTilesModified() || (State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url))) {
-                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                    customTilesUrl = Storage.getCachedUrlForHash(hash);
-                }
-
-                const entry = customTilesUrl
-                ? { name: rawName, code, group: chosenGroup, customTilesUrl }
-                : { name: rawName, code, group: chosenGroup };
-
-                if (existingIdx >= 0) {
-                    const existingNames = new Set(list.map(p => p.name.toLowerCase()));
-                    const choice = await openDuplicatePresetDialog(list[existingIdx].name, existingNames);
-                    if (choice.action === 'cancel') return;
-                    entry.name = choice.name;
-                    if (choice.action === 'overwrite') {
-                        entry.group = list[existingIdx].group || chosenGroup;
-                        list[existingIdx] = entry;
-                    } else {
-                        list.push(entry);
-                    }
-                } else {
-                    list.push(entry);
-                }
-
-                Storage.setPresets(list);
-                if (clearInput) nameInput.value = '';
-                renderPresetList();
             }
 
             savePresetBtn.addEventListener('click', () => {
@@ -7838,7 +7891,8 @@
                 return btn;
             })() : null;
 
-            const isSingleScope = (scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && !isStaticExtra;
+            const isSplatsScope = (scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && targetItems[0].file === 'splats.png';
+            const isSingleScope = ((scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && !isStaticExtra) || isSplatsScope;
 
             let observer;
             const { dialog, close } = createSubDialog({
@@ -7859,8 +7913,9 @@
 
             const applyScopedExtraSwap = async (file, newImg) => {
                 const T = Config.TILE_SIZE;
-                const w = 5 * T;
-                const h = T;
+                const isSplats = file === 'splats.png';
+                const w = isSplats ? 840 : 5 * T;
+                const h = isSplats ? 240 : T;
                 const curRes = await ImageLoader.resolveExtraAssignment(file);
                 const baseImg = curRes.img || await ImageLoader.loadExternalCORS(`/images/${file}`);
 
@@ -7870,7 +7925,16 @@
                 const outCtx = out.getContext('2d');
                 if (baseImg) outCtx.drawImage(baseImg, 0, 0, w, h);
 
-                if (scope === 'active') {
+                if (isSplats) {
+                    const halfH = Math.floor(h / 2);
+                    if (scope === 'active') {
+                        outCtx.clearRect(0, 0, w, halfH);
+                        if (newImg) outCtx.drawImage(newImg, 0, 0, w, halfH, 0, 0, w, halfH);
+                    } else if (scope === 'cooldown') {
+                        outCtx.clearRect(0, halfH, w, h - halfH);
+                        if (newImg) outCtx.drawImage(newImg, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                    }
+                } else if (scope === 'active') {
                     outCtx.clearRect(0, 0, 4 * T, T);
                     if (newImg) outCtx.drawImage(newImg, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
                 } else if (scope === 'cooldown') {
@@ -7971,7 +8035,16 @@
                             return;
                         }
                         entryRef.available = true;
-                        if (isStaticExtra) {
+                        if (isSplatsScope) {
+                            const halfH = Math.floor(imgs[0].naturalHeight / 2);
+                            const sy = scope === 'cooldown' ? halfH : 0;
+                            const crop = document.createElement('canvas');
+                            crop.width = imgs[0].naturalWidth;
+                            crop.height = halfH;
+                            crop.getContext('2d').drawImage(imgs[0], 0, sy, imgs[0].naturalWidth, halfH, 0, 0, imgs[0].naturalWidth, halfH);
+                            Object.assign(crop.style, { height: '24px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated' });
+                            row.appendChild(crop);
+                        } else if (isStaticExtra) {
                             row.appendChild(el('img', { src: imgs[0].src }, {
                                 height: '46px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated'
                             }));
@@ -10418,24 +10491,59 @@
                     thumbHolder
                 ]);
 
-                slotBox.addEventListener('mouseenter', async e => {
-                    slotBox.style.borderColor = '#ffd700';
-                    slotBox.style.backgroundColor = '#232015';
-                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: false });
+                const getSplatsSubScope = e => {
+                    if (item.file !== 'splats.png') return null;
+                    const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                    if (!singleTarget) return null;
+                    const well = thumbHolder.querySelector('.tp-specimen-well');
+                    const r = (well || slotBox).getBoundingClientRect();
+                    return (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
+                };
+
+                const updateSplatsHoverUI = async e => {
+                    const subScope = getSplatsSubScope(e);
+                    const isSub = Boolean(subScope);
+                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                    slotBox.style.borderColor = isSub ? '#7ee87e' : '#ffd700';
+                    slotBox.style.backgroundColor = isSub ? '#1a2a1a' : '#232015';
+
+                    const well = thumbHolder.querySelector('.tp-specimen-well');
+                    if (well) {
+                        well.querySelectorAll('.tp-splat-half-ring').forEach(n => n.remove());
+                        if (isSub) {
+                            if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
+                            well.appendChild(el('div', { className: 'tp-splat-half-ring' }, {
+                                position: 'absolute',
+                                left: '2px',
+                                right: '2px',
+                                top: subScope === 'active' ? '2px' : '50%',
+                                height: 'calc(50% - 2px)',
+                                border: '2px solid #7ee87e',
+                                boxSizing: 'border-box',
+                                pointerEvents: 'none',
+                                zIndex: '3'
+                            }));
+                        }
+                    }
+
+                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: isSub, scope: subScope });
 
                     slotBox.querySelectorAll('.tp-clone-extra-ghost').forEach(n => n.remove());
-                    if (StampMode.isGhostActive && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item] }, StampMode.effectiveSource)) {
+                    if (StampMode.isGhostActive && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource)) {
                         const ghostUrl = StampMode.getExtraPreviewUrl(item.file);
                         const isSplats = item.file === 'splats.png';
-                        const well = thumbHolder.querySelector('.tp-specimen-well');
                         if (well) {
                             if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
                             const ghostOverlay = el('div', { className: 'tp-clone-extra-ghost' }, {
                                 position: 'absolute',
-                                inset: '2px',
-                                opacity: '0.8',
+                                left: '2px',
+                                right: '2px',
+                                top: subScope === 'cooldown' ? '50%' : '2px',
+                                height: subScope ? 'calc(50% - 2px)' : 'calc(100% - 4px)',
+                                opacity: '0.82',
                                 backgroundColor: '#121318',
-                                backgroundSize: '100% 100%',
+                                backgroundSize: subScope ? '100% 200%' : '100% 100%',
+                                backgroundPosition: subScope === 'cooldown' ? '0 100%' : '0 0',
                                 backgroundRepeat: 'no-repeat',
                                 imageRendering: 'pixelated',
                                 display: 'flex',
@@ -10477,36 +10585,63 @@
                     }
 
                     if (!isInspectMode) return;
-                    tooltip.style.borderColor = '#d4af37';
+                    tooltip.style.borderColor = isSub ? '#7ee87e' : '#d4af37';
                     tooltip.innerHTML = '';
 
                     const isSplats = item.file === 'splats.png';
-                    const maxZ = getMaxExtraZoom(isSplats ? 168 : 48, 48, false);
+                    const maxZ = getMaxExtraZoom(isSplats ? 168 : 48, subScope ? 24 : 48, false);
                     if (inspectZoom > maxZ) inspectZoom = maxZ;
 
                     const res = await ImageLoader.resolveExtraAssignment(item.file);
                     tooltip.appendChild(buildInspectHeader(
-                        `${item.label} (${item.file})`,
-                        '#ffd700',
+                        `${scopeTitle} (${item.file})`,
+                        isSub ? '#7ee87e' : '#ffd700',
                         res.sourceName,
                         inspectZoom,
                         inspectZoom >= maxZ
                     ));
                     if (res.img) {
-                        const hPx = Math.round(48 * inspectZoom);
-                        const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
-                        tooltip.appendChild(el('img', { src: res.url }, {
-                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
-                            border: '1px solid #444', background: '#1e1e1e'
-                        }));
+                        const hPx = Math.round((subScope ? 24 : 48) * inspectZoom);
+                        const wPx = isSplats ? Math.round((subScope ? hPx * 7 : hPx * 3.5)) : hPx;
+                        if (subScope) {
+                            const halfH = Math.floor(res.img.naturalHeight / 2);
+                            const sy = subScope === 'cooldown' ? halfH : 0;
+                            const crop = document.createElement('canvas');
+                            crop.width = res.img.naturalWidth;
+                            crop.height = halfH;
+                            crop.getContext('2d').drawImage(res.img, 0, sy, res.img.naturalWidth, halfH, 0, 0, res.img.naturalWidth, halfH);
+                            Object.assign(crop.style, { width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated', border: '1px solid #444', background: '#1e1e1e' });
+                            tooltip.appendChild(crop);
+                        } else {
+                            tooltip.appendChild(el('img', { src: res.url }, {
+                                width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
+                                border: '1px solid #444', background: '#1e1e1e'
+                            }));
+                        }
                     }
                     tooltip.style.display = 'flex';
                     positionTooltip(e);
+                };
+
+                slotBox.addEventListener('mouseenter', e => {
+                    State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                    updateSplatsHoverUI(e);
                 });
 
-                slotBox.addEventListener('mousemove', positionTooltip);
+                let lastSplatSubScope = undefined;
+                slotBox.addEventListener('mousemove', e => {
+                    State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                    const nextSub = getSplatsSubScope(e);
+                    if (nextSub !== lastSplatSubScope) {
+                        lastSplatSubScope = nextSub;
+                        updateSplatsHoverUI(e);
+                    } else {
+                        positionTooltip(e);
+                    }
+                });
                 slotBox.addEventListener('mouseleave', () => {
-                    slotBox.querySelectorAll('.tp-clone-extra-ghost').forEach(n => n.remove());
+                    lastSplatSubScope = undefined;
+                    slotBox.querySelectorAll('.tp-clone-extra-ghost, .tp-splat-half-ring').forEach(n => n.remove());
                     slotBox.style.borderColor = '#0b0c10 #4c5263 #4c5263 #0b0c10';
                     slotBox.style.backgroundColor = baseSlotBg;
                     tooltip.style.display = 'none';
@@ -10514,27 +10649,31 @@
                     MapPreview.setExternalHighlight(null);
                 });
                 slotBox.addEventListener('click', e => {
+                    State.isShiftHeld = e.shiftKey;
+                    const subScope = getSplatsSubScope(e);
+                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
                     if (StampMode.isActive) {
-                        StampMode.stampTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
+                        StampMode.stampTarget({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
                         return;
                     }
                     if (e.altKey) {
-                        triggerAltClone({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
+                        triggerAltClone({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
                         return;
                     }
                     if (RecolorBar.isToolMode) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
+                        RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
                         return;
                     }
                     Dialogs.openExtraPickerSubwindow(
-                        item.label,
+                        scopeTitle,
                         [item],
                         true,
                         () => syncAllUI(true),
-                        () => RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] })
+                        () => RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }),
+                        subScope
                     );
                 });
                 slotBox.addEventListener('contextmenu', e => {
@@ -10548,10 +10687,13 @@
                         RecolorBar.setToolMode(false);
                         return;
                     }
+                    State.isShiftHeld = e.shiftKey;
+                    const subScope = getSplatsSubScope(e);
+                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                     MapPreview.setExternalHighlight(null);
-                    RecolorBar.openForTarget({ kind: 'extra', title: item.label, items: [item] }, { x: e.clientX, y: e.clientY });
+                    RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
                 });
                 attachFileDropZone(slotBox, [item.file], async res => {
                     State.extraAssignments[item.file] = res.dataUrl;
@@ -11141,890 +11283,1053 @@
                     ? `🛡 Keeping ${keptCount} edit${keptCount === 1 ? '' : 's'} ▾`
                     : '⚠ Mixed edits ▾';
 
-                let fg = '#ff8a8a', bg = '#3a1818', border = '#b83232'; // Red: none protected
-                if (allKept) {
-                    fg = '#8ce68c'; bg = '#1c3320'; border = '#4c8c44'; // Green: all protected
-                } else if (keptCount > 0) {
-                    fg = '#ffd166'; bg = '#362b16'; border = '#8a6d28'; // Amber: partial protected
-                }
+            let fg = '#ff8a8a', bg = '#3a1818', border = '#b83232'; // Red: none protected
+            if (allKept) {
+                fg = '#8ce68c'; bg = '#1c3320'; border = '#4c8c44'; // Green: all protected
+            } else if (keptCount > 0) {
+                fg = '#ffd166'; bg = '#362b16'; border = '#8a6d28'; // Amber: partial protected
+            }
 
-                mixedEditBadge.style.color = fg;
-                mixedEditBadge.style.backgroundColor = bg;
-                mixedEditBadge.style.borderColor = border;
-                mixedPopover.style.borderColor = border;
-            };
+            mixedEditBadge.style.color = fg;
+            mixedEditBadge.style.backgroundColor = bg;
+            mixedEditBadge.style.borderColor = border;
+            mixedPopover.style.borderColor = border;
+        };
 
-            mixedEditBadge.addEventListener('click', e => {
-                e.stopPropagation();
-                if (!activeTarget || !activeTarget.mixedEntries?.length) return;
-                if (mixedPopover.style.display !== 'none') {
-                    closeMixedPopover();
-                    return;
-                }
-                mixedPopover.innerHTML = '';
-                mixedPopover.appendChild(el('div', { text: 'Protect existing individual edits:' }, {
-                    fontSize: '11px', fontWeight: '700', color: '#ffd166', borderBottom: '1px solid #333', paddingBottom: '4px'
-                }));
+        mixedEditBadge.addEventListener('click', e => {
+            e.stopPropagation();
+            if (!activeTarget || !activeTarget.mixedEntries?.length) return;
+            if (mixedPopover.style.display !== 'none') {
+                closeMixedPopover();
+                return;
+            }
+            mixedPopover.innerHTML = '';
+            mixedPopover.appendChild(el('div', { text: 'Protect existing individual edits:' }, {
+                fontSize: '11px', fontWeight: '700', color: '#ffd166', borderBottom: '1px solid #333', paddingBottom: '4px'
+            }));
 
-                activeTarget.mixedEntries.forEach(entry => {
-                    const isKept = entry.keys.every(k => activeTarget.excludedKeys.has(k));
-                    const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
-                    cb.addEventListener('change', async () => {
-                        if (cb.checked) entry.keys.forEach(k => activeTarget.excludedKeys.add(k));
-                        else entry.keys.forEach(k => activeTarget.excludedKeys.delete(k));
-                        syncMixedBadgeText();
-                        await renderLivePreview();
-                        redrawMainCanvas();
-                        refreshAnimHighlights();
-                    });
-                    mixedPopover.appendChild(el('label', {}, {
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-                        fontSize: '11px', color: '#ddd', cursor: 'pointer'
-                    }, [
-                        el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '6px' }, [
-                            cb,
-                            el('span', { text: `Keep ${entry.label}` })
-                        ]),
-                        el('span', { className: 'tp-badge-mod', text: 'Modified' })
-                    ]));
+            activeTarget.mixedEntries.forEach(entry => {
+                const isKept = entry.keys.every(k => activeTarget.excludedKeys.has(k));
+                const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
+                cb.addEventListener('change', async () => {
+                    if (cb.checked) entry.keys.forEach(k => activeTarget.excludedKeys.add(k));
+                    else entry.keys.forEach(k => activeTarget.excludedKeys.delete(k));
+                    syncMixedBadgeText();
+                    await renderLivePreview();
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
                 });
-
-                const r = mixedEditBadge.getBoundingClientRect();
-                mixedPopover.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, r.left))}px`;
-                mixedPopover.style.top = `${r.bottom + 5}px`;
-                mixedPopover.style.display = 'flex';
+                mixedPopover.appendChild(el('label', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                    fontSize: '11px', color: '#ddd', cursor: 'pointer'
+                }, [
+                    el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '6px' }, [
+                        cb,
+                        el('span', { text: `Keep ${entry.label}` })
+                    ]),
+                    el('span', { className: 'tp-badge-mod', text: 'Modified' })
+                ]));
             });
 
-            const revertOpenBtn = el('button', {
-                className: 'tp-btn',
-                text: '↺ Revert',
-                title: 'Revert sliders back to how this item looked when you opened Recolor',
-                disabled: true
-            }, { padding: '2px 7px', fontSize: '11px', whiteSpace: 'nowrap' });
-            const resetSlidersBtn = el('button', {
-                className: 'tp-btn',
-                text: 'Zero',
-                title: 'Reset all sliders & masks back to neutral defaults (0° / 100%)'
-            }, { padding: '2px 8px', fontSize: '11px' });
-            const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
-                padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
-                border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
-            });
-            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '2px 8px', fontSize: '11px' });
+            const r = mixedEditBadge.getBoundingClientRect();
+            mixedPopover.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, r.left))}px`;
+            mixedPopover.style.top = `${r.bottom + 5}px`;
+            mixedPopover.style.display = 'flex';
+        });
 
-            const barInner = el('div', {}, {
-                minHeight: '0',
-                overflow: 'visible',
-                padding: '2px 0px 3px 0px',
-                position: 'relative',
-                zIndex: '2'
-            });
+        const revertOpenBtn = el('button', {
+            className: 'tp-btn',
+            text: '↺ Revert',
+            title: 'Revert sliders back to how this item looked when you opened Recolor',
+            disabled: true
+        }, { padding: '2px 7px', fontSize: '11px', whiteSpace: 'nowrap' });
+        const resetSlidersBtn = el('button', {
+            className: 'tp-btn',
+            text: 'Zero',
+            title: 'Reset all sliders & masks back to neutral defaults (0° / 100%)'
+        }, { padding: '2px 8px', fontSize: '11px' });
+        const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
+            padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
+            border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
+        });
+        const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '2px 8px', fontSize: '11px' });
 
-            const barCastShadow = el('div', {}, {
+        const barInner = el('div', {}, {
+            minHeight: '0',
+            overflow: 'visible',
+            padding: '2px 0px 3px 0px',
+            position: 'relative',
+            zIndex: '2'
+        });
+
+        const barCastShadow = el('div', {}, {
+            position: 'absolute',
+            left: '0',
+            right: '0',
+            bottom: '-15px',
+            height: '15px',
+            // Pure neutral black shadow with 11 o'clock left-to-right directional falloff (zero teal tint)
+            background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
+            maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+            webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+            opacity: '0',
+            pointerEvents: 'none',
+            zIndex: '-1'
+        });
+
+        const bar = el('div', { className: 'tp-metal-grain' }, {
+            position: 'relative',
+            display: 'flex', flexDirection: 'column', gap: '7px',
+            backgroundColor: '#233d4a',
+            backgroundImage: 'linear-gradient(170deg, #325769 0%, #223c49 54%, #162831 100%)',
+            borderTop: '1.5px solid #80f6ff',
+            borderLeft: '1.5px solid #4adcf0',
+            borderRight: '1.5px solid #134a54',
+            borderBottom: '3px solid #0e1015',
+            borderRadius: '4px',
+            padding: '9px 14px 8px 14px',
+            width: '100%',
+            boxSizing: 'border-box',
+            boxShadow: [
+                'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+                'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
+                'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
+            ].join(', '),
+            transformOrigin: 'center center',
+            transform: 'scale(0.985, 0.94)',
+            filter: 'brightness(0.45)',
+            opacity: '1',
+            zIndex: '10002'
+        }, [barCastShadow]);
+        bar.addEventListener('contextmenu', e => e.preventDefault());
+
+        [
+            { top: '4px', left: '4px' },
+            { top: '4px', right: '4px' },
+            { bottom: '4px', left: '4px' },
+            { bottom: '4px', right: '4px' }
+        ].forEach(pos => {
+            bar.appendChild(el('span', {}, {
                 position: 'absolute',
-                left: '0',
-                right: '0',
-                bottom: '-15px',
-                height: '15px',
-                // Pure neutral black shadow with 11 o'clock left-to-right directional falloff (zero teal tint)
-                background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
-                maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-                webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-                opacity: '0',
-                pointerEvents: 'none',
-                zIndex: '-1'
-            });
+                ...pos,
+                width: '4px',
+                height: '4px',
+                borderRadius: '50%',
+                backgroundColor: '#181b22',
+                border: '1px solid #0c0e12',
+                boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 0 rgba(255, 255, 255, 0.1)',
+                pointerEvents: 'none'
+            }));
+        });
+        barInner.appendChild(bar);
 
-            const bar = el('div', { className: 'tp-metal-grain' }, {
-                position: 'relative',
-                display: 'flex', flexDirection: 'column', gap: '7px',
-                backgroundColor: '#233d4a',
-                backgroundImage: 'linear-gradient(170deg, #325769 0%, #223c49 54%, #162831 100%)',
-                borderTop: '1.5px solid #80f6ff',
-                borderLeft: '1.5px solid #4adcf0',
-                borderRight: '1.5px solid #134a54',
-                borderBottom: '3px solid #0e1015',
-                borderRadius: '4px',
-                padding: '9px 14px 8px 14px',
-                width: '100%',
-                boxSizing: 'border-box',
-                boxShadow: [
-                    'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
-                    'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
-                    'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
-                ].join(', '),
-                transformOrigin: 'center center',
-                transform: 'scale(0.985, 0.94)',
-                filter: 'brightness(0.45)',
-                opacity: '1',
-                zIndex: '10002'
-            }, [barCastShadow]);
-            bar.addEventListener('contextmenu', e => e.preventDefault());
+        const bayInnerWrap = el('div', {}, {
+            position: 'relative',
+            padding: '0px 0px 15px 0px'
+        }, [barInner]);
 
-            [
-                { top: '4px', left: '4px' },
-                { top: '4px', right: '4px' },
-                { bottom: '4px', left: '4px' },
-                { bottom: '4px', right: '4px' }
-            ].forEach(pos => {
-                bar.appendChild(el('span', {}, {
-                    position: 'absolute',
-                    ...pos,
-                    width: '4px',
-                    height: '4px',
-                    borderRadius: '50%',
-                    backgroundColor: '#181b22',
-                    border: '1px solid #0c0e12',
-                    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 0 rgba(255, 255, 255, 0.1)',
-                    pointerEvents: 'none'
-                }));
-            });
-            barInner.appendChild(bar);
+        const bayWrap = el('div', {}, {
+            position: 'relative',
+            zIndex: '3',
+            display: 'none',
+            overflow: 'hidden',
+            width: 'calc(100% + 24px)',
+            marginLeft: '-12px',
+            marginRight: '-12px',
+            height: '0px',
+            marginTop: '-10px',
+            marginBottom: '0px',
+            backgroundColor: 'transparent',
+            boxSizing: 'border-box'
+        }, [bayInnerWrap]);
 
-            const bayInnerWrap = el('div', {}, {
-                position: 'relative',
-                padding: '0px 0px 15px 0px'
-            }, [barInner]);
+        let bayAnims = [];
+        const cancelBayAnims = () => {
+            bayAnims.forEach(a => { try { a.cancel(); } catch (_) {} });
+            bayAnims = [];
+        };
 
-            const bayWrap = el('div', {}, {
-                position: 'relative',
-                zIndex: '3',
-                display: 'none',
-                overflow: 'hidden',
-                width: 'calc(100% + 24px)',
-                marginLeft: '-12px',
-                marginRight: '-12px',
-                height: '0px',
-                marginTop: '-10px',
-                marginBottom: '0px',
-                backgroundColor: 'transparent',
-                boxSizing: 'border-box'
-            }, [bayInnerWrap]);
+        const animateBay = (opening, onComplete = null) => {
+            cancelBayAnims();
+            const DURATION = 480;
+            const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-            let bayAnims = [];
-            const cancelBayAnims = () => {
-                bayAnims.forEach(a => { try { a.cancel(); } catch (_) {} });
-                bayAnims = [];
-            };
+            if (opening) {
+                bayWrap.style.display = 'block';
+                bayWrap.style.overflow = 'hidden';
+                bayWrap.style.height = 'auto';
+                const targetH = bayInnerWrap.offsetHeight || 139;
+                const halfShift = Math.round((targetH - 15) / 2);
 
-            const animateBay = (opening, onComplete = null) => {
-                cancelBayAnims();
-                const DURATION = 480;
-                const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+                bayWrap.style.height = '0px';
+                bayWrap.style.marginTop = '-10px';
+                bayWrap.style.marginBottom = '0px';
+                barInner.style.transform = `translateY(-${halfShift}px)`;
+                bar.style.transform = 'scale(0.985, 0.94)';
+                bar.style.filter = 'brightness(0.45)';
+                barCastShadow.style.opacity = '0';
 
-                if (opening) {
-                    bayWrap.style.display = 'block';
-                    bayWrap.style.overflow = 'hidden';
-                    bayWrap.style.height = 'auto';
-                    const targetH = bayInnerWrap.offsetHeight || 139;
-                    const halfShift = Math.round((targetH - 15) / 2);
+                const a1 = bayWrap.animate([
+                    { height: '0px', marginBottom: '0px' },
+                    { height: `${targetH}px`, marginBottom: '-20px' }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
+                const a2 = barInner.animate([
+                    { transform: `translateY(-${halfShift}px)` },
+                    { transform: 'translateY(0px)' }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                const a3 = bar.animate([
+                    { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' },
+                    { transform: 'scale(1, 1)', filter: 'brightness(1)' }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                const a4 = barCastShadow.animate([
+                    { opacity: 0 },
+                    { opacity: 1 }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                bayAnims = [a1, a2, a3, a4];
+                a1.onfinish = () => {
+                    bayAnims = [];
+                    bayWrap.style.height = `${targetH}px`;
+                    bayWrap.style.marginBottom = '-20px';
+                    bayWrap.style.overflow = 'visible';
+                    barInner.style.transform = 'translateY(0px)';
+                    bar.style.transform = 'scale(1, 1)';
+                    bar.style.filter = 'brightness(1)';
+                    barCastShadow.style.opacity = '1';
+                    try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
+                    if (onComplete) onComplete();
+                };
+            } else {
+                const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 139;
+                const halfShift = Math.round((currentH - 15) / 2);
+                bayWrap.style.overflow = 'hidden';
+
+                const a1 = bayWrap.animate([
+                    { height: `${currentH}px`, marginBottom: '-20px' },
+                    { height: '0px', marginBottom: '0px' }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                const a2 = barInner.animate([
+                    { transform: 'translateY(0px)' },
+                    { transform: `translateY(-${halfShift}px)` }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                const a3 = bar.animate([
+                    { transform: 'scale(1, 1)', filter: 'brightness(1)' },
+                    { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                const a4 = barCastShadow.animate([
+                    { opacity: 1 },
+                    { opacity: 0 }
+                ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                bayAnims = [a1, a2, a3, a4];
+                a1.onfinish = () => {
+                    bayAnims = [];
+                    bayWrap.style.display = 'none';
                     bayWrap.style.height = '0px';
-                    bayWrap.style.marginTop = '-10px';
                     bayWrap.style.marginBottom = '0px';
                     barInner.style.transform = `translateY(-${halfShift}px)`;
                     bar.style.transform = 'scale(0.985, 0.94)';
                     bar.style.filter = 'brightness(0.45)';
                     barCastShadow.style.opacity = '0';
-
-                    const a1 = bayWrap.animate([
-                        { height: '0px', marginBottom: '0px' },
-                        { height: `${targetH}px`, marginBottom: '-20px' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a2 = barInner.animate([
-                        { transform: `translateY(-${halfShift}px)` },
-                        { transform: 'translateY(0px)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a3 = bar.animate([
-                        { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' },
-                        { transform: 'scale(1, 1)', filter: 'brightness(1)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a4 = barCastShadow.animate([
-                        { opacity: 0 },
-                        { opacity: 1 }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    bayAnims = [a1, a2, a3, a4];
-                    a1.onfinish = () => {
-                        bayAnims = [];
-                        bayWrap.style.height = `${targetH}px`;
-                        bayWrap.style.marginBottom = '-20px';
-                        bayWrap.style.overflow = 'visible';
-                        barInner.style.transform = 'translateY(0px)';
-                        bar.style.transform = 'scale(1, 1)';
-                        bar.style.filter = 'brightness(1)';
-                        barCastShadow.style.opacity = '1';
-                        try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
-                        if (onComplete) onComplete();
-                    };
-                } else {
-                    const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 139;
-                    const halfShift = Math.round((currentH - 15) / 2);
-                    bayWrap.style.overflow = 'hidden';
-
-                    const a1 = bayWrap.animate([
-                        { height: `${currentH}px`, marginBottom: '-20px' },
-                        { height: '0px', marginBottom: '0px' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a2 = barInner.animate([
-                        { transform: 'translateY(0px)' },
-                        { transform: `translateY(-${halfShift}px)` }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a3 = bar.animate([
-                        { transform: 'scale(1, 1)', filter: 'brightness(1)' },
-                        { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a4 = barCastShadow.animate([
-                        { opacity: 1 },
-                        { opacity: 0 }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    bayAnims = [a1, a2, a3, a4];
-                    a1.onfinish = () => {
-                        bayAnims = [];
-                        bayWrap.style.display = 'none';
-                        bayWrap.style.height = '0px';
-                        bayWrap.style.marginBottom = '0px';
-                        barInner.style.transform = `translateY(-${halfShift}px)`;
-                        bar.style.transform = 'scale(0.985, 0.94)';
-                        bar.style.filter = 'brightness(0.45)';
-                        barCastShadow.style.opacity = '0';
-                        try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
-                        if (onComplete) onComplete();
-                    };
-                }
-            };
-
-            const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
-            window.addEventListener('beforeunload', onBeforeUnloadFlush);
-
-            function flashSavedFeedback(savedName, pulsePayload = null) {
-                if (pulsePayload) triggerTargetSavePulse(pulsePayload);
-                saveToast.textContent = `✓ Saved ${savedName}`;
-                saveToast.style.color = '#8ce68c';
-                saveToast.style.backgroundColor = '#1c3320';
-                saveToast.style.borderColor = '#3c6e44';
-                saveToast.style.display = 'inline-block';
-                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
-                if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => {
-                    saveToast.style.opacity = '0';
-                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
-                }, 1900);
-
-                bar.style.transition = 'border-color 0.15s ease, box-shadow 0.15s ease';
-                bar.style.borderColor = '#5cb85c';
-                bar.style.boxShadow = '0 0 14px rgba(92, 184, 92, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34)';
-                if (barBorderTimer) clearTimeout(barBorderTimer);
-                barBorderTimer = setTimeout(() => {
-                    bar.style.borderColor = '';
-                    bar.style.borderTop = '1.5px solid #80f6ff';
-                    bar.style.borderLeft = '1.5px solid #4adcf0';
-                    bar.style.borderRight = '1.5px solid #134a54';
-                    bar.style.borderBottom = '3px solid #0e1015';
-                    bar.style.boxShadow = [
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
-                        'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
-                        'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
-                    ].join(', ');
-                }, 700);
+                    try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
+                    if (onComplete) onComplete();
+                };
             }
+        };
 
-            function flashInfoToast(msg) {
-                saveToast.textContent = msg;
-                saveToast.style.color = '#8ecae6';
-                saveToast.style.backgroundColor = '#182633';
-                saveToast.style.borderColor = '#3a7bd5';
-                saveToast.style.display = 'inline-block';
-                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
-                if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => {
-                    saveToast.style.opacity = '0';
-                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
-                }, 2200);
-            }
+        const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
+        window.addEventListener('beforeunload', onBeforeUnloadFlush);
 
-            const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
-                const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
-                const defDeg = valToDeg(defaultVal);
+        function flashSavedFeedback(savedName, pulsePayload = null) {
+            if (pulsePayload) triggerTargetSavePulse(pulsePayload);
+            saveToast.textContent = `✓ Saved ${savedName}`;
+            saveToast.style.color = '#8ce68c';
+            saveToast.style.backgroundColor = '#1c3320';
+            saveToast.style.borderColor = '#3c6e44';
+            saveToast.style.display = 'inline-block';
+            requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                saveToast.style.opacity = '0';
+                setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+            }, 1900);
 
-                const valSpan = el('span', { text: getter() + unit }, {
-                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                    fontSize: '10px', fontWeight: '700', color: '#a8dadc',
-                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
-                    padding: '1px 5px', minWidth: '40px', textAlign: 'center',
-                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)'
-                });
+            bar.style.transition = 'border-color 0.15s ease, box-shadow 0.15s ease';
+            bar.style.borderColor = '#5cb85c';
+            bar.style.boxShadow = '0 0 14px rgba(92, 184, 92, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34)';
+            if (barBorderTimer) clearTimeout(barBorderTimer);
+            barBorderTimer = setTimeout(() => {
+                bar.style.borderColor = '';
+                bar.style.borderTop = '1.5px solid #80f6ff';
+                bar.style.borderLeft = '1.5px solid #4adcf0';
+                bar.style.borderRight = '1.5px solid #134a54';
+                bar.style.borderBottom = '3px solid #0e1015';
+                bar.style.boxShadow = [
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+                    'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
+                    'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
+                ].join(', ');
+            }, 700);
+        }
 
-                const arcRing = el('div', {}, {
-                    position: 'absolute', inset: '0', borderRadius: '50%', pointerEvents: 'none',
-                    webkitMaskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)',
-                    maskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)'
-                });
+        function flashInfoToast(msg) {
+            saveToast.textContent = msg;
+            saveToast.style.color = '#8ecae6';
+            saveToast.style.backgroundColor = '#182633';
+            saveToast.style.borderColor = '#3a7bd5';
+            saveToast.style.display = 'inline-block';
+            requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                saveToast.style.opacity = '0';
+                setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+            }, 2200);
+        }
 
-                const pointerPip = el('div', {}, {
-                    position: 'absolute', top: '3px', left: '50%', width: '2px', height: '6px',
-                    marginLeft: '-1px', borderRadius: '1px', backgroundColor: '#80f6ff',
-                    boxShadow: '0 0 5px rgba(0, 229, 255, 0.95)', pointerEvents: 'none'
-                });
+        const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
+            const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
+            const defDeg = valToDeg(defaultVal);
 
-                const knobCap = el('div', {}, {
-                    position: 'relative', width: '22px', height: '22px', borderRadius: '50%',
-                    backgroundColor: '#2c313d',
-                    backgroundImage: 'linear-gradient(145deg, #4b5263 0%, #2d323e 48%, #1a1d24 100%)',
-                    borderTop: '1px solid #9aa3ba', borderLeft: '1px solid #828ba3',
-                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
-                    boxShadow: '2px 3px 5px rgba(0,0,0,0.92), inset 0 1px 1px rgba(255,255,255,0.32)',
-                    transformOrigin: 'center center', pointerEvents: 'none'
-                }, [pointerPip]);
-
-                const knobWell = el('div', {
-                    title: 'Drag up/down (Shift = fine) • Scroll to nudge (Shift = fine) • Double-click or right-click to reset ' + label
-                }, {
-                    position: 'relative', width: '32px', height: '32px', borderRadius: '50%',
-                    backgroundColor: '#101218',
-                    borderTop: '1px solid #08090c', borderLeft: '1px solid #08090c',
-                    borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
-                    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.08)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    cursor: 'grab', touchAction: 'none', flexShrink: '0'
-                }, [arcRing, knobCap]);
-
-                const renderKnobVisual = () => {
-                    const v = getter();
-                    const deg = valToDeg(v);
-                    const mod = v !== defaultVal;
-                    valSpan.textContent = v + unit;
-                    valSpan.style.color = mod ? '#ffe866' : '#9fb3c8';
-                    valSpan.style.borderColor = mod ? '#6e5a24' : '#262b36';
-                    knobCap.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
-
-                    if (isHue) {
-                        arcRing.style.background = 'conic-gradient(from 225deg, #ff3b30 0deg, #ffd60a 45deg, #34c759 90deg, #00e5ff 135deg, #0a84ff 180deg, #bf5af2 225deg, #ff3b30 270deg, transparent 270deg 360deg)';
-                        pointerPip.style.backgroundColor = mod ? '#ffe866' : '#80f6ff';
-                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(255,232,102,0.95)' : '0 0 5px rgba(0,229,255,0.85)';
-                    } else {
-                        const sA = (Math.min(deg, defDeg) + 135).toFixed(1);
-                        const eA = (Math.max(deg, defDeg) + 135).toFixed(1);
-                        const col = mod ? '#00e5ff' : '#4a5568';
-                        arcRing.style.background = 'conic-gradient(from 225deg, #1b202b 0deg ' + sA + 'deg, ' + col + ' ' + sA + 'deg ' + eA + 'deg, #1b202b ' + eA + 'deg 270deg, transparent 270deg 360deg)';
-                        pointerPip.style.backgroundColor = mod ? '#80f6ff' : '#9aa3ba';
-                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(0,229,255,0.95)' : 'none';
-                    }
-                };
-
-                const applyVal = raw => {
-                    const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
-                    if (clamped === getter()) return;
-                    setter(clamped);
-                    renderKnobVisual();
-                    scheduleLivePreview();
-                };
-
-                const resetThis = () => {
-                    if (getter() === defaultVal) return;
-                    setter(defaultVal);
-                    renderKnobVisual();
-                    scheduleLivePreview();
-                };
-
-                let drag = null;
-                knobWell.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    drag = { x: e.clientX, y: e.clientY, accum: getter() };
-                    knobWell.style.cursor = 'grabbing';
-                    knobWell.setPointerCapture(e.pointerId);
-                });
-                knobWell.addEventListener('pointermove', e => {
-                    if (!drag) return;
-                    const dy = e.clientY - drag.y;
-                    drag.y = e.clientY;
-                    drag.accum = Math.max(min, Math.min(max, drag.accum - dy * ((max - min) / 280) * (e.shiftKey ? 0.5 : 1)));
-                    applyVal(drag.accum);
-                });
-                const endDrag = e => {
-                    if (!drag) return;
-                    if (e?.pointerId !== undefined && knobWell.hasPointerCapture?.(e.pointerId)) knobWell.releasePointerCapture(e.pointerId);
-                    drag = null; knobWell.style.cursor = 'grab';
-                };
-                knobWell.addEventListener('pointerup', endDrag);
-                knobWell.addEventListener('pointercancel', endDrag);
-                knobWell.addEventListener('wheel', e => {
-                    e.preventDefault(); e.stopPropagation();
-                    applyVal(getter() + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 5));
-                }, { passive: false });
-                knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
-                knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
-
-                const infoCol = el('div', {}, {
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
-                }, [
-                    el('span', { text: label.toUpperCase() }, {
-                        fontFamily: "'Arial Narrow', 'Bahnschrift', sans-serif", fontSize: '10px', fontWeight: '800',
-                        letterSpacing: '0.7px', color: '#cbd5e1', textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
-                    }),
-                    valSpan
-                ]);
-
-                const wrap = el('div', {}, {
-                    display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
-                    padding: '5px 8px', borderRadius: '5px',
-                    backgroundColor: '#1a2029',
-                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
-                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
-                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
-                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
-                }, [knobWell, infoCol]);
-
-                renderKnobVisual();
-                return { wrap, sync: renderKnobVisual };
-            };
-
-            const hueCtl = makeKnob('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; }, { isHue: true });
-            const satCtl = makeKnob('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
-            const briCtl = makeKnob('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
-            const conCtl = makeKnob('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
-
-            const makeFader = (minInit, max, step, unit, getter, setter, onReset) => {
-                let minVal = minInit;
-                const valSpan = el('span', { text: getter() + unit }, {
-                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                    fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
-                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
-                    padding: '1px 0', width: '46px', boxSizing: 'border-box', textAlign: 'center',
-                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
-                });
-
-                const fillBar = el('div', {}, {
-                    position: 'absolute', top: '0', bottom: '0', left: '0', width: '0%',
-                    borderRadius: '3px 0 0 3px',
-                    background: 'linear-gradient(90deg, #0a6c7a 0%, #00e5ff 100%)',
-                    boxShadow: '0 0 6px rgba(0, 229, 255, 0.45)',
-                    pointerEvents: 'none'
-                });
-
-                const thumbCap = el('div', {}, {
-                    position: 'absolute', top: '50%', left: '0%', width: '14px', height: '18px',
-                    transform: 'translate(-50%, -50%)', borderRadius: '3px',
-                    backgroundColor: '#363c4a',
-                    backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
-                    borderTop: '1px solid #b4bdd4', borderLeft: '1px solid #96a0b8',
-                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
-                    boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    cursor: 'grab', pointerEvents: 'auto', zIndex: '2'
-                }, [
-                    el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px', pointerEvents: 'none' })
-                ]);
-
-                const hitPad = el('div', {}, {
-                    position: 'absolute',
-                    inset: '-7px -9px',
-                    cursor: 'ew-resize',
-                    zIndex: '1'
-                });
-
-                const track = el('div', {
-                    title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
-                }, {
-                    position: 'relative', flex: '1', minWidth: '58px', height: '8px', borderRadius: '4px',
-                    backgroundColor: '#0c0e13',
-                    borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
-                    borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
-                    boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
-                    cursor: 'ew-resize', touchAction: 'none', overflow: 'visible'
-                }, [hitPad, fillBar, thumbCap]);
-
-                const sync = (isActive = true) => {
-                    const v = getter();
-                    const pct = Math.max(0, Math.min(100, ((v - minVal) / Math.max(0.001, max - minVal)) * 100));
-                    fillBar.style.width = pct.toFixed(1) + '%';
-                    fillBar.style.opacity = isActive ? '1' : '0.3';
-                    thumbCap.style.left = pct.toFixed(1) + '%';
-                    valSpan.textContent = v + unit;
-                    valSpan.style.color = isActive ? '#ffe866' : '#9fb3c8';
-                    valSpan.style.borderColor = isActive ? '#6e5a24' : '#262b36';
-                };
-
-                const setFromClientX = clientX => {
-                    const r = track.getBoundingClientRect();
-                    if (!r.width) return;
-                    const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-                    const raw = minVal + ratio * (max - minVal);
-                    const snapped = Math.max(minVal, Math.min(max, Math.round(raw / step) * step));
-                    setter(snapped);
-                };
-
-                let dragging = false;
-                let thumbGrabOffset = 0;
-                track.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    dragging = true;
-                    if (e.target === thumbCap || thumbCap.contains(e.target)) {
-                        const tr = thumbCap.getBoundingClientRect();
-                        thumbGrabOffset = (tr.left + tr.width * 0.5) - e.clientX;
-                        thumbCap.style.cursor = 'grabbing';
-                    } else {
-                        thumbGrabOffset = 0;
-                        setFromClientX(e.clientX);
-                    }
-                    track.setPointerCapture(e.pointerId);
-                });
-                track.addEventListener('pointermove', e => {
-                    if (dragging) setFromClientX(e.clientX + thumbGrabOffset);
-                });
-                const endFader = e => {
-                    if (!dragging) return;
-                    if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
-                    dragging = false;
-                    thumbGrabOffset = 0;
-                    thumbCap.style.cursor = 'grab';
-                };
-                track.addEventListener('pointerup', endFader);
-                track.addEventListener('pointercancel', endFader);
-                track.addEventListener('wheel', e => {
-                    e.preventDefault(); e.stopPropagation();
-                    const dir = e.deltaY < 0 ? 1 : -1;
-                    const mult = step >= 1 ? (e.shiftKey ? 1 : 5) : 1;
-                    const next = Math.max(minVal, Math.min(max, Math.round((getter() + dir * step * mult) / step) * step));
-                    setter(next);
-                }, { passive: false });
-                if (onReset) {
-                    track.addEventListener('contextmenu', onReset);
-                    track.addEventListener('dblclick', onReset);
-                    valSpan.addEventListener('contextmenu', onReset);
-                    valSpan.addEventListener('dblclick', onReset);
-                }
-
-                return {
-                    track, valSpan, sync,
-                    get min() { return minVal; },
-                    set min(v) { minVal = Number(v); sync(); }
-                };
-            };
-
-            const syncHueTintState = () => {
-                const tintActive = state.tintEnabled && state.tintStrength > 0;
-                const dimOpacity = tintActive ? '0.45' : '1';
-                hueCtl.wrap.style.opacity = dimOpacity;
-                satCtl.wrap.style.opacity = dimOpacity;
-                hueCtl.wrap.title = tintActive
-                    ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
-                : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
-                satCtl.wrap.title = tintActive
-                    ? 'Saturation has reduced/no effect while Colorize / Tint is enabled'
-                : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
-            };
-
-            const makeLedToggle = (label, tip, onToggle, onRightReset) => {
-                const led = el('span', { className: 'tp-led-dot' });
-                const lbl = el('span', { text: label }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-                const btn = el('button', { type: 'button', className: 'tp-btn', title: tip }, {
-                    height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
-                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
-                }, [led, lbl]);
-                btn.addEventListener('click', onToggle);
-                btn.addEventListener('contextmenu', onRightReset);
-                return {
-                    btn,
-                    sync(active) {
-                        btn.classList.toggle('tp-btn-latched', active);
-                        led.classList.toggle('is-cyan', active);
-                        btn.style.borderColor = active ? '#00e5ff' : '';
-                        btn.style.color = active ? '#80f6ff' : '#cbd5e1';
-                        btn.style.backgroundColor = active ? '#132830' : '';
-                        lbl.style.transform = active ? 'translate(1.5px, 1.5px)' : 'translate(0, 0)';
-                    }
-                };
-            };
-
-            const resetTintSection = e => {
-                e.preventDefault();
-                if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
-                state.tintEnabled = false;
-                state.tintColor = DEFAULT_PARAMS.tintColor;
-                state.tintStrength = 0;
-                tintPicker.value = state.tintColor;
-                tintToggle.sync(false);
-                tintFader.sync(false);
-                scheduleLivePreview();
-            };
-
-            const resetTintStrengthOnly = e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const targetStr = state.tintEnabled ? 60 : 0;
-                if (state.tintStrength === targetStr) return;
-                state.tintStrength = targetStr;
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            };
-
-            const tintToggle = makeLedToggle('Colorize / Tint', 'Toggle colorize tint • Right-click to reset', () => {
-                state.tintEnabled = !state.tintEnabled;
-                if (state.tintEnabled && state.tintStrength === 0) state.tintStrength = 60;
-                else if (!state.tintEnabled) state.tintStrength = 0;
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            }, resetTintSection);
-
-            const tintPicker = el('input', { type: 'color', value: state.tintColor, title: 'Pick tint color • Right-click to reset' }, {
-                width: '22px', height: '20px', padding: '0', border: 'none', background: 'none', cursor: 'pointer', display: 'block'
+            const valSpan = el('span', { text: getter() + unit }, {
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '10px', fontWeight: '700', color: '#a8dadc',
+                backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                padding: '1px 5px', minWidth: '40px', textAlign: 'center',
+                boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)'
             });
-            const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
-                padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
-                borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+
+            const arcRing = el('div', {}, {
+                position: 'absolute', inset: '0', borderRadius: '50%', pointerEvents: 'none',
+                webkitMaskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)',
+                maskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)'
+            });
+
+            const pointerPip = el('div', {}, {
+                position: 'absolute', top: '3px', left: '50%', width: '2px', height: '6px',
+                marginLeft: '-1px', borderRadius: '1px', backgroundColor: '#80f6ff',
+                boxShadow: '0 0 5px rgba(0, 229, 255, 0.95)', pointerEvents: 'none'
+            });
+
+            const knobCap = el('div', {}, {
+                position: 'relative', width: '22px', height: '22px', borderRadius: '50%',
+                backgroundColor: '#2c313d',
+                backgroundImage: 'linear-gradient(145deg, #4b5263 0%, #2d323e 48%, #1a1d24 100%)',
+                borderTop: '1px solid #9aa3ba', borderLeft: '1px solid #828ba3',
+                borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                boxShadow: '2px 3px 5px rgba(0,0,0,0.92), inset 0 1px 1px rgba(255,255,255,0.32)',
+                transformOrigin: 'center center', pointerEvents: 'none'
+            }, [pointerPip]);
+
+            const knobWell = el('div', {
+                title: 'Drag up/down (Shift = fine) • Scroll to nudge (Shift = fine) • Double-click or right-click to reset ' + label
+            }, {
+                position: 'relative', width: '32px', height: '32px', borderRadius: '50%',
+                backgroundColor: '#101218',
+                borderTop: '1px solid #08090c', borderLeft: '1px solid #08090c',
                 borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
-                boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0'
-            }, [tintPicker]);
-            tintSwatchWell.addEventListener('contextmenu', resetTintSection);
+                boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.08)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'grab', touchAction: 'none', flexShrink: '0'
+            }, [arcRing, knobCap]);
 
-            const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
-                state.tintStrength = v;
-                state.tintEnabled = v > 0;
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            }, resetTintStrengthOnly);
+            const renderKnobVisual = () => {
+                const v = getter();
+                const deg = valToDeg(v);
+                const mod = v !== defaultVal;
+                valSpan.textContent = v + unit;
+                valSpan.style.color = mod ? '#ffe866' : '#9fb3c8';
+                valSpan.style.borderColor = mod ? '#6e5a24' : '#262b36';
+                knobCap.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
 
-            tintPicker.addEventListener('input', () => {
-                state.tintColor = tintPicker.value;
-                if (!state.tintEnabled) {
-                    state.tintEnabled = true;
-                    if (state.tintStrength === 0) state.tintStrength = 60;
+                if (isHue) {
+                    arcRing.style.background = 'conic-gradient(from 225deg, #ff3b30 0deg, #ffd60a 45deg, #34c759 90deg, #00e5ff 135deg, #0a84ff 180deg, #bf5af2 225deg, #ff3b30 270deg, transparent 270deg 360deg)';
+                    pointerPip.style.backgroundColor = mod ? '#ffe866' : '#80f6ff';
+                    pointerPip.style.boxShadow = mod ? '0 0 6px rgba(255,232,102,0.95)' : '0 0 5px rgba(0,229,255,0.85)';
+                } else {
+                    const sA = (Math.min(deg, defDeg) + 135).toFixed(1);
+                    const eA = (Math.max(deg, defDeg) + 135).toFixed(1);
+                    const col = mod ? '#00e5ff' : '#4a5568';
+                    arcRing.style.background = 'conic-gradient(from 225deg, #1b202b 0deg ' + sA + 'deg, ' + col + ' ' + sA + 'deg ' + eA + 'deg, #1b202b ' + eA + 'deg 270deg, transparent 270deg 360deg)';
+                    pointerPip.style.backgroundColor = mod ? '#80f6ff' : '#9aa3ba';
+                    pointerPip.style.boxShadow = mod ? '0 0 6px rgba(0,229,255,0.95)' : 'none';
                 }
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
+            };
+
+            const applyVal = raw => {
+                const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
+                if (clamped === getter()) return;
+                setter(clamped);
+                renderKnobVisual();
                 scheduleLivePreview();
+            };
+
+            const resetThis = () => {
+                if (getter() === defaultVal) return;
+                setter(defaultVal);
+                renderKnobVisual();
+                scheduleLivePreview();
+            };
+
+            let drag = null;
+            knobWell.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                e.preventDefault(); e.stopPropagation();
+                drag = { x: e.clientX, y: e.clientY, accum: getter() };
+                knobWell.style.cursor = 'grabbing';
+                knobWell.setPointerCapture(e.pointerId);
             });
-
-            const resetMaskSection = e => {
-                e.preventDefault();
-                const defaultRad = Math.max(maskRadInput.min, DEFAULT_PARAMS.circleRadius);
-                if (!state.circleMask && state.circleRadius === defaultRad) return;
-                state.circleMask = false;
-                state.circleRadius = defaultRad;
-                maskToggle.sync(false);
-                maskRadInput.sync(false);
-                scheduleLivePreview();
+            knobWell.addEventListener('pointermove', e => {
+                if (!drag) return;
+                const dy = e.clientY - drag.y;
+                drag.y = e.clientY;
+                drag.accum = Math.max(min, Math.min(max, drag.accum - dy * ((max - min) / 280) * (e.shiftKey ? 0.5 : 1)));
+                applyVal(drag.accum);
+            });
+            const endDrag = e => {
+                if (!drag) return;
+                if (e?.pointerId !== undefined && knobWell.hasPointerCapture?.(e.pointerId)) knobWell.releasePointerCapture(e.pointerId);
+                drag = null; knobWell.style.cursor = 'grab';
             };
+            knobWell.addEventListener('pointerup', endDrag);
+            knobWell.addEventListener('pointercancel', endDrag);
+            knobWell.addEventListener('wheel', e => {
+                e.preventDefault(); e.stopPropagation();
+                applyVal(getter() + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 5));
+            }, { passive: false });
+            knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
+            knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
 
-            const maskToggle = makeLedToggle('Circle Mask', 'Punch out square background into a transparent circle • Right-click to reset', () => {
-                state.circleMask = !state.circleMask;
-                maskToggle.sync(state.circleMask);
-                maskRadInput.sync(state.circleMask);
-                scheduleLivePreview();
-            }, resetMaskSection);
-
-            const maskRadInput = makeFader(14, 20, 0.5, 'px', () => state.circleRadius, v => {
-                state.circleRadius = v;
-                if (!state.circleMask) state.circleMask = true;
-                maskToggle.sync(true);
-                maskRadInput.sync(true);
-                scheduleLivePreview();
-            }, resetMaskSection);
-
-            const optAll = el('option', { value: 'all', text: 'Both' });
-            const optAct = el('option', { value: 'active', text: 'Active (1–4)' });
-            const optCd = el('option', { value: 'cooldown', text: 'Cooldown (5)' });
-            const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames/states to recolor' }, {
-                padding: '2px 5px', fontSize: '11px', height: '24px', cursor: 'pointer'
-            }, [optAll, optAct, optCd]);
-
-            const syncScopeLabels = isFlags => {
-                optAll.textContent = isFlags ? 'All Flags' : 'Both';
-                optAct.textContent = isFlags ? 'Regular' : 'Active (1–4)';
-                optCd.textContent = isFlags ? 'Taken' : 'Cooldown (5)';
-            };
-
-            const frameScopeWrap = el('div', {}, {
-                display: 'none', alignItems: 'center', gap: '4px', marginLeft: '2px', flexShrink: '0'
+            const infoCol = el('div', {}, {
+                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
             }, [
-                el('span', { text: 'Scope:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '600' }),
-                frameScopeSelect
+                el('span', { text: label.toUpperCase() }, {
+                    fontFamily: "'Arial Narrow', 'Bahnschrift', sans-serif", fontSize: '10px', fontWeight: '800',
+                    letterSpacing: '0.7px', color: '#cbd5e1', textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
+                }),
+                valSpan
             ]);
 
-            const getScopedCells = () => {
-                if (!activeTarget || activeTarget.kind !== 'cells') return [];
-                const excl = activeTarget.excludedKeys;
-                let cells = activeTarget.cells;
-                if (activeTarget.id === 'flags') {
-                    const sc = state.frameScope || 'all';
-                    if (sc === 'active') cells = cells.filter(([, y]) => y === 1);
-                    else if (sc === 'cooldown') cells = cells.filter(([, y]) => y === 2);
-                }
-                return excl && excl.size > 0 ? cells.filter(([x, y]) => !excl.has(`${x},${y}`)) : cells;
-            };
+            const wrap = el('div', {}, {
+                display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+                padding: '5px 8px', borderRadius: '5px',
+                backgroundColor: '#1a2029',
+                backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+            }, [knobWell, infoCol]);
 
-            frameScopeSelect.addEventListener('change', async () => {
-                const nextScope = frameScopeSelect.value || 'all';
-                state.frameScope = nextScope;
-                if (activeTarget?.kind === 'extra') {
-                    const firstScoped = activeTarget.scopeParams.get(activeTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                    const p = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
-                    loadParams({ ...p, frameScope: nextScope });
-                    initialParams = extractColorParams(state);
-                } else if (activeTarget?.kind === 'cells' && activeTarget.id === 'flags') {
-                    const refKey = nextScope === 'cooldown' ? 'cell:13,2' : 'cell:13,1';
-                    const p = State.recolorMeta[refKey]?.params || DEFAULT_PARAMS;
-                    loadParams({ ...p, frameScope: nextScope });
-                    initialParams = extractColorParams(state);
-                }
-                triggerScopePulse();
-                await renderLivePreview();
+            renderKnobVisual();
+            return { wrap, sync: renderKnobVisual };
+        };
+
+        const hueCtl = makeKnob('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; }, { isHue: true });
+        const satCtl = makeKnob('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
+        const briCtl = makeKnob('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
+        const conCtl = makeKnob('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
+
+        const makeFader = (minInit, max, step, unit, getter, setter, onReset) => {
+            let minVal = minInit;
+            const valSpan = el('span', { text: getter() + unit }, {
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
+                backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                padding: '1px 0', width: '46px', boxSizing: 'border-box', textAlign: 'center',
+                boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
             });
 
-            const getTargetDraftKey = t => {
-                if (!t) return null;
-                if (t.kind === 'cells') return `cells:${t.cells.map(([x, y]) => `${x},${y}`).sort().join(';')}`;
-                return `extra:${t.items.map(it => it.file).sort().join(';')}`;
+            const fillBar = el('div', {}, {
+                position: 'absolute', top: '0', bottom: '0', left: '0', width: '0%',
+                borderRadius: '3px 0 0 3px',
+                background: 'linear-gradient(90deg, #0a6c7a 0%, #00e5ff 100%)',
+                boxShadow: '0 0 6px rgba(0, 229, 255, 0.45)',
+                pointerEvents: 'none'
+            });
+
+            const thumbCap = el('div', {}, {
+                position: 'absolute', top: '50%', left: '0%', width: '14px', height: '18px',
+                transform: 'translate(-50%, -50%)', borderRadius: '3px',
+                backgroundColor: '#363c4a',
+                backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
+                borderTop: '1px solid #b4bdd4', borderLeft: '1px solid #96a0b8',
+                borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'grab', pointerEvents: 'auto', zIndex: '2'
+            }, [
+                el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px', pointerEvents: 'none' })
+            ]);
+
+            const hitPad = el('div', {}, {
+                position: 'absolute',
+                inset: '-7px -9px',
+                cursor: 'ew-resize',
+                zIndex: '1'
+            });
+
+            const track = el('div', {
+                title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
+            }, {
+                position: 'relative', flex: '1', minWidth: '58px', height: '8px', borderRadius: '4px',
+                backgroundColor: '#0c0e13',
+                borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+                borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
+                boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
+                cursor: 'ew-resize', touchAction: 'none', overflow: 'visible'
+            }, [hitPad, fillBar, thumbCap]);
+
+            const sync = (isActive = true) => {
+                const v = getter();
+                const pct = Math.max(0, Math.min(100, ((v - minVal) / Math.max(0.001, max - minVal)) * 100));
+                fillBar.style.width = pct.toFixed(1) + '%';
+                fillBar.style.opacity = isActive ? '1' : '0.3';
+                thumbCap.style.left = pct.toFixed(1) + '%';
+                valSpan.textContent = v + unit;
+                valSpan.style.color = isActive ? '#ffe866' : '#9fb3c8';
+                valSpan.style.borderColor = isActive ? '#6e5a24' : '#262b36';
             };
 
-            let draftSaveTimer = null;
-            function persistDraft(immediate = false) {
-                if (draftSaveTimer) {
-                    clearTimeout(draftSaveTimer);
-                    draftSaveTimer = null;
+            const setFromClientX = clientX => {
+                const r = track.getBoundingClientRect();
+                if (!r.width) return;
+                const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+                const raw = minVal + ratio * (max - minVal);
+                const snapped = Math.max(minVal, Math.min(max, Math.round(raw / step) * step));
+                setter(snapped);
+            };
+
+            let dragging = false;
+            let thumbGrabOffset = 0;
+            track.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                e.preventDefault(); e.stopPropagation();
+                dragging = true;
+                if (e.target === thumbCap || thumbCap.contains(e.target)) {
+                    const tr = thumbCap.getBoundingClientRect();
+                    thumbGrabOffset = (tr.left + tr.width * 0.5) - e.clientX;
+                    thumbCap.style.cursor = 'grabbing';
+                } else {
+                    thumbGrabOffset = 0;
+                    setFromClientX(e.clientX);
                 }
-                const key = getTargetDraftKey(activeTarget);
-                if (!key) return;
-                const runSave = () => {
-                    draftSaveTimer = null;
-                    if (!activeTarget) return;
-                    if (areParamsEqual(state, initialParams)) {
-                        delete State.recolorDrafts[key];
-                    } else {
-                        State.recolorDrafts[key] = { ...state };
-                    }
-                    Storage.saveState();
-                };
-                if (immediate) runSave();
-                else draftSaveTimer = setTimeout(runSave, 200);
+                track.setPointerCapture(e.pointerId);
+            });
+            track.addEventListener('pointermove', e => {
+                if (dragging) setFromClientX(e.clientX + thumbGrabOffset);
+            });
+            const endFader = e => {
+                if (!dragging) return;
+                if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
+                dragging = false;
+                thumbGrabOffset = 0;
+                thumbCap.style.cursor = 'grab';
+            };
+            track.addEventListener('pointerup', endFader);
+            track.addEventListener('pointercancel', endFader);
+            track.addEventListener('wheel', e => {
+                e.preventDefault(); e.stopPropagation();
+                const dir = e.deltaY < 0 ? 1 : -1;
+                const mult = step >= 1 ? (e.shiftKey ? 1 : 5) : 1;
+                const next = Math.max(minVal, Math.min(max, Math.round((getter() + dir * step * mult) / step) * step));
+                setter(next);
+            }, { passive: false });
+            if (onReset) {
+                track.addEventListener('contextmenu', onReset);
+                track.addEventListener('dblclick', onReset);
+                valSpan.addEventListener('contextmenu', onReset);
+                valSpan.addEventListener('dblclick', onReset);
             }
 
-            function clearCurrentDraft() {
-                if (draftSaveTimer) {
-                    clearTimeout(draftSaveTimer);
-                    draftSaveTimer = null;
+            return {
+                track, valSpan, sync,
+                get min() { return minVal; },
+                set min(v) { minVal = Number(v); sync(); }
+            };
+        };
+
+        const syncHueTintState = () => {
+            const tintActive = state.tintEnabled && state.tintStrength > 0;
+            const dimOpacity = tintActive ? '0.45' : '1';
+            hueCtl.wrap.style.opacity = dimOpacity;
+            satCtl.wrap.style.opacity = dimOpacity;
+            hueCtl.wrap.title = tintActive
+                ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
+            : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
+            satCtl.wrap.title = tintActive
+                ? 'Saturation has reduced/no effect while Colorize / Tint is enabled'
+            : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
+        };
+
+        const makeLedToggle = (label, tip, onToggle, onRightReset) => {
+            const led = el('span', { className: 'tp-led-dot' });
+            const lbl = el('span', { text: label }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+            const btn = el('button', { type: 'button', className: 'tp-btn', title: tip }, {
+                height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
+                display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
+            }, [led, lbl]);
+            btn.addEventListener('click', onToggle);
+            btn.addEventListener('contextmenu', onRightReset);
+            return {
+                btn,
+                sync(active) {
+                    btn.classList.toggle('tp-btn-latched', active);
+                    led.classList.toggle('is-cyan', active);
+                    btn.style.borderColor = active ? '#00e5ff' : '';
+                    btn.style.color = active ? '#80f6ff' : '#cbd5e1';
+                    btn.style.backgroundColor = active ? '#132830' : '';
+                    lbl.style.transform = active ? 'translate(1.5px, 1.5px)' : 'translate(0, 0)';
                 }
-                const key = getTargetDraftKey(activeTarget);
-                if (key && State.recolorDrafts[key]) {
-                    delete State.recolorDrafts[key];
-                    Storage.saveState();
-                }
+            };
+        };
+
+        const resetTintSection = e => {
+            e.preventDefault();
+            if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
+            state.tintEnabled = false;
+            state.tintColor = DEFAULT_PARAMS.tintColor;
+            state.tintStrength = 0;
+            tintPicker.value = state.tintColor;
+            tintToggle.sync(false);
+            tintFader.sync(false);
+            scheduleLivePreview();
+        };
+
+        const resetTintStrengthOnly = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const targetStr = state.tintEnabled ? 60 : 0;
+            if (state.tintStrength === targetStr) return;
+            state.tintStrength = targetStr;
+            tintFader.sync(state.tintEnabled);
+            scheduleLivePreview();
+        };
+
+        const tintToggle = makeLedToggle('Colorize / Tint', 'Toggle colorize tint • Right-click to reset', () => {
+            state.tintEnabled = !state.tintEnabled;
+            if (state.tintEnabled && state.tintStrength === 0) state.tintStrength = 60;
+            else if (!state.tintEnabled) state.tintStrength = 0;
+            tintToggle.sync(state.tintEnabled);
+            tintFader.sync(state.tintEnabled);
+            scheduleLivePreview();
+        }, resetTintSection);
+
+        const tintPicker = el('input', { type: 'color', value: state.tintColor, title: 'Pick tint color • Right-click to reset' }, {
+            width: '22px', height: '20px', padding: '0', border: 'none', background: 'none', cursor: 'pointer', display: 'block'
+        });
+        const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
+            padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
+            borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+            borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
+            boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0'
+        }, [tintPicker]);
+        tintSwatchWell.addEventListener('contextmenu', resetTintSection);
+
+        const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
+            state.tintStrength = v;
+            state.tintEnabled = v > 0;
+            tintToggle.sync(state.tintEnabled);
+            tintFader.sync(state.tintEnabled);
+            scheduleLivePreview();
+        }, resetTintStrengthOnly);
+
+        tintPicker.addEventListener('input', () => {
+            state.tintColor = tintPicker.value;
+            if (!state.tintEnabled) {
+                state.tintEnabled = true;
+                if (state.tintStrength === 0) state.tintStrength = 60;
             }
+            tintToggle.sync(state.tintEnabled);
+            tintFader.sync(state.tintEnabled);
+            scheduleLivePreview();
+        });
 
-            function scheduleLivePreview() {
-                persistDraft(false);
-                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
-                syncHueTintState();
-                if (previewRafPending) return;
-                previewRafPending = true;
-                requestAnimationFrame(() => {
-                    previewRafPending = false;
-                    renderLivePreview();
-                });
+        const resetMaskSection = e => {
+            e.preventDefault();
+            const defaultRad = Math.max(maskRadInput.min, DEFAULT_PARAMS.circleRadius);
+            if (!state.circleMask && state.circleRadius === defaultRad) return;
+            state.circleMask = false;
+            state.circleRadius = defaultRad;
+            maskToggle.sync(false);
+            maskRadInput.sync(false);
+            scheduleLivePreview();
+        };
+
+        const maskToggle = makeLedToggle('Circle Mask', 'Punch out square background into a transparent circle • Right-click to reset', () => {
+            state.circleMask = !state.circleMask;
+            maskToggle.sync(state.circleMask);
+            maskRadInput.sync(state.circleMask);
+            scheduleLivePreview();
+        }, resetMaskSection);
+
+        const maskRadInput = makeFader(14, 20, 0.5, 'px', () => state.circleRadius, v => {
+            state.circleRadius = v;
+            if (!state.circleMask) state.circleMask = true;
+            maskToggle.sync(true);
+            maskRadInput.sync(true);
+            scheduleLivePreview();
+        }, resetMaskSection);
+
+        const optAll = el('option', { value: 'all', text: 'Both' });
+        const optAct = el('option', { value: 'active', text: 'Active (1–4)' });
+        const optCd = el('option', { value: 'cooldown', text: 'Cooldown (5)' });
+        const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames/states to recolor' }, {
+            padding: '2px 5px', fontSize: '11px', height: '24px', cursor: 'pointer'
+        }, [optAll, optAct, optCd]);
+
+        const syncScopeLabels = mode => {
+            if (mode === 'flags') {
+                optAll.textContent = 'All Flags';
+                optAct.textContent = 'Regular';
+                optCd.textContent = 'Taken';
+            } else if (mode === 'splats') {
+                optAll.textContent = 'Both Teams';
+                optAct.textContent = 'Red Splats';
+                optCd.textContent = 'Blue Splats';
+            } else {
+                optAll.textContent = 'Both';
+                optAct.textContent = 'Active (1–4)';
+                optCd.textContent = 'Cooldown (5)';
             }
+        };
 
-            const loadParams = (params = DEFAULT_PARAMS) => {
-                Object.assign(state, DEFAULT_PARAMS, params);
-                state.circleRadius = Math.max(maskRadInput.min, Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
-                hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
-                tintToggle.sync(state.tintEnabled);
-                tintPicker.value = state.tintColor;
-                tintFader.sync(state.tintEnabled);
-                maskToggle.sync(state.circleMask);
-                maskRadInput.sync(state.circleMask);
-                frameScopeSelect.value = state.frameScope || 'all';
-                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
-                syncHueTintState();
-            };
+        const frameScopeWrap = el('div', {}, {
+            display: 'none', alignItems: 'center', gap: '4px', marginLeft: '2px', flexShrink: '0'
+        }, [
+            el('span', { text: 'Scope:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '600' }),
+            frameScopeSelect
+        ]);
 
-            const getFilterOpts = () => toFilterOpts(state);
+        const getScopedCells = () => {
+            if (!activeTarget || activeTarget.kind !== 'cells') return [];
+            const excl = activeTarget.excludedKeys;
+            let cells = activeTarget.cells;
+            if (activeTarget.id === 'flags') {
+                const sc = state.frameScope || 'all';
+                if (sc === 'active') cells = cells.filter(([, y]) => y === 1);
+                else if (sc === 'cooldown') cells = cells.filter(([, y]) => y === 2);
+            }
+            return excl && excl.size > 0 ? cells.filter(([x, y]) => !excl.has(`${x},${y}`)) : cells;
+        };
 
-            const liveThumbCanvases = new Map();
-            const clearLiveThumbCanvases = () => {
-                liveThumbCanvases.forEach(list => list.forEach(c => c.remove()));
-                liveThumbCanvases.clear();
-            };
+        frameScopeSelect.addEventListener('change', async () => {
+            const nextScope = frameScopeSelect.value || 'all';
+            state.frameScope = nextScope;
+            if (activeTarget?.kind === 'extra') {
+                const firstScoped = activeTarget.scopeParams.get(activeTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                const p = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                loadParams({ ...p, frameScope: nextScope });
+                initialParams = extractColorParams(state);
+            } else if (activeTarget?.kind === 'cells' && activeTarget.id === 'flags') {
+                const refKey = nextScope === 'cooldown' ? 'cell:13,2' : 'cell:13,1';
+                const p = State.recolorMeta[refKey]?.params || DEFAULT_PARAMS;
+                loadParams({ ...p, frameScope: nextScope });
+                initialParams = extractColorParams(state);
+            }
+            triggerScopePulse();
+            await renderLivePreview();
+        });
 
-            const paintLiveCanvasToSlot = (file, srcCanvas) => {
-                const T = Config.TILE_SIZE;
-                const is5Frame = srcCanvas.width === 5 * T && srcCanvas.height === T;
+        const getTargetDraftKey = t => {
+            if (!t) return null;
+            if (t.kind === 'cells') return `cells:${t.cells.map(([x, y]) => `${x},${y}`).sort().join(';')}`;
+            return `extra:${t.items.map(it => it.file).sort().join(';')}`;
+        };
 
-                const ensureSubCanvas = (container, key, sx, sy, sw, sh) => {
-                    let c = container.querySelector(`canvas[data-live-slot="${key}"]`);
-                    if (!c) {
-                        c = el('canvas', { width: sw, height: sh, 'data-live-slot': key }, {
-                            position: 'absolute',
-                            inset: '0',
-                            width: '100%',
-                            height: '100%',
-                            imageRendering: 'pixelated',
-                            pointerEvents: 'none'
-                        });
-                        if (!container.style.position || container.style.position === 'static') {
-                            container.style.position = 'relative';
-                        }
-                        container.appendChild(c);
-                        if (!liveThumbCanvases.has(file)) liveThumbCanvases.set(file, []);
-                        liveThumbCanvases.get(file).push(c);
-                    }
-                    const ctx = c.getContext('2d');
-                    ctx.clearRect(0, 0, sw, sh);
-                    ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-                };
-
-                const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
-                if (itemBox && is5Frame) {
-                    const actWell = itemBox.querySelector('.tp-mixer-anim-active')?.parentElement;
-                    const inactWell = itemBox.querySelector('.tp-mixer-anim-inactive')?.parentElement;
-                    if (actWell) ensureSubCanvas(actWell, 'act', 0, 0, T, T);
-                    if (inactWell) ensureSubCanvas(inactWell, 'cd', 4 * T, 0, T, T);
-                }
-
-                const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
-                if (staticBox) {
-                    const well = staticBox.querySelector('.tp-specimen-well');
-                    if (well) ensureSubCanvas(well, 'static', 0, 0, srcCanvas.width, srcCanvas.height);
-                }
-            };
-
-            async function renderLivePreview() {
+        let draftSaveTimer = null;
+        function persistDraft(immediate = false) {
+            if (draftSaveTimer) {
+                clearTimeout(draftSaveTimer);
+                draftSaveTimer = null;
+            }
+            const key = getTargetDraftKey(activeTarget);
+            if (!key) return;
+            const runSave = () => {
+                draftSaveTimer = null;
                 if (!activeTarget) return;
-                const opts = getFilterOpts();
-                if (activeTarget.kind === 'cells') {
-                    const targetCells = getScopedCells();
-                    if (!targetCells.length) return;
+                if (areParamsEqual(state, initialParams)) {
+                    delete State.recolorDrafts[key];
+                } else {
+                    State.recolorDrafts[key] = { ...state };
+                }
+                Storage.saveState();
+            };
+            if (immediate) runSave();
+            else draftSaveTimer = setTimeout(runSave, 200);
+        }
+
+        function clearCurrentDraft() {
+            if (draftSaveTimer) {
+                clearTimeout(draftSaveTimer);
+                draftSaveTimer = null;
+            }
+            const key = getTargetDraftKey(activeTarget);
+            if (key && State.recolorDrafts[key]) {
+                delete State.recolorDrafts[key];
+                Storage.saveState();
+            }
+        }
+
+        function scheduleLivePreview() {
+            persistDraft(false);
+            revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+            syncHueTintState();
+            if (previewRafPending) return;
+            previewRafPending = true;
+            requestAnimationFrame(() => {
+                previewRafPending = false;
+                renderLivePreview();
+            });
+        }
+
+        const loadParams = (params = DEFAULT_PARAMS) => {
+            Object.assign(state, DEFAULT_PARAMS, params);
+            state.circleRadius = Math.max(maskRadInput.min, Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
+            hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
+            tintToggle.sync(state.tintEnabled);
+            tintPicker.value = state.tintColor;
+            tintFader.sync(state.tintEnabled);
+            maskToggle.sync(state.circleMask);
+            maskRadInput.sync(state.circleMask);
+            frameScopeSelect.value = state.frameScope || 'all';
+            revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+            syncHueTintState();
+        };
+
+        const getFilterOpts = () => toFilterOpts(state);
+
+        const liveThumbCanvases = new Map();
+        const clearLiveThumbCanvases = () => {
+            liveThumbCanvases.forEach(list => list.forEach(c => c.remove()));
+            liveThumbCanvases.clear();
+        };
+
+        const paintLiveCanvasToSlot = (file, srcCanvas) => {
+            const T = Config.TILE_SIZE;
+            const is5Frame = srcCanvas.width === 5 * T && srcCanvas.height === T;
+
+            const ensureSubCanvas = (container, key, sx, sy, sw, sh) => {
+                let c = container.querySelector(`canvas[data-live-slot="${key}"]`);
+                if (!c) {
+                    c = el('canvas', { width: sw, height: sh, 'data-live-slot': key }, {
+                        position: 'absolute',
+                        inset: '0',
+                        width: '100%',
+                        height: '100%',
+                        imageRendering: 'pixelated',
+                        pointerEvents: 'none'
+                    });
+                    if (!container.style.position || container.style.position === 'static') {
+                        container.style.position = 'relative';
+                    }
+                    container.appendChild(c);
+                    if (!liveThumbCanvases.has(file)) liveThumbCanvases.set(file, []);
+                    liveThumbCanvases.get(file).push(c);
+                }
+                const ctx = c.getContext('2d');
+                ctx.clearRect(0, 0, sw, sh);
+                ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+            };
+
+            const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
+            if (itemBox && is5Frame) {
+                const actWell = itemBox.querySelector('.tp-mixer-anim-active')?.parentElement;
+                const inactWell = itemBox.querySelector('.tp-mixer-anim-inactive')?.parentElement;
+                if (actWell) ensureSubCanvas(actWell, 'act', 0, 0, T, T);
+                if (inactWell) ensureSubCanvas(inactWell, 'cd', 4 * T, 0, T, T);
+            }
+
+            const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
+            if (staticBox) {
+                const well = staticBox.querySelector('.tp-specimen-well');
+                if (well) ensureSubCanvas(well, 'static', 0, 0, srcCanvas.width, srcCanvas.height);
+            }
+        };
+
+        async function renderLivePreview() {
+            if (!activeTarget) return;
+            const opts = getFilterOpts();
+            if (activeTarget.kind === 'cells') {
+                const targetCells = getScopedCells();
+                if (!targetCells.length) return;
+                const T = Config.TILE_SIZE;
+                const box = CanvasEngine.getBoundingBox(targetCells);
+                const bw = box.w * T;
+                const bh = box.h * T;
+
+                const cropSrc = document.createElement('canvas');
+                cropSrc.width = bw;
+                cropSrc.height = bh;
+                cropSrc.getContext('2d').drawImage(
+                    activeTarget.unmodifiedComposite,
+                    box.minX * T, box.minY * T, bw, bh,
+                    0, 0, bw, bh
+                );
+
+                const filtered = document.createElement('canvas');
+                filtered.width = bw;
+                filtered.height = bh;
+                CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
+                if (state.circleMask) {
+                    const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                    CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
+                        radius: state.circleRadius,
+                        isMarsBall: isMars,
+                        marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
+                    });
+                }
+
+                const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
+                mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
+                mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+                targetCells.forEach(([x, y]) => {
+                    const lx = (x - box.minX) * T;
+                    const ly = (y - box.minY) * T;
+                    mainCompositeCtx.clearRect(x * T, y * T, T, T);
+                    mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
+                });
+                redrawMainCanvas();
+                if (isPreviewOpen) MapPreview.render();
+                if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                    refreshPinnedRecolorInspect();
+                }
+            } else if (activeTarget.kind === 'extra') {
+                const T = Config.TILE_SIZE;
+                const scope = state.frameScope || 'all';
+                const curColor = extractColorParams(state);
+                const pendingThumbFiles = [];
+                for (const item of activeTarget.items) {
+                    if (activeTarget.excludedKeys?.has(item.file)) {
+                        delete State.liveExtraCanvases[item.file];
+                        const prevVal = activeTarget.prevAssignments.get(item.file) ?? null;
+                        if (State.extraAssignments[item.file] !== prevVal) {
+                            State.extraAssignments[item.file] = prevVal;
+                            refreshBottomBars();
+                        }
+                        continue;
+                    }
+                    const snapImg = activeTarget.extraSnapshots.get(item.file);
+                    if (!snapImg) continue;
+                    const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                    const actP = (scope === 'active' || scope === 'all') ? curColor : savedScoped.active;
+                    const cdP = (scope === 'cooldown' || scope === 'all') ? curColor : savedScoped.cooldown;
+
+                    if (isDefaultParams(actP) && isDefaultParams(cdP)) {
+                        delete State.liveExtraCanvases[item.file];
+                        liveThumbCanvases.get(item.file)?.forEach(c => c.remove());
+                        liveThumbCanvases.delete(item.file);
+                        const orig = activeTarget.origSources.get(item.file) ?? null;
+                        if (State.extraAssignments[item.file] !== orig) {
+                            const prevUrl = State.extraAssignments[item.file];
+                            if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
+                            State.extraAssignments[item.file] = orig;
+                            refreshBottomBars();
+                        }
+                        continue;
+                    }
+
+                    const w = snapImg.naturalWidth;
+                    const h = snapImg.naturalHeight;
+                    const is5FrameSheet = w === 5 * T && h === T;
+                    const isSplatsSheet = item.file === 'splats.png' && h >= 2;
+
+                    const renderPass = p => {
+                        if (isDefaultParams(p)) return snapImg;
+                        const c = document.createElement('canvas');
+                        c.width = w;
+                        c.height = h;
+                        CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), w, h, toFilterOpts(p));
+                        if (p.circleMask && item.file !== 'splats.png') {
+                            CanvasEngine.applyCircleMask(c.getContext('2d'), w, h, { radius: p.circleRadius });
+                        }
+                        return c;
+                    };
+
+                    let out = State.liveExtraCanvases[item.file];
+                    if (!out || out.width !== w || out.height !== h) {
+                        out = document.createElement('canvas');
+                        out.width = w;
+                        out.height = h;
+                        State.liveExtraCanvases[item.file] = out;
+                    }
+                    const outCtx = out.getContext('2d');
+                    outCtx.clearRect(0, 0, w, h);
+                    if (is5FrameSheet) {
+                        outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                        outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                    } else if (isSplatsSheet) {
+                        const halfH = Math.floor(h / 2);
+                        outCtx.drawImage(renderPass(actP), 0, 0, w, halfH, 0, 0, w, halfH);
+                        outCtx.drawImage(renderPass(cdP), 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                    } else {
+                        outCtx.drawImage(renderPass(actP), 0, 0);
+                    }
+                    pendingThumbFiles.push({ file: item.file, canvas: out });
+                }
+
+                if (pendingThumbFiles.length > 0) {
+                    for (const { file, canvas } of pendingThumbFiles) {
+                        paintLiveCanvasToSlot(file, canvas);
+                    }
+                }
+                if (isPreviewOpen) MapPreview.render();
+                if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                    refreshPinnedRecolorInspect();
+                }
+            }
+        }
+
+        async function commitCurrent(closeAfter = false) {
+            if (!activeTarget) return false;
+            clearCurrentDraft();
+            if (areParamsEqual(state, initialParams)) {
+                activeTarget = null;
+                State.liveExtraCanvases = {};
+                initialParams = null;
+                loadParams(DEFAULT_PARAMS);
+                syncToolButtonStyle();
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                if (closeAfter) close();
+                return false;
+            }
+
+            const savedTitle = activeTarget.title;
+            const scopedCells = activeTarget.kind === 'cells' ? getScopedCells() : null;
+            const pulsePayload = activeTarget.kind === 'cells'
+            ? { cells: scopedCells }
+            : { files: activeTarget.items.map(it => it.file) };
+            const resetToOriginal = isDefaultParams();
+            const savedParams = extractColorParams(state);
+
+            if (activeTarget.kind === 'cells') {
+                if (resetToOriginal) {
+                    scopedCells.forEach(([x, y]) => {
+                        State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
+                        State.clearCellRecolor(x, y);
+                    });
+                } else {
                     const T = Config.TILE_SIZE;
-                    const box = CanvasEngine.getBoundingBox(targetCells);
+                    const box = CanvasEngine.getBoundingBox(scopedCells);
                     const bw = box.w * T;
                     const bh = box.h * T;
 
                     const cropSrc = document.createElement('canvas');
                     cropSrc.width = bw;
                     cropSrc.height = bh;
-                    cropSrc.getContext('2d').drawImage(
-                        activeTarget.unmodifiedComposite,
-                        box.minX * T, box.minY * T, bw, bh,
-                        0, 0, bw, bh
-                    );
+                    cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
 
                     const filtered = document.createElement('canvas');
                     filtered.width = bw;
                     filtered.height = bh;
-                    CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
+                    CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
                     if (state.circleMask) {
-                        const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                        const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
                         CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
                             radius: state.circleRadius,
                             isMarsBall: isMars,
@@ -12032,1876 +12337,1729 @@
                         });
                     }
 
-                    const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
-                    mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
-                    mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
-                    targetCells.forEach(([x, y]) => {
+                    const outCanvas = document.createElement('canvas');
+                    outCanvas.width = bw;
+                    outCanvas.height = bh;
+                    const outCtx = outCanvas.getContext('2d');
+                    scopedCells.forEach(([x, y]) => {
                         const lx = (x - box.minX) * T;
                         const ly = (y - box.minY) * T;
-                        mainCompositeCtx.clearRect(x * T, y * T, T, T);
-                        mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
+                        outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
                     });
-                    redrawMainCanvas();
-                    if (isPreviewOpen) MapPreview.render();
-                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                        refreshPinnedRecolorInspect();
-                    }
-                } else if (activeTarget.kind === 'extra') {
-                    const T = Config.TILE_SIZE;
-                    const scope = state.frameScope || 'all';
-                    const curColor = extractColorParams(state);
-                    const pendingThumbFiles = [];
-                    for (const item of activeTarget.items) {
-                        if (activeTarget.excludedKeys?.has(item.file)) {
-                            delete State.liveExtraCanvases[item.file];
-                            const prevVal = activeTarget.prevAssignments.get(item.file) ?? null;
-                            if (State.extraAssignments[item.file] !== prevVal) {
-                                State.extraAssignments[item.file] = prevVal;
-                                refreshBottomBars();
-                            }
-                            continue;
-                        }
-                        const snapImg = activeTarget.extraSnapshots.get(item.file);
-                        if (!snapImg) continue;
-                        const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        const actP = (scope === 'active' || scope === 'all') ? curColor : savedScoped.active;
-                        const cdP = (scope === 'cooldown' || scope === 'all') ? curColor : savedScoped.cooldown;
 
-                        if (isDefaultParams(actP) && isDefaultParams(cdP)) {
-                            delete State.liveExtraCanvases[item.file];
-                            liveThumbCanvases.get(item.file)?.forEach(c => c.remove());
-                            liveThumbCanvases.delete(item.file);
-                            const orig = activeTarget.origSources.get(item.file) ?? null;
-                            if (State.extraAssignments[item.file] !== orig) {
-                                const prevUrl = State.extraAssignments[item.file];
-                                if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
-                                State.extraAssignments[item.file] = orig;
-                                refreshBottomBars();
-                            }
-                            continue;
-                        }
-
-                        const w = snapImg.naturalWidth;
-                        const h = snapImg.naturalHeight;
-                        const is5FrameSheet = w === 5 * T && h === T;
-
-                        const renderPass = p => {
-                            if (isDefaultParams(p)) return snapImg;
-                            const c = document.createElement('canvas');
-                            c.width = w;
-                            c.height = h;
-                            CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), w, h, toFilterOpts(p));
-                            if (p.circleMask && item.file !== 'splats.png') {
-                                CanvasEngine.applyCircleMask(c.getContext('2d'), w, h, { radius: p.circleRadius });
-                            }
-                            return c;
+                    const dataUrl = outCanvas.toDataURL('image/png');
+                    const img = await ImageLoader.loadExternalCORS(dataUrl);
+                    if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
+                    scopedCells.forEach(([x, y]) => {
+                        State.cellAssignments[`${x},${y}`] = dataUrl;
+                        State.recolorMeta[`cell:${x},${y}`] = {
+                            source: activeTarget.origSources.get(`${x},${y}`),
+                            params: { ...savedParams }
                         };
-
-                        let out = State.liveExtraCanvases[item.file];
-                        if (!out || out.width !== w || out.height !== h) {
-                            out = document.createElement('canvas');
-                            out.width = w;
-                            out.height = h;
-                            State.liveExtraCanvases[item.file] = out;
-                        }
-                        const outCtx = out.getContext('2d');
-                        outCtx.clearRect(0, 0, w, h);
-                        if (is5FrameSheet) {
-                            outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
-                            outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
-                        } else {
-                            outCtx.drawImage(renderPass(actP), 0, 0);
-                        }
-                        pendingThumbFiles.push({ file: item.file, canvas: out });
-                    }
-
-                    if (pendingThumbFiles.length > 0) {
-                        for (const { file, canvas } of pendingThumbFiles) {
-                            paintLiveCanvasToSlot(file, canvas);
-                        }
-                    }
-                    if (isPreviewOpen) MapPreview.render();
-                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                        refreshPinnedRecolorInspect();
-                    }
+                    });
                 }
-            }
+            } else if (activeTarget.kind === 'extra') {
+                const scope = state.frameScope || 'all';
+                for (const item of activeTarget.items) {
+                    if (activeTarget.excludedKeys?.has(item.file)) continue;
+                    const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                    if (scope === 'active') existing.active = { ...savedParams };
+                    else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
+                    else { existing.active = { ...savedParams }; existing.cooldown = { ...savedParams }; }
 
-            async function commitCurrent(closeAfter = false) {
-                if (!activeTarget) return false;
-                clearCurrentDraft();
-                if (areParamsEqual(state, initialParams)) {
-                    activeTarget = null;
-                    State.liveExtraCanvases = {};
-                    initialParams = null;
-                    loadParams(DEFAULT_PARAMS);
-                    syncToolButtonStyle();
-                    redrawMainCanvas();
-                    refreshAnimHighlights();
-                    if (closeAfter) close();
-                    return false;
-                }
-
-                const savedTitle = activeTarget.title;
-                const scopedCells = activeTarget.kind === 'cells' ? getScopedCells() : null;
-                const pulsePayload = activeTarget.kind === 'cells'
-                ? { cells: scopedCells }
-                : { files: activeTarget.items.map(it => it.file) };
-                const resetToOriginal = isDefaultParams();
-                const savedParams = extractColorParams(state);
-
-                if (activeTarget.kind === 'cells') {
-                    if (resetToOriginal) {
-                        scopedCells.forEach(([x, y]) => {
-                            State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
-                            State.clearCellRecolor(x, y);
-                        });
+                    if (isDefaultParams(existing.active) && isDefaultParams(existing.cooldown)) {
+                        State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                        State.clearExtraRecolor(item.file);
                     } else {
-                        const T = Config.TILE_SIZE;
-                        const box = CanvasEngine.getBoundingBox(scopedCells);
-                        const bw = box.w * T;
-                        const bh = box.h * T;
-
-                        const cropSrc = document.createElement('canvas');
-                        cropSrc.width = bw;
-                        cropSrc.height = bh;
-                        cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
-
-                        const filtered = document.createElement('canvas');
-                        filtered.width = bw;
-                        filtered.height = bh;
-                        CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
-                        if (state.circleMask) {
-                            const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                            CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
-                                radius: state.circleRadius,
-                                isMarsBall: isMars,
-                                marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
-                            });
+                        const liveCanvas = State.liveExtraCanvases[item.file];
+                        if (liveCanvas) {
+                            const finalUrl = liveCanvas.toDataURL('image/png');
+                            await ImageLoader.loadExternalCORS(finalUrl);
+                            State.extraAssignments[item.file] = finalUrl;
                         }
-
-                        const outCanvas = document.createElement('canvas');
-                        outCanvas.width = bw;
-                        outCanvas.height = bh;
-                        const outCtx = outCanvas.getContext('2d');
-                        scopedCells.forEach(([x, y]) => {
-                            const lx = (x - box.minX) * T;
-                            const ly = (y - box.minY) * T;
-                            outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
-                        });
-
-                        const dataUrl = outCanvas.toDataURL('image/png');
-                        const img = await ImageLoader.loadExternalCORS(dataUrl);
-                        if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
-                        scopedCells.forEach(([x, y]) => {
-                            State.cellAssignments[`${x},${y}`] = dataUrl;
-                            State.recolorMeta[`cell:${x},${y}`] = {
-                                source: activeTarget.origSources.get(`${x},${y}`),
-                                params: { ...savedParams }
-                            };
-                        });
+                        State.recolorMeta[`extra:${item.file}`] = {
+                            source: activeTarget.origSources.get(item.file) ?? null,
+                            activeParams: { ...existing.active },
+                            cooldownParams: { ...existing.cooldown }
+                        };
                     }
-                } else if (activeTarget.kind === 'extra') {
-                    const scope = state.frameScope || 'all';
-                    for (const item of activeTarget.items) {
-                        if (activeTarget.excludedKeys?.has(item.file)) continue;
-                        const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        if (scope === 'active') existing.active = { ...savedParams };
-                        else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
-                        else { existing.active = { ...savedParams }; existing.cooldown = { ...savedParams }; }
+                }
+            }
 
-                        if (isDefaultParams(existing.active) && isDefaultParams(existing.cooldown)) {
-                            State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
-                            State.clearExtraRecolor(item.file);
+            clearLiveThumbCanvases();
+            activeTarget = null;
+            State.liveExtraCanvases = {};
+            savedMetaSnapshot = null;
+            loadParams(DEFAULT_PARAMS);
+            syncToolButtonStyle();
+            await syncAllUI(true);
+            flashSavedFeedback(savedTitle, pulsePayload);
+            if (closeAfter) close();
+            return true;
+        }
+
+        async function revertCurrent() {
+            if (!activeTarget) return;
+            clearLiveThumbCanvases();
+            State.liveExtraCanvases = {};
+            if (activeTarget.kind === 'cells') {
+                for (const [key, val] of activeTarget.prevAssignments.entries()) {
+                    State.cellAssignments[key] = val;
+                }
+                if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
+                CanvasEngine.rebuildComposite();
+                redrawMainCanvas();
+                if (isPreviewOpen) MapPreview.render();
+            } else if (activeTarget.kind === 'extra') {
+                for (const item of activeTarget.items) {
+                    State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
+                }
+                if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
+                refreshBottomBars();
+                if (isPreviewOpen) {
+                    await MapPreview.refreshExtras();
+                    MapPreview.render();
+                }
+            }
+        }
+
+        function isSameTarget(a, b) {
+            if (!a || !b || a.kind !== b.kind) return false;
+            if (a.kind === 'cells') {
+                if (a.cells.length !== b.cells.length) return false;
+                const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
+                return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
+            }
+            if ((a.initialScope || '') !== (b.initialScope || '')) return false;
+            if (a.items.length !== b.items.length) return false;
+            const setA = new Set(a.items.map(it => it.file));
+            return b.items.every(it => setA.has(it.file));
+        }
+
+        async function openForTarget(nextTarget) {
+            if (!nextTarget) return;
+            if (isSameTarget(activeTarget, nextTarget)) {
+                await commitCurrent(true);
+                return;
+            }
+            if (StampMode.isActive) StampMode.exit();
+            if (activeTarget) await commitCurrent(false);
+            initialParams = null;
+            savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
+            isToolMode = true;
+
+            if (nextTarget.kind === 'cells') {
+                const prevAssignments = new Map();
+                const origSources = new Map();
+                const T = Config.TILE_SIZE;
+
+                const firstCell = nextTarget.cells.at(0);
+                const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
+                const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
+                maskRadInput.min = isPhysicsBall ? '19' : '14';
+                const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
+                if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
+                if (isMars && !firstMeta?.params?.circleMask) loadedParams.circleRadius = 20;
+                loadParams(loadedParams);
+                initialParams = extractColorParams(state);
+
+                const initialComposite = document.createElement('canvas');
+                initialComposite.width = CanvasEngine.compositeCanvas.width;
+                initialComposite.height = CanvasEngine.compositeCanvas.height;
+                initialComposite.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+                const unmodifiedComposite = document.createElement('canvas');
+                unmodifiedComposite.width = initialComposite.width;
+                unmodifiedComposite.height = initialComposite.height;
+                const uCtx = unmodifiedComposite.getContext('2d');
+                uCtx.drawImage(initialComposite, 0, 0);
+
+                for (const [x, y] of nextTarget.cells) {
+                    const key = `${x},${y}`;
+                    const curVal = State.cellAssignments[key];
+                    prevAssignments.set(key, curVal);
+
+                    const meta = State.recolorMeta[`cell:${key}`];
+                    let origVal = meta ? meta.source : curVal;
+                    if (typeof origVal === 'number' && !State.packs[origVal]) {
+                        origVal = State.basePackIndex;
+                    }
+                    origSources.set(key, origVal);
+
+                    if (meta) {
+                        uCtx.clearRect(x * T, y * T, T, T);
+                        if (State.isCellCustom(origVal)) {
+                            const cImg = await ImageLoader.loadExternalCORS(origVal);
+                            if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
                         } else {
-                            const liveCanvas = State.liveExtraCanvases[item.file];
-                            if (liveCanvas) {
-                                const finalUrl = liveCanvas.toDataURL('image/png');
-                                await ImageLoader.loadExternalCORS(finalUrl);
-                                State.extraAssignments[item.file] = finalUrl;
-                            }
-                            State.recolorMeta[`extra:${item.file}`] = {
-                                source: activeTarget.origSources.get(item.file) ?? null,
-                                activeParams: { ...existing.active },
-                                cooldownParams: { ...existing.cooldown }
-                            };
+                            const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
+                            if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
                         }
                     }
                 }
 
-                clearLiveThumbCanvases();
-                activeTarget = null;
-                State.liveExtraCanvases = {};
-                savedMetaSnapshot = null;
-                loadParams(DEFAULT_PARAMS);
-                syncToolButtonStyle();
-                await syncAllUI(true);
-                flashSavedFeedback(savedTitle, pulsePayload);
-                if (closeAfter) close();
-                return true;
-            }
+                activeTarget = { ...nextTarget, prevAssignments, origSources, unmodifiedComposite, initialComposite };
+            } else {
+                const prevAssignments = new Map();
+                const origSources = new Map();
+                const extraSnapshots = new Map();
+                const initialUrls = new Map();
+                const scopeParams = new Map();
 
-            async function revertCurrent() {
-                if (!activeTarget) return;
-                clearLiveThumbCanvases();
-                State.liveExtraCanvases = {};
-                if (activeTarget.kind === 'cells') {
-                    for (const [key, val] of activeTarget.prevAssignments.entries()) {
-                        State.cellAssignments[key] = val;
+                const getScopedFromMeta = meta => {
+                    if (!meta) return { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                    if (meta.activeParams || meta.cooldownParams) {
+                        return {
+                            active: { ...DEFAULT_PARAMS, ...(meta.activeParams || {}) },
+                            cooldown: { ...DEFAULT_PARAMS, ...(meta.cooldownParams || {}) }
+                        };
                     }
-                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
-                    CanvasEngine.rebuildComposite();
-                    redrawMainCanvas();
-                    if (isPreviewOpen) MapPreview.render();
-                } else if (activeTarget.kind === 'extra') {
-                    for (const item of activeTarget.items) {
-                        State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
-                    }
-                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
-                    refreshBottomBars();
-                    if (isPreviewOpen) {
-                        await MapPreview.refreshExtras();
-                        MapPreview.render();
-                    }
-                }
-            }
-
-            function isSameTarget(a, b) {
-                if (!a || !b || a.kind !== b.kind) return false;
-                if (a.kind === 'cells') {
-                    if (a.cells.length !== b.cells.length) return false;
-                    const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
-                    return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
-                }
-                if ((a.initialScope || '') !== (b.initialScope || '')) return false;
-                if (a.items.length !== b.items.length) return false;
-                const setA = new Set(a.items.map(it => it.file));
-                return b.items.every(it => setA.has(it.file));
-            }
-
-            async function openForTarget(nextTarget) {
-                if (!nextTarget) return;
-                if (isSameTarget(activeTarget, nextTarget)) {
-                    await commitCurrent(true);
-                    return;
-                }
-                if (StampMode.isActive) StampMode.exit();
-                if (activeTarget) await commitCurrent(false);
-                initialParams = null;
-                savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
-                isToolMode = true;
-
-                if (nextTarget.kind === 'cells') {
-                    const prevAssignments = new Map();
-                    const origSources = new Map();
-                    const T = Config.TILE_SIZE;
-
-                    const firstCell = nextTarget.cells.at(0);
-                    const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
-                    const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                    const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
-                    maskRadInput.min = isPhysicsBall ? '19' : '14';
-                    const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
-                    if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
-                    if (isMars && !firstMeta?.params?.circleMask) loadedParams.circleRadius = 20;
-                    loadParams(loadedParams);
-                    initialParams = extractColorParams(state);
-
-                    const initialComposite = document.createElement('canvas');
-                    initialComposite.width = CanvasEngine.compositeCanvas.width;
-                    initialComposite.height = CanvasEngine.compositeCanvas.height;
-                    initialComposite.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
-
-                    const unmodifiedComposite = document.createElement('canvas');
-                    unmodifiedComposite.width = initialComposite.width;
-                    unmodifiedComposite.height = initialComposite.height;
-                    const uCtx = unmodifiedComposite.getContext('2d');
-                    uCtx.drawImage(initialComposite, 0, 0);
-
-                    for (const [x, y] of nextTarget.cells) {
-                        const key = `${x},${y}`;
-                        const curVal = State.cellAssignments[key];
-                        prevAssignments.set(key, curVal);
-
-                        const meta = State.recolorMeta[`cell:${key}`];
-                        let origVal = meta ? meta.source : curVal;
-                        if (typeof origVal === 'number' && !State.packs[origVal]) {
-                            origVal = State.basePackIndex;
-                        }
-                        origSources.set(key, origVal);
-
-                        if (meta) {
-                            uCtx.clearRect(x * T, y * T, T, T);
-                            if (State.isCellCustom(origVal)) {
-                                const cImg = await ImageLoader.loadExternalCORS(origVal);
-                                if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                            } else {
-                                const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
-                                if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                            }
-                        }
-                    }
-
-                    activeTarget = { ...nextTarget, prevAssignments, origSources, unmodifiedComposite, initialComposite };
-                } else {
-                    const prevAssignments = new Map();
-                    const origSources = new Map();
-                    const extraSnapshots = new Map();
-                    const initialUrls = new Map();
-                    const scopeParams = new Map();
-
-                    const getScopedFromMeta = meta => {
-                        if (!meta) return { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        if (meta.activeParams || meta.cooldownParams) {
-                            return {
-                                active: { ...DEFAULT_PARAMS, ...(meta.activeParams || {}) },
-                                cooldown: { ...DEFAULT_PARAMS, ...(meta.cooldownParams || {}) }
-                            };
-                        }
-                        const legacy = { ...DEFAULT_PARAMS, ...(meta.params || {}) };
-                        return { active: { ...legacy }, cooldown: { ...legacy } };
-                    };
-
-                    for (const item of nextTarget.items) {
-                        const curVal = State.extraAssignments[item.file] ?? null;
-                        prevAssignments.set(item.file, curVal);
-                        const curRes = await ImageLoader.resolveExtraAssignment(item.file);
-                        initialUrls.set(item.file, curRes.url || '');
-
-                        const meta = State.recolorMeta[`extra:${item.file}`];
-                        const origVal = meta ? meta.source : curVal;
-                        origSources.set(item.file, origVal);
-                        scopeParams.set(item.file, getScopedFromMeta(meta));
-
-                        let origImg = null;
-                        if (origVal === null) {
-                            origImg = await ImageLoader.loadExternalCORS(`/images/${item.file}`);
-                        } else if (State.isCustomUrlAssignment(origVal)) {
-                            origImg = await ImageLoader.loadExternalCORS(origVal);
-                        } else if (State.packs[origVal]) {
-                            origImg = await ImageLoader.loadExtraImage(State.packs[origVal], item.file);
-                        }
-                        if (origImg) extraSnapshots.set(item.file, origImg);
-                    }
-
-                    const firstScoped = scopeParams.get(nextTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                    const hasSplit = !areParamsEqual(firstScoped.active, firstScoped.cooldown);
-                    const initScope = nextTarget.initialScope || (hasSplit ? 'active' : 'all');
-                    const initParams = initScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
-                    maskRadInput.min = '14';
-                    loadParams({ ...initParams, frameScope: initScope });
-                    initialParams = extractColorParams(state);
-                    activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots, initialUrls, scopeParams };
-                }
-
-                let hasMixedEdits = false;
-                const mixedCells = [];
-                const mixedFiles = new Set();
-                if (nextTarget.kind === 'cells' && nextTarget.cells.length > 1) {
-                    const firstP = State.recolorMeta[`cell:${nextTarget.cells[0][0]},${nextTarget.cells[0][1]}`]?.params || DEFAULT_PARAMS;
-                    nextTarget.cells.forEach(([cx, cy]) => {
-                        const p = State.recolorMeta[`cell:${cx},${cy}`]?.params || DEFAULT_PARAMS;
-                        if (!areParamsEqual(firstP, p)) mixedCells.push([cx, cy]);
-                    });
-                    hasMixedEdits = mixedCells.length > 0;
-                } else if (nextTarget.kind === 'extra' && nextTarget.items.length > 1) {
-                    const firstScoped = activeTarget.scopeParams.get(nextTarget.items[0].file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
-                    nextTarget.items.forEach(it => {
-                        const sc = activeTarget.scopeParams.get(it.file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
-                        if (!areParamsEqual(firstScoped.active, sc.active) || !areParamsEqual(firstScoped.cooldown, sc.cooldown)) {
-                            mixedFiles.add(it.file);
-                        }
-                    });
-                    hasMixedEdits = mixedFiles.size > 0;
-                }
-                const mixedEntries = [];
-                const recipeGroups = new Map();
-                const addGroupedRecipe = (key, label, metaObj) => {
-                    const sig = JSON.stringify(metaObj?.params || { a: metaObj?.activeParams, c: metaObj?.cooldownParams });
-                    let grp = recipeGroups.get(sig);
-                    if (!grp) {
-                        grp = { keys: [], labels: [] };
-                        recipeGroups.set(sig, grp);
-                    }
-                    grp.keys.push(key);
-                    grp.labels.push(label);
+                    const legacy = { ...DEFAULT_PARAMS, ...(meta.params || {}) };
+                    return { active: { ...legacy }, cooldown: { ...legacy } };
                 };
 
-                if (nextTarget.kind === 'cells' && hasMixedEdits) {
-                    nextTarget.cells.forEach(([cx, cy]) => {
-                        const key = `${cx},${cy}`;
-                        const meta = State.recolorMeta[`cell:${key}`];
-                        if (meta) {
-                            const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
-                            addGroupedRecipe(key, label, meta);
-                        }
-                    });
-                } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
-                    nextTarget.items.forEach(it => {
-                        const meta = State.recolorMeta[`extra:${it.file}`];
-                        if (meta) {
-                            addGroupedRecipe(it.file, it.label, meta);
-                        }
-                    });
-                }
+                for (const item of nextTarget.items) {
+                    const curVal = State.extraAssignments[item.file] ?? null;
+                    prevAssignments.set(item.file, curVal);
+                    const curRes = await ImageLoader.resolveExtraAssignment(item.file);
+                    initialUrls.set(item.file, curRes.url || '');
 
-                for (const grp of recipeGroups.values()) {
-                    const combinedLabel = grp.labels.length === 1
-                    ? grp.labels[0]
-                    : `${grp.labels.length} items (${grp.labels.slice(0, 2).join(', ')}${grp.labels.length > 2 ? '…' : ''})`;
-                    mixedEntries.push({ keys: grp.keys, label: combinedLabel });
-                }
+                    const meta = State.recolorMeta[`extra:${item.file}`];
+                    const origVal = meta ? meta.source : curVal;
+                    origSources.set(item.file, origVal);
+                    scopeParams.set(item.file, getScopedFromMeta(meta));
 
-                const totalTargetCount = nextTarget.kind === 'cells' ? nextTarget.cells.length : nextTarget.items.length;
-                const totalEditedCount = Array.from(recipeGroups.values()).reduce((sum, g) => sum + g.keys.length, 0);
-                const allItemsAlreadyEdited = totalEditedCount >= totalTargetCount;
-
-                activeTarget.mixedCells = mixedCells;
-                activeTarget.mixedFiles = mixedFiles;
-                activeTarget.mixedEntries = mixedEntries;
-                activeTarget.excludedKeys = allItemsAlreadyEdited
-                    ? new Set()
-                : new Set(mixedEntries.flatMap(en => en.keys));
-                syncMixedBadgeText();
-                mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
-                if (hasMixedEdits) {
-                    mixedEditBadge.classList.remove('tp-mixed-badge-pop');
-                    void mixedEditBadge.offsetWidth;
-                    mixedEditBadge.classList.add('tp-mixed-badge-pop');
-                }
-                const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
-                const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
-                syncScopeLabels(isFlagsGroup);
-                frameScopeWrap.style.display = ((isAnimSheetTarget && !nextTarget.initialScope) || isFlagsGroup) ? 'inline-flex' : 'none';
-                if (isFlagsGroup) {
-                    const row1P = State.recolorMeta['cell:13,1']?.params || DEFAULT_PARAMS;
-                    const row2P = State.recolorMeta['cell:13,2']?.params || DEFAULT_PARAMS;
-                    if (!areParamsEqual(row1P, row2P)) {
-                        loadParams({ ...row1P, frameScope: 'active' });
-                        initialParams = extractColorParams(state);
+                    let origImg = null;
+                    if (origVal === null) {
+                        origImg = await ImageLoader.loadExternalCORS(`/images/${item.file}`);
+                    } else if (State.isCustomUrlAssignment(origVal)) {
+                        origImg = await ImageLoader.loadExternalCORS(origVal);
+                    } else if (State.packs[origVal]) {
+                        origImg = await ImageLoader.loadExtraImage(State.packs[origVal], item.file);
                     }
+                    if (origImg) extraSnapshots.set(item.file, origImg);
                 }
 
-                const draftKey = getTargetDraftKey(nextTarget);
-                const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
-                const hasRestoredDraft = Boolean(savedDraft && !areParamsEqual(savedDraft, initialParams));
-                if (hasRestoredDraft) {
-                    loadParams(savedDraft);
-                }
-
-                targetBadge.textContent = activeTarget.title;
-                if (bayWrap.style.display === 'none' || bayWrap.offsetHeight < 10) {
-                    animateBay(true);
-                }
-                if (nextTarget.kind === 'extra' && nextTarget.items.some(it => it.file === 'gravitywell.png')) {
-                    showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
-                }
-                syncToolButtonStyle();
-                StampMode.syncLayout(isInspectMode);
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                refreshPinnedRecolorInspect();
-                if (hasRestoredDraft) {
-                    if (workshopNotice.dataset.isDraftBanner === 'true') {
-                        delete workshopNotice.dataset.isDraftBanner;
-                        workshopNotice.onclick = null;
-                        workshopNotice.style.display = 'none';
-                        if (workshopNoticeTimer) {
-                            clearTimeout(workshopNoticeTimer);
-                            workshopNoticeTimer = null;
-                        }
-                    }
-                    flashInfoToast('↺ Restored unsaved draft');
-                    renderLivePreview();
-                }
-
-                if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
-                if (activeTarget.kind === 'cells') {
-                    const tickEditPulse = () => {
-                        if (!activeTarget || activeTarget.kind !== 'cells') {
-                            editPulseRaf = null;
-                            return;
-                        }
-                        redrawMainCanvas();
-                        editPulseRaf = requestAnimationFrame(tickEditPulse);
-                    };
-                    editPulseRaf = requestAnimationFrame(tickEditPulse);
-                }
+                const firstScoped = scopeParams.get(nextTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                const hasSplit = !areParamsEqual(firstScoped.active, firstScoped.cooldown);
+                const initScope = nextTarget.initialScope || (hasSplit ? 'active' : 'all');
+                const initParams = initScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                maskRadInput.min = '14';
+                loadParams({ ...initParams, frameScope: initScope });
+                initialParams = extractColorParams(state);
+                activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots, initialUrls, scopeParams };
             }
 
-            let brushHue = 45;
-            let brushAnimTimer = null;
-
-            const makePaintbrushCursor = hue => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                const c1 = `hsl(${hue}, 88%, 68%)`;
-                const c2 = `hsl(${(hue + 55) % 360}, 88%, 62%)`;
-                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><path d="M18.3 2.7a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-3.4-3.4 9.2-9.2zM8.1 13.3l2.6 2.6c-.8 2.4-2.5 4.2-6.2 4.6 1.1-1.9 1.6-4.5 3.6-7.2z" fill="url(#g)" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
-            };
-
-            const TARGET_CURSOR = (() => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
-                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, zoom-in`;
-            })();
-
-            const applyCanvasCursors = targetCursor => {
-                canvasWrap.style.cursor = targetCursor;
-                document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
-                    box.style.cursor = targetCursor;
+            let hasMixedEdits = false;
+            const mixedCells = [];
+            const mixedFiles = new Set();
+            if (nextTarget.kind === 'cells' && nextTarget.cells.length > 1) {
+                const firstP = State.recolorMeta[`cell:${nextTarget.cells[0][0]},${nextTarget.cells[0][1]}`]?.params || DEFAULT_PARAMS;
+                nextTarget.cells.forEach(([cx, cy]) => {
+                    const p = State.recolorMeta[`cell:${cx},${cy}`]?.params || DEFAULT_PARAMS;
+                    if (!areParamsEqual(firstP, p)) mixedCells.push([cx, cy]);
                 });
-                MapPreview.canvas.style.cursor = targetCursor;
+                hasMixedEdits = mixedCells.length > 0;
+            } else if (nextTarget.kind === 'extra' && nextTarget.items.length > 1) {
+                const firstScoped = activeTarget.scopeParams.get(nextTarget.items[0].file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                nextTarget.items.forEach(it => {
+                    const sc = activeTarget.scopeParams.get(it.file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                    if (!areParamsEqual(firstScoped.active, sc.active) || !areParamsEqual(firstScoped.cooldown, sc.cooldown)) {
+                        mixedFiles.add(it.file);
+                    }
+                });
+                hasMixedEdits = mixedFiles.size > 0;
+            }
+            const mixedEntries = [];
+            const recipeGroups = new Map();
+            const addGroupedRecipe = (key, label, metaObj) => {
+                const sig = JSON.stringify(metaObj?.params || { a: metaObj?.activeParams, c: metaObj?.cooldownParams });
+                let grp = recipeGroups.get(sig);
+                if (!grp) {
+                    grp = { keys: [], labels: [] };
+                    recipeGroups.set(sig, grp);
+                }
+                grp.keys.push(key);
+                grp.labels.push(label);
             };
 
-            function syncToolButtonStyle() {
-                const isArmed = isToolMode && !activeTarget;
-                const isEditing = Boolean(activeTarget);
-
-                recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
-                recolorArmPrompt.style.display = isArmed ? 'block' : 'none';
-                syncModeLightStrip();
-                recolorLed.classList.remove('is-amber', 'is-cyan');
-                if (isArmed) {
-                    recolorLed.classList.add('is-cyan');
-                    recolorToolBtn.title = 'Recolor Tool Armed: Click any tile or group to recolor (Esc to cancel)';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'armed' });
-                } else if (isEditing) {
-                    recolorLed.classList.add('is-cyan');
-                    recolorToolBtn.title = 'Recolor Tool Active: Click Done or toggle to finish';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'active' });
-                } else {
-                    recolorToolBtn.title = 'Recolor Tool [R] (or Right-Click anywhere)';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
-                }
-
-                if (isEditing) {
-                    undoBtn.disabled = true;
-                    redoBtn.disabled = true;
-                } else {
-                    syncUndoRedoButtons();
-                }
-
-                const altCloneActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
-
-                if (isToolMode && !StampMode.isActive) {
-                    applyCanvasCursors(makePaintbrushCursor(brushHue));
-                    if (!brushAnimTimer) {
-                        brushAnimTimer = setInterval(() => {
-                            brushHue = (brushHue + 6) % 360;
-                            applyCanvasCursors(makePaintbrushCursor(brushHue));
-                        }, 120);
+            if (nextTarget.kind === 'cells' && hasMixedEdits) {
+                nextTarget.cells.forEach(([cx, cy]) => {
+                    const key = `${cx},${cy}`;
+                    const meta = State.recolorMeta[`cell:${key}`];
+                    if (meta) {
+                        const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
+                        addGroupedRecipe(key, label, meta);
                     }
-                } else {
-                    if (brushAnimTimer) {
-                        clearInterval(brushAnimTimer);
-                        brushAnimTimer = null;
+                });
+            } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
+                nextTarget.items.forEach(it => {
+                    const meta = State.recolorMeta[`extra:${it.file}`];
+                    if (meta) {
+                        addGroupedRecipe(it.file, it.label, meta);
                     }
-                    const targetCursor = (StampMode.isActive || altCloneActive)
-                    ? StampMode.cursor
-                    : (isInspectMode ? TARGET_CURSOR : 'pointer');
-                    applyCanvasCursors(targetCursor);
+                });
+            }
+
+            for (const grp of recipeGroups.values()) {
+                const combinedLabel = grp.labels.length === 1
+                ? grp.labels[0]
+                : `${grp.labels.length} items (${grp.labels.slice(0, 2).join(', ')}${grp.labels.length > 2 ? '…' : ''})`;
+                mixedEntries.push({ keys: grp.keys, label: combinedLabel });
+            }
+
+            const totalTargetCount = nextTarget.kind === 'cells' ? nextTarget.cells.length : nextTarget.items.length;
+            const totalEditedCount = Array.from(recipeGroups.values()).reduce((sum, g) => sum + g.keys.length, 0);
+            const allItemsAlreadyEdited = totalEditedCount >= totalTargetCount;
+
+            activeTarget.mixedCells = mixedCells;
+            activeTarget.mixedFiles = mixedFiles;
+            activeTarget.mixedEntries = mixedEntries;
+            activeTarget.excludedKeys = allItemsAlreadyEdited
+                ? new Set()
+            : new Set(mixedEntries.flatMap(en => en.keys));
+            syncMixedBadgeText();
+            mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
+            if (hasMixedEdits) {
+                mixedEditBadge.classList.remove('tp-mixed-badge-pop');
+                void mixedEditBadge.offsetWidth;
+                mixedEditBadge.classList.add('tp-mixed-badge-pop');
+            }
+            const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
+            const isSplatsTarget = nextTarget.kind === 'extra' && nextTarget.items.length === 1 && nextTarget.items[0].file === 'splats.png';
+            const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
+            syncScopeLabels(isFlagsGroup ? 'flags' : (isSplatsTarget ? 'splats' : 'anim'));
+            frameScopeWrap.style.display = (((isAnimSheetTarget || isSplatsTarget) && !nextTarget.initialScope) || isFlagsGroup) ? 'inline-flex' : 'none';
+            if (isFlagsGroup) {
+                const row1P = State.recolorMeta['cell:13,1']?.params || DEFAULT_PARAMS;
+                const row2P = State.recolorMeta['cell:13,2']?.params || DEFAULT_PARAMS;
+                if (!areParamsEqual(row1P, row2P)) {
+                    loadParams({ ...row1P, frameScope: 'active' });
+                    initialParams = extractColorParams(state);
                 }
             }
 
-            function close() {
-                if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
-                scopePulseActive = false;
+            const draftKey = getTargetDraftKey(nextTarget);
+            const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
+            const hasRestoredDraft = Boolean(savedDraft && !areParamsEqual(savedDraft, initialParams));
+            if (hasRestoredDraft) {
+                loadParams(savedDraft);
+            }
 
-                if (editPulseRaf) {
-                    cancelAnimationFrame(editPulseRaf);
-                    editPulseRaf = null;
+            targetBadge.textContent = activeTarget.title;
+            if (bayWrap.style.display === 'none' || bayWrap.offsetHeight < 10) {
+                animateBay(true);
+            }
+            if (nextTarget.kind === 'extra' && nextTarget.items.some(it => it.file === 'gravitywell.png')) {
+                showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
+            }
+            syncToolButtonStyle();
+            StampMode.syncLayout(isInspectMode);
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            refreshPinnedRecolorInspect();
+            if (hasRestoredDraft) {
+                if (workshopNotice.dataset.isDraftBanner === 'true') {
+                    delete workshopNotice.dataset.isDraftBanner;
+                    workshopNotice.onclick = null;
+                    workshopNotice.style.display = 'none';
+                    if (workshopNoticeTimer) {
+                        clearTimeout(workshopNoticeTimer);
+                        workshopNoticeTimer = null;
+                    }
                 }
-                clearLiveThumbCanvases();
-                activeTarget = null;
-                State.liveExtraCanvases = {};
-                isToolMode = false;
+                flashInfoToast('↺ Restored unsaved draft');
+                renderLivePreview();
+            }
+
+            if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
+            if (activeTarget.kind === 'cells') {
+                const tickEditPulse = () => {
+                    if (!activeTarget || activeTarget.kind !== 'cells') {
+                        editPulseRaf = null;
+                        return;
+                    }
+                    redrawMainCanvas();
+                    editPulseRaf = requestAnimationFrame(tickEditPulse);
+                };
+                editPulseRaf = requestAnimationFrame(tickEditPulse);
+            }
+        }
+
+        let brushHue = 45;
+        let brushAnimTimer = null;
+
+        const makePaintbrushCursor = hue => {
+            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+            const c1 = `hsl(${hue}, 88%, 68%)`;
+            const c2 = `hsl(${(hue + 55) % 360}, 88%, 62%)`;
+            const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><path d="M18.3 2.7a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-3.4-3.4 9.2-9.2zM8.1 13.3l2.6 2.6c-.8 2.4-2.5 4.2-6.2 4.6 1.1-1.9 1.6-4.5 3.6-7.2z" fill="url(#g)" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+            return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
+        };
+
+        const TARGET_CURSOR = (() => {
+            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+            const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
+            return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, zoom-in`;
+        })();
+
+        const applyCanvasCursors = targetCursor => {
+            canvasWrap.style.cursor = targetCursor;
+            document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
+                box.style.cursor = targetCursor;
+            });
+            MapPreview.canvas.style.cursor = targetCursor;
+        };
+
+        function syncToolButtonStyle() {
+            const isArmed = isToolMode && !activeTarget;
+            const isEditing = Boolean(activeTarget);
+
+            recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
+            recolorArmPrompt.style.display = isArmed ? 'block' : 'none';
+            syncModeLightStrip();
+            recolorLed.classList.remove('is-amber', 'is-cyan');
+            if (isArmed) {
+                recolorLed.classList.add('is-cyan');
+                recolorToolBtn.title = 'Recolor Tool Armed: Click any tile or group to recolor (Esc to cancel)';
+                UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'armed' });
+            } else if (isEditing) {
+                recolorLed.classList.add('is-cyan');
+                recolorToolBtn.title = 'Recolor Tool Active: Click Done or toggle to finish';
+                UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'active' });
+            } else {
+                recolorToolBtn.title = 'Recolor Tool [R] (or Right-Click anywhere)';
+                UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
+            }
+
+            if (isEditing) {
+                undoBtn.disabled = true;
+                redoBtn.disabled = true;
+            } else {
+                syncUndoRedoButtons();
+            }
+
+            const altCloneActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
+
+            if (isToolMode && !StampMode.isActive) {
+                applyCanvasCursors(makePaintbrushCursor(brushHue));
+                if (!brushAnimTimer) {
+                    brushAnimTimer = setInterval(() => {
+                        brushHue = (brushHue + 6) % 360;
+                        applyCanvasCursors(makePaintbrushCursor(brushHue));
+                    }, 120);
+                }
+            } else {
+                if (brushAnimTimer) {
+                    clearInterval(brushAnimTimer);
+                    brushAnimTimer = null;
+                }
+                const targetCursor = (StampMode.isActive || altCloneActive)
+                ? StampMode.cursor
+                : (isInspectMode ? TARGET_CURSOR : 'pointer');
+                applyCanvasCursors(targetCursor);
+            }
+        }
+
+        function close() {
+            if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
+            scopePulseActive = false;
+
+            if (editPulseRaf) {
+                cancelAnimationFrame(editPulseRaf);
+                editPulseRaf = null;
+            }
+            clearLiveThumbCanvases();
+            activeTarget = null;
+            State.liveExtraCanvases = {};
+            isToolMode = false;
+            syncToolButtonStyle();
+            redrawMainCanvas();
+            refreshAnimHighlights();
+            loadParams(DEFAULT_PARAMS);
+            closeMixedPopover();
+            saveToast.style.opacity = '0';
+            saveToast.style.display = 'none';
+            mixedEditBadge.style.display = 'none';
+            frameScopeWrap.style.display = 'none';
+            animateBay(false);
+            StampMode.syncLayout(isInspectMode);
+            if (!State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+            }
+        }
+
+        revertOpenBtn.addEventListener('click', async () => {
+            if (!initialParams) return;
+            loadParams({ ...initialParams, frameScope: state.frameScope });
+            persistDraft(true);
+            await renderLivePreview();
+        });
+
+        resetSlidersBtn.addEventListener('click', async () => {
+            loadParams(DEFAULT_PARAMS);
+            persistDraft(true);
+            await renderLivePreview();
+        });
+        applyBtn.addEventListener('click', () => commitCurrent(true));
+        cancelBtn.addEventListener('click', async () => {
+            clearCurrentDraft();
+            await revertCurrent();
+            close();
+        });
+
+        bar.append(
+            el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
+                targetHeaderCluster,
+                saveToast,
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto', flexShrink: '0' }, [
+                    mixedEditBadge, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
+                ])
+            ]),
+            el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }, [
+                hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
+            ]),
+            el('div', {}, {
+                display: 'flex', alignItems: 'center', gap: '8px',
+                padding: '5px 8px', borderRadius: '5px',
+                backgroundColor: '#1a2029',
+                backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+            }, [
+                tintToggle.btn,
+                tintSwatchWell,
+                tintFader.track,
+                tintFader.valSpan,
+                el('div', {}, { width: '1px', height: '18px', backgroundColor: '#2d3542', margin: '0 2px', flexShrink: '0' }),
+                maskToggle.btn,
+                maskRadInput.track,
+                maskRadInput.valSpan,
+                frameScopeWrap
+            ])
+        );
+
+        return {
+            bar,
+            bay: bayWrap,
+            get isToolMode() { return isToolMode || Boolean(activeTarget); },
+            get isArmed() { return isToolMode && !activeTarget; },
+            get isEditing() { return Boolean(activeTarget); },
+            get activeInfo() {
+                if (!activeTarget) return null;
+                return activeTarget.kind === 'cells'
+                    ? { kind: 'cells', title: activeTarget.title, cells: getScopedCells(), unmodifiedComposite: activeTarget.unmodifiedComposite, initialComposite: activeTarget.initialComposite, mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
+                : { kind: 'extra', title: activeTarget.title, items: activeTarget.items, extraSnapshots: activeTarget.extraSnapshots, initialUrls: activeTarget.initialUrls, files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
+            },
+            setToolMode(val) {
+                if (val && StampMode.isActive) StampMode.exit();
+                isToolMode = Boolean(val);
                 syncToolButtonStyle();
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                loadParams(DEFAULT_PARAMS);
-                closeMixedPopover();
-                saveToast.style.opacity = '0';
-                saveToast.style.display = 'none';
-                mixedEditBadge.style.display = 'none';
-                frameScopeWrap.style.display = 'none';
-                animateBay(false);
-                StampMode.syncLayout(isInspectMode);
-                if (!State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
+                if (!isToolMode && activeTarget) {
+                    commitCurrent(true);
                 }
-            }
-
-            revertOpenBtn.addEventListener('click', async () => {
-                if (!initialParams) return;
-                loadParams({ ...initialParams, frameScope: state.frameScope });
-                persistDraft(true);
-                await renderLivePreview();
-            });
-
-            resetSlidersBtn.addEventListener('click', async () => {
-                loadParams(DEFAULT_PARAMS);
-                persistDraft(true);
-                await renderLivePreview();
-            });
-            applyBtn.addEventListener('click', () => commitCurrent(true));
-            cancelBtn.addEventListener('click', async () => {
+            },
+            syncCursors: syncToolButtonStyle,
+            openForTarget,
+            commit: () => commitCurrent(true),
+            async cancel() {
                 clearCurrentDraft();
                 await revertCurrent();
                 close();
-            });
+            },
+            close,
+            destroy() {
+                closeMixedPopover();
+                mixedPopover.remove();
+                if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
+                document.removeEventListener('click', onDocClickCloseMixed);
+                window.removeEventListener('beforeunload', onBeforeUnloadFlush);
+            }
+        };
+    })();
 
-            bar.append(
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
-                    targetHeaderCluster,
-                    saveToast,
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto', flexShrink: '0' }, [
-                        mixedEditBadge, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
-                    ])
-                ]),
-                el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }, [
-                    hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
-                ]),
-                el('div', {}, {
-                    display: 'flex', alignItems: 'center', gap: '8px',
-                    padding: '5px 8px', borderRadius: '5px',
-                    backgroundColor: '#1a2029',
-                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
-                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
-                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
-                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
-                }, [
-                    tintToggle.btn,
-                    tintSwatchWell,
-                    tintFader.track,
-                    tintFader.valSpan,
-                    el('div', {}, { width: '1px', height: '18px', backgroundColor: '#2d3542', margin: '0 2px', flexShrink: '0' }),
-                    maskToggle.btn,
-                    maskRadInput.track,
-                    maskRadInput.valSpan,
-                    frameScopeWrap
-                ])
-            );
+    const StampMode = (() => {
+        let source = null;
+        let sourceComposite = null;
+        let sourceExtrasMap = new Map();
+        let pressStage = 0;
+        let pressResetTimer = null;
+        let pressRecoilTimer = null;
+        let renderSeq = 0;
+        let lastSource = null;
 
-            return {
-                bar,
-                bay: bayWrap,
-                get isToolMode() { return isToolMode || Boolean(activeTarget); },
-                get isArmed() { return isToolMode && !activeTarget; },
-                get isEditing() { return Boolean(activeTarget); },
-                get activeInfo() {
-                    if (!activeTarget) return null;
-                    return activeTarget.kind === 'cells'
-                        ? { kind: 'cells', title: activeTarget.title, cells: getScopedCells(), unmodifiedComposite: activeTarget.unmodifiedComposite, initialComposite: activeTarget.initialComposite, mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
-                    : { kind: 'extra', title: activeTarget.title, items: activeTarget.items, extraSnapshots: activeTarget.extraSnapshots, initialUrls: activeTarget.initialUrls, files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
-                },
-                setToolMode(val) {
-                    if (val && StampMode.isActive) StampMode.exit();
-                    isToolMode = Boolean(val);
-                    syncToolButtonStyle();
-                    if (!isToolMode && activeTarget) {
-                        commitCurrent(true);
-                    }
-                },
-                syncCursors: syncToolButtonStyle,
-                openForTarget,
-                commit: () => commitCurrent(true),
-                async cancel() {
-                    clearCurrentDraft();
-                    await revertCurrent();
-                    close();
-                },
-                close,
-                destroy() {
-                    closeMixedPopover();
-                    mixedPopover.remove();
-                    if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
-                    document.removeEventListener('click', onDocClickCloseMixed);
-                    window.removeEventListener('beforeunload', onBeforeUnloadFlush);
-                }
-            };
-        })();
+        let drawerWidth = 310;
+        try {
+            const w = Number(localStorage.getItem(Config.STAMP_DRAWER_WIDTH_KEY));
+            if (Number.isFinite(w) && w >= 220 && w <= 660) drawerWidth = w;
+        } catch (_) {}
 
-        const StampMode = (() => {
-            let source = null;
-            let sourceComposite = null;
-            let sourceExtrasMap = new Map();
-            let pressStage = 0;
-            let pressResetTimer = null;
-            let pressRecoilTimer = null;
-            let renderSeq = 0;
-            let lastSource = null;
+        let drawerOffsetY = 0;
+        try {
+            const y = Number(localStorage.getItem(Config.STAMP_DRAWER_TOP_KEY));
+            if (Number.isFinite(y)) drawerOffsetY = y;
+        } catch (_) {}
 
-            let drawerWidth = 310;
-            try {
-                const w = Number(localStorage.getItem(Config.STAMP_DRAWER_WIDTH_KEY));
-                if (Number.isFinite(w) && w >= 220 && w <= 660) drawerWidth = w;
-            } catch (_) {}
+        const makeStampCursor = (fillHex, stage = 0) => {
+            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+            let svg;
+            if (stage === 1) {
+                svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="10" height="10" fill="#000"/><rect x="2" y="5" width="9" height="9" fill="#ffffff"/><rect x="3.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
+            } else if (stage === 2) {
+                svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></g></svg>';
+            } else {
+                svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></g></svg>';
+            }
+            return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
+        };
 
-            let drawerOffsetY = 0;
-            try {
-                const y = Number(localStorage.getItem(Config.STAMP_DRAWER_TOP_KEY));
-                if (Number.isFinite(y)) drawerOffsetY = y;
-            } catch (_) {}
+        const pulsePress = () => {
+            if (pressResetTimer) clearTimeout(pressResetTimer);
+            if (pressRecoilTimer) clearTimeout(pressRecoilTimer);
+            pressStage = 1;
+            RecolorBar.syncCursors();
 
-            const makeStampCursor = (fillHex, stage = 0) => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                let svg;
-                if (stage === 1) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="10" height="10" fill="#000"/><rect x="2" y="5" width="9" height="9" fill="#ffffff"/><rect x="3.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
-                } else if (stage === 2) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></g></svg>';
-                } else {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></g></svg>';
-                }
-                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
-            };
-
-            const pulsePress = () => {
-                if (pressResetTimer) clearTimeout(pressResetTimer);
-                if (pressRecoilTimer) clearTimeout(pressRecoilTimer);
-                pressStage = 1;
+            pressRecoilTimer = setTimeout(() => {
+                pressStage = 2;
                 RecolorBar.syncCursors();
-
-                pressRecoilTimer = setTimeout(() => {
-                    pressStage = 2;
+                pressResetTimer = setTimeout(() => {
+                    pressStage = 0;
                     RecolorBar.syncCursors();
-                    pressResetTimer = setTimeout(() => {
-                        pressStage = 0;
-                        RecolorBar.syncCursors();
-                    }, 75);
-                }, 80);
-            };
+                }, 75);
+            }, 80);
+        };
 
-            const stampModePill = el('span', { text: 'CLONE' }, {
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                fontSize: '9.5px',
-                fontWeight: '800',
-                letterSpacing: '0.6px',
-                color: '#0e1a11',
-                backgroundColor: '#7ee87e',
-                borderRadius: '3px',
-                padding: '1.5px 5px',
-                flexShrink: '0',
-                boxShadow: '0 0 6px rgba(126, 232, 126, 0.5)'
-            });
-            const drawerTitle = el('strong', { text: 'Stamp Source' }, {
-                fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
-            });
-            const changeBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Change...' }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0' });
-            const doneBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-green', text: 'Done' }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
+        const stampModePill = el('span', { text: 'CLONE' }, {
+            fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+            fontSize: '9.5px',
+            fontWeight: '800',
+            letterSpacing: '0.6px',
+            color: '#0e1a11',
+            backgroundColor: '#7ee87e',
+            borderRadius: '3px',
+            padding: '1.5px 5px',
+            flexShrink: '0',
+            boxShadow: '0 0 6px rgba(126, 232, 126, 0.5)'
+        });
+        const drawerTitle = el('strong', { text: 'Stamp Source' }, {
+            fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
+        });
+        const changeBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Change...' }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0' });
+        const doneBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-green', text: 'Done' }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
 
-            const drawerHeader = el('div', {
+        const drawerHeader = el('div', {
+            title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
+        }, {
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+            borderBottom: '1px solid #2e4a32', paddingBottom: '6px',
+            cursor: 'ns-resize', userSelect: 'none', touchAction: 'none'
+        }, [stampModePill, drawerTitle, changeBtn, doneBtn]);
+
+        let headerSlideDrag = null;
+        drawerHeader.addEventListener('pointerdown', e => {
+            if (e.button !== 0 || e.target.closest('button')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            headerSlideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
+            drawerHeader.style.cursor = 'grabbing';
+            drawerHeader.setPointerCapture(e.pointerId);
+        });
+        drawerHeader.addEventListener('pointermove', e => {
+            if (!headerSlideDrag) return;
+            applyDrawerPosition(drawerWidth, headerSlideDrag.startOffset + (e.clientY - headerSlideDrag.startY));
+        });
+        const endHeaderSlide = e => {
+            if (!headerSlideDrag) return;
+            if (e && e.pointerId !== undefined && drawerHeader.hasPointerCapture && drawerHeader.hasPointerCapture(e.pointerId)) {
+                drawerHeader.releasePointerCapture(e.pointerId);
+            }
+            headerSlideDrag = null;
+            drawerHeader.style.cursor = 'ns-resize';
+            try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
+        };
+        drawerHeader.addEventListener('pointerup', endHeaderSlide);
+        drawerHeader.addEventListener('pointercancel', endHeaderSlide);
+
+        const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
+            display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
+        });
+        const refCtx = refCanvas.getContext('2d');
+
+        const refCanvasWrap = el('div', {}, {
+            border: '1px solid #3c5c40', borderRadius: '4px', overflow: 'hidden',
+            backgroundColor: '#121212', lineHeight: '0',
+            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.75)'
+        }, [refCanvas]);
+
+        const refExtrasGrid = el('div', {}, {
+            display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px'
+        });
+
+        const drawerHint = el('div', {
+            text: 'Drag top/bottom rail tabs to slide • Drag outer edges to resize'
+        }, {
+            fontSize: '10px', color: '#9eb8a2', textAlign: 'center', lineHeight: '1.3'
+        });
+
+        const makeRailTab = isTop => {
+            const arrow = el('span', { text: isTop ? '▲' : '▼' }, {
+                fontSize: '8px', lineHeight: '1', color: '#8ce68c', pointerEvents: 'none'
+            });
+            const gripDots = el('span', { text: '•••' }, {
+                fontSize: '8px', letterSpacing: '1px', lineHeight: '1', color: '#6b9c71', pointerEvents: 'none'
+            });
+            const tab = el('div', {
                 title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
             }, {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                borderBottom: '1px solid #2e4a32', paddingBottom: '6px',
-                cursor: 'ns-resize', userSelect: 'none', touchAction: 'none'
-            }, [stampModePill, drawerTitle, changeBtn, doneBtn]);
+                position: 'absolute',
+                left: '3px',
+                ...(isTop ? { top: '-15px', borderRadius: '0 6px 0 0', borderBottom: 'none' } : { bottom: '-15px', borderRadius: '0 0 6px 0', borderTop: 'none' }),
+                width: '38px',
+                height: '15px',
+                backgroundColor: '#1d2920',
+                backgroundImage: 'linear-gradient(180deg, #27382b 0%, #17211a 100%)',
+                border: '1px solid #4c8c44',
+                boxShadow: isTop
+                ? '0 -2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(160, 255, 165, 0.2)'
+                : '0 3px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(0, 0, 0, 0.5)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '3px',
+                cursor: 'ns-resize',
+                zIndex: '12',
+                userSelect: 'none',
+                touchAction: 'none'
+            }, [arrow, gripDots]);
 
-            let headerSlideDrag = null;
-            drawerHeader.addEventListener('pointerdown', e => {
-                if (e.button !== 0 || e.target.closest('button')) return;
+            tab.addEventListener('mouseenter', () => {
+                arrow.style.color = '#ffd700';
+                tab.style.borderColor = '#7ee87e';
+            });
+            tab.addEventListener('mouseleave', () => {
+                arrow.style.color = '#8ce68c';
+                tab.style.borderColor = '#4c8c44';
+            });
+
+            let slideDrag = null;
+            tab.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
                 e.preventDefault();
                 e.stopPropagation();
-                headerSlideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
-                drawerHeader.style.cursor = 'grabbing';
-                drawerHeader.setPointerCapture(e.pointerId);
+                slideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
+                tab.style.cursor = 'grabbing';
+                tab.setPointerCapture(e.pointerId);
             });
-            drawerHeader.addEventListener('pointermove', e => {
-                if (!headerSlideDrag) return;
-                applyDrawerPosition(drawerWidth, headerSlideDrag.startOffset + (e.clientY - headerSlideDrag.startY));
+            tab.addEventListener('pointermove', e => {
+                if (!slideDrag) return;
+                applyDrawerPosition(drawerWidth, slideDrag.startOffset + (e.clientY - slideDrag.startY));
             });
-            const endHeaderSlide = e => {
-                if (!headerSlideDrag) return;
-                if (e && e.pointerId !== undefined && drawerHeader.hasPointerCapture && drawerHeader.hasPointerCapture(e.pointerId)) {
-                    drawerHeader.releasePointerCapture(e.pointerId);
+            const endSlide = e => {
+                if (!slideDrag) return;
+                if (e && e.pointerId !== undefined && tab.hasPointerCapture && tab.hasPointerCapture(e.pointerId)) {
+                    tab.releasePointerCapture(e.pointerId);
                 }
-                headerSlideDrag = null;
-                drawerHeader.style.cursor = 'ns-resize';
+                slideDrag = null;
+                tab.style.cursor = 'ns-resize';
                 try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
             };
-            drawerHeader.addEventListener('pointerup', endHeaderSlide);
-            drawerHeader.addEventListener('pointercancel', endHeaderSlide);
+            tab.addEventListener('pointerup', endSlide);
+            tab.addEventListener('pointercancel', endSlide);
+            return tab;
+        };
 
-            const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
-                display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
-            });
-            const refCtx = refCanvas.getContext('2d');
+        const topRailTab = makeRailTab(true);
+        const bottomRailTab = makeRailTab(false);
 
-            const refCanvasWrap = el('div', {}, {
-                border: '1px solid #3c5c40', borderRadius: '4px', overflow: 'hidden',
-                backgroundColor: '#121212', lineHeight: '0',
-                boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.75)'
-            }, [refCanvas]);
+        const drawerBody = el('div', { className: 'tp-metal-grain' }, {
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            width: drawerWidth + 'px',
+            backgroundColor: '#1a241c',
+            backgroundImage: 'linear-gradient(168deg, #27382b 0%, #1b261e 48%, #121a14 100%)',
+            borderTop: '2px solid #75bd6c',
+            borderRight: '3px solid #356330',
+            borderBottom: '3px solid #0e1710',
+            borderLeft: 'none',
+            borderRadius: '0 11px 11px 0',
+            padding: '10px 13px 10px 15px',
+            boxShadow: [
+                'inset 12px 0 18px -8px rgba(0, 0, 0, 0.94)',
+                'inset 0 1px 1px rgba(195, 255, 200, 0.28)',
+                'inset -1px -2px 2px rgba(0, 0, 0, 0.8)',
+                'inset 0 0 0 2px rgba(16, 24, 18, 0.65)',
+                '14px 18px 38px rgba(0, 0, 0, 0.9)',
+                '0 4px 10px rgba(0, 0, 0, 0.7)'
+            ].join(', '),
+            boxSizing: 'border-box',
+            flexShrink: '0',
+            transform: 'translateX(-100%)',
+            transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+        }, [topRailTab, bottomRailTab, drawerHeader, refCanvasWrap, refExtrasGrid, drawerHint]);
 
-            const refExtrasGrid = el('div', {}, {
-                display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px'
-            });
+        const drawerWrap = el('div', {}, {
+            position: 'absolute',
+            left: '100%',
+            top: '50%',
+            transform: 'translateY(calc(-50% + ' + drawerOffsetY + 'px))',
+            marginLeft: '-3px',
+            overflow: 'hidden',
+            padding: '22px 18px 24px 0',
+            pointerEvents: 'none',
+            zIndex: '4',
+            maxWidth: '0px',
+            opacity: '0',
+            transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+        }, [drawerBody]);
+        let conduitActivity = 0.06; // 0..1 ambient signal level (0.04-0.10 idle, 0.6-1.0 burst)
+        let conduitBurstUntil = 0;
+        let conduitFill = 0; // 0..1 progressive power fill from Clone button (0) to tablet dock (1)
+        let conduitFillStartTs = 0;
+        let conduitRaf = null;
+        const conduitMotes = Array.from({ length: 14 }, (_, idx) => ({
+            t: (idx / 14),
+            dir: -1,
+            speed: 0.11 + (idx % 4) * 0.032,
+            phase: idx * 1.9,
+            size: 0.75 + (idx % 3) * 0.2
+        }));
+        const conduitPackets = []; // { t, dir, speed, alpha }
 
-            const drawerHint = el('div', {
-                text: 'Drag top/bottom rail tabs to slide • Drag outer edges to resize'
-            }, {
-                fontSize: '10px', color: '#9eb8a2', textAlign: 'center', lineHeight: '1.3'
-            });
+        const conduitCanvas = el('canvas', { id: 'tp-stamp-wire-svg' }, {
+            position: 'fixed',
+            inset: '0',
+            width: '100vw',
+            height: '100vh',
+            pointerEvents: 'none',
+            zIndex: '6'
+        });
+        const cCtx = conduitCanvas.getContext('2d');
 
-            const makeRailTab = isTop => {
-                const arrow = el('span', { text: isTop ? '▲' : '▼' }, {
-                    fontSize: '8px', lineHeight: '1', color: '#8ce68c', pointerEvents: 'none'
-                });
-                const gripDots = el('span', { text: '•••' }, {
-                    fontSize: '8px', letterSpacing: '1px', lineHeight: '1', color: '#6b9c71', pointerEvents: 'none'
-                });
-                const tab = el('div', {
-                    title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
-                }, {
-                    position: 'absolute',
-                    left: '3px',
-                    ...(isTop ? { top: '-15px', borderRadius: '0 6px 0 0', borderBottom: 'none' } : { bottom: '-15px', borderRadius: '0 0 6px 0', borderTop: 'none' }),
-                    width: '38px',
-                    height: '15px',
-                    backgroundColor: '#1d2920',
-                    backgroundImage: 'linear-gradient(180deg, #27382b 0%, #17211a 100%)',
-                    border: '1px solid #4c8c44',
-                    boxShadow: isTop
-                    ? '0 -2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(160, 255, 165, 0.2)'
-                    : '0 3px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(0, 0, 0, 0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '3px',
-                    cursor: 'ns-resize',
-                    zIndex: '12',
-                    userSelect: 'none',
-                    touchAction: 'none'
-                }, [arrow, gripDots]);
+        let smoothedYDock = null;
 
-                tab.addEventListener('mouseenter', () => {
-                    arrow.style.color = '#ffd700';
-                    tab.style.borderColor = '#7ee87e';
-                });
-                tab.addEventListener('mouseleave', () => {
-                    arrow.style.color = '#8ce68c';
-                    tab.style.borderColor = '#4c8c44';
-                });
+        const getConduitPoints = (dt = 0) => {
+            if (typeof stampToolBtn === 'undefined' || !stampToolBtn.isConnected || !modalBevelShell.isConnected) return null;
+            const btnR = stampToolBtn.getBoundingClientRect();
+            const shellR = modalBevelShell.getBoundingClientRect();
+            const faceR = modal.getBoundingClientRect();
+            const deckR = topBar.getBoundingClientRect();
+            const bodyR = drawerBody.getBoundingClientRect();
+            if (!btnR.width || !shellR.width || !faceR.width || !deckR.width) return null;
 
-                let slideDrag = null;
-                tab.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    slideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
-                    tab.style.cursor = 'grabbing';
-                    tab.setPointerCapture(e.pointerId);
-                });
-                tab.addEventListener('pointermove', e => {
-                    if (!slideDrag) return;
-                    applyDrawerPosition(drawerWidth, slideDrag.startOffset + (e.clientY - slideDrag.startY));
-                });
-                const endSlide = e => {
-                    if (!slideDrag) return;
-                    if (e && e.pointerId !== undefined && tab.hasPointerCapture && tab.hasPointerCapture(e.pointerId)) {
-                        tab.releasePointerCapture(e.pointerId);
-                    }
-                    slideDrag = null;
-                    tab.style.cursor = 'ns-resize';
-                    try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
-                };
-                tab.addEventListener('pointerup', endSlide);
-                tab.addEventListener('pointercancel', endSlide);
-                return tab;
-            };
+            const xStart = Math.round(btnR.left + btnR.width * 0.5);
+            const yStart = Math.round(btnR.top);
+            const yChannel = yStart - 10;
+            const deckRight = Math.round(deckR.right - 1);
+            const xLower = Math.round(faceR.right + (shellR.right - faceR.right) * 0.52);
+            const yLowerChannel = yChannel + 9;
 
-            const topRailTab = makeRailTab(true);
-            const bottomRailTab = makeRailTab(false);
+            const parkedY = Math.max(yLowerChannel + 88, Math.round(shellR.top + 208));
+            const activeY = bodyR.height
+            ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
+            : parkedY;
+            const targetY = source ? activeY : parkedY;
 
-            const drawerBody = el('div', { className: 'tp-metal-grain' }, {
-                position: 'relative',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                width: drawerWidth + 'px',
-                backgroundColor: '#1a241c',
-                backgroundImage: 'linear-gradient(168deg, #27382b 0%, #1b261e 48%, #121a14 100%)',
-                borderTop: '2px solid #75bd6c',
-                borderRight: '3px solid #356330',
-                borderBottom: '3px solid #0e1710',
-                borderLeft: 'none',
-                borderRadius: '0 11px 11px 0',
-                padding: '10px 13px 10px 15px',
-                boxShadow: [
-                    'inset 12px 0 18px -8px rgba(0, 0, 0, 0.94)',
-                    'inset 0 1px 1px rgba(195, 255, 200, 0.28)',
-                    'inset -1px -2px 2px rgba(0, 0, 0, 0.8)',
-                    'inset 0 0 0 2px rgba(16, 24, 18, 0.65)',
-                    '14px 18px 38px rgba(0, 0, 0, 0.9)',
-                    '0 4px 10px rgba(0, 0, 0, 0.7)'
-                ].join(', '),
-                boxSizing: 'border-box',
-                flexShrink: '0',
-                transform: 'translateX(-100%)',
-                transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
-            }, [topRailTab, bottomRailTab, drawerHeader, refCanvasWrap, refExtrasGrid, drawerHint]);
-
-            const drawerWrap = el('div', {}, {
-                position: 'absolute',
-                left: '100%',
-                top: '50%',
-                transform: 'translateY(calc(-50% + ' + drawerOffsetY + 'px))',
-                marginLeft: '-3px',
-                overflow: 'hidden',
-                padding: '22px 18px 24px 0',
-                pointerEvents: 'none',
-                zIndex: '4',
-                maxWidth: '0px',
-                opacity: '0',
-                transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
-            }, [drawerBody]);
-            let conduitActivity = 0.06; // 0..1 ambient signal level (0.04-0.10 idle, 0.6-1.0 burst)
-            let conduitBurstUntil = 0;
-            let conduitFill = 0; // 0..1 progressive power fill from Clone button (0) to tablet dock (1)
-            let conduitFillStartTs = 0;
-            let conduitRaf = null;
-            const conduitMotes = Array.from({ length: 14 }, (_, idx) => ({
-                t: (idx / 14),
-                dir: -1,
-                speed: 0.11 + (idx % 4) * 0.032,
-                phase: idx * 1.9,
-                size: 0.75 + (idx % 3) * 0.2
-            }));
-            const conduitPackets = []; // { t, dir, speed, alpha }
-
-            const conduitCanvas = el('canvas', { id: 'tp-stamp-wire-svg' }, {
-                position: 'fixed',
-                inset: '0',
-                width: '100vw',
-                height: '100vh',
-                pointerEvents: 'none',
-                zIndex: '6'
-            });
-            const cCtx = conduitCanvas.getContext('2d');
-
-            let smoothedYDock = null;
-
-            const getConduitPoints = (dt = 0) => {
-                if (typeof stampToolBtn === 'undefined' || !stampToolBtn.isConnected || !modalBevelShell.isConnected) return null;
-                const btnR = stampToolBtn.getBoundingClientRect();
-                const shellR = modalBevelShell.getBoundingClientRect();
-                const faceR = modal.getBoundingClientRect();
-                const deckR = topBar.getBoundingClientRect();
-                const bodyR = drawerBody.getBoundingClientRect();
-                if (!btnR.width || !shellR.width || !faceR.width || !deckR.width) return null;
-
-                const xStart = Math.round(btnR.left + btnR.width * 0.5);
-                const yStart = Math.round(btnR.top);
-                const yChannel = yStart - 10;
-                const deckRight = Math.round(deckR.right - 1);
-                const xLower = Math.round(faceR.right + (shellR.right - faceR.right) * 0.52);
-                const yLowerChannel = yChannel + 9;
-
-                const parkedY = Math.max(yLowerChannel + 88, Math.round(shellR.top + 208));
-                const activeY = bodyR.height
-                ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
-                : parkedY;
-                const targetY = source ? activeY : parkedY;
-
-                if (smoothedYDock === null || dt <= 0) {
+            if (smoothedYDock === null || dt <= 0) {
+                smoothedYDock = targetY;
+            } else {
+                const diff = targetY - smoothedYDock;
+                if (Math.abs(diff) < 0.5) {
                     smoothedYDock = targetY;
                 } else {
-                    const diff = targetY - smoothedYDock;
-                    if (Math.abs(diff) < 0.5) {
-                        smoothedYDock = targetY;
-                    } else {
-                        smoothedYDock += diff * Math.min(1, dt * 14);
-                    }
+                    smoothedYDock += diff * Math.min(1, dt * 14);
                 }
-                const yDock = Math.round(smoothedYDock);
+            }
+            const yDock = Math.round(smoothedYDock);
 
-                return {
-                    deckRight,
-                    xLower,
-                    yChannel,
-                    yLowerChannel,
-                    isSettled: Math.abs(targetY - smoothedYDock) < 0.5,
-                    pts: [
-                        { x: xStart, y: yStart },
-                        { x: xStart, y: yChannel },
-                        { x: deckRight, y: yChannel },
-                        // Hidden Z-axis drop inside the cliff wall (occluded between deckRight and xLower)
-                        { x: xLower, y: yLowerChannel },
-                        { x: xLower, y: yDock },
-                        { x: Math.round(shellR.right), y: yDock }
-                    ]
-                };
+            return {
+                deckRight,
+                xLower,
+                yChannel,
+                yLowerChannel,
+                isSettled: Math.abs(targetY - smoothedYDock) < 0.5,
+                pts: [
+                    { x: xStart, y: yStart },
+                    { x: xStart, y: yChannel },
+                    { x: deckRight, y: yChannel },
+                    // Hidden Z-axis drop inside the cliff wall (occluded between deckRight and xLower)
+                    { x: xLower, y: yLowerChannel },
+                    { x: xLower, y: yDock },
+                    { x: Math.round(shellR.right), y: yDock }
+                ]
             };
+        };
 
-            const samplePolyline = (pts, segLens, totalLen, u) => {
-                const targetDist = Math.max(0, Math.min(1, u)) * totalLen;
-                let acc = 0;
-                for (let i = 0; i < segLens.length; i++) {
-                    const len = segLens[i];
-                    if (acc + len >= targetDist || i === segLens.length - 1) {
-                        const localT = len > 0 ? (targetDist - acc) / len : 0;
-                        return {
-                            x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
-                            y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT
-                        };
-                    }
-                    acc += len;
+        const samplePolyline = (pts, segLens, totalLen, u) => {
+            const targetDist = Math.max(0, Math.min(1, u)) * totalLen;
+            let acc = 0;
+            for (let i = 0; i < segLens.length; i++) {
+                const len = segLens[i];
+                if (acc + len >= targetDist || i === segLens.length - 1) {
+                    const localT = len > 0 ? (targetDist - acc) / len : 0;
+                    return {
+                        x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
+                        y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT
+                    };
                 }
-                return pts[0];
-            };
+                acc += len;
+            }
+            return pts[0];
+        };
 
-            const triggerConduitPulse = (direction = 'to-tablet', intensity = 0.85) => {
-                conduitActivity = Math.max(conduitActivity, intensity);
-                conduitBurstUntil = performance.now() + 750;
-                conduitPackets.push({
-                    t: direction === 'to-tablet' ? 0 : 1,
-                    dir: direction === 'to-tablet' ? 1 : -1,
-                    speed: 1.55 + Math.random() * 0.45,
-                    alpha: 1.0
-                });
-                ensureConduitLoop();
-            };
+        const triggerConduitPulse = (direction = 'to-tablet', intensity = 0.85) => {
+            conduitActivity = Math.max(conduitActivity, intensity);
+            conduitBurstUntil = performance.now() + 750;
+            conduitPackets.push({
+                t: direction === 'to-tablet' ? 0 : 1,
+                dir: direction === 'to-tablet' ? 1 : -1,
+                speed: 1.55 + Math.random() * 0.45,
+                alpha: 1.0
+            });
+            ensureConduitLoop();
+        };
 
-            let lastConduitTs = performance.now();
-            const renderConduit = now => {
-                if (!conduitCanvas.isConnected) {
-                    conduitRaf = null;
-                    return;
-                }
-                const dt = Math.min(0.05, Math.max(0, (now - lastConduitTs) / 1000));
-                lastConduitTs = now;
+        let lastConduitTs = performance.now();
+        const renderConduit = now => {
+            if (!conduitCanvas.isConnected) {
+                conduitRaf = null;
+                return;
+            }
+            const dt = Math.min(0.05, Math.max(0, (now - lastConduitTs) / 1000));
+            lastConduitTs = now;
 
-                const dpr = window.devicePixelRatio || 1;
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-                if (conduitCanvas.width !== Math.round(w * dpr) || conduitCanvas.height !== Math.round(h * dpr)) {
-                    conduitCanvas.width = Math.round(w * dpr);
-                    conduitCanvas.height = Math.round(h * dpr);
-                }
-                cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                cCtx.clearRect(0, 0, w, h);
+            const dpr = window.devicePixelRatio || 1;
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            if (conduitCanvas.width !== Math.round(w * dpr) || conduitCanvas.height !== Math.round(h * dpr)) {
+                conduitCanvas.width = Math.round(w * dpr);
+                conduitCanvas.height = Math.round(h * dpr);
+            }
+            cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            cCtx.clearRect(0, 0, w, h);
 
-                const geom = getConduitPoints(dt);
-                if (!geom) return;
-                const { pts, deckRight, xLower, yChannel, yLowerChannel, isSettled } = geom;
-                renderConduit._isSettled = isSettled;
+            const geom = getConduitPoints(dt);
+            if (!geom) return;
+            const { pts, deckRight, xLower, yChannel, yLowerChannel, isSettled } = geom;
+            renderConduit._isSettled = isSettled;
 
-                const isActive = Boolean(source);
-                if (isActive) {
-                    if (now < conduitFillStartTs) {
-                        conduitFill = 0;
-                    } else if (conduitFill < 1) {
-                        conduitFill = Math.min(1, conduitFill + dt * 4.6); // ~215ms crisp fill sweep
-                    }
-                } else {
+            const isActive = Boolean(source);
+            if (isActive) {
+                if (now < conduitFillStartTs) {
                     conduitFill = 0;
+                } else if (conduitFill < 1) {
+                    conduitFill = Math.min(1, conduitFill + dt * 4.6); // ~215ms crisp fill sweep
                 }
-                const isLit = isActive && conduitFill > 0.005;
-                const baseTarget = isActive ? (0.44 + 0.08 * Math.sin(now / 850)) : 0.0;
-                if (now > conduitBurstUntil) {
-                    conduitActivity += (baseTarget - conduitActivity) * Math.min(1, dt * 4.5);
+            } else {
+                conduitFill = 0;
+            }
+            const isLit = isActive && conduitFill > 0.005;
+            const baseTarget = isActive ? (0.44 + 0.08 * Math.sin(now / 850)) : 0.0;
+            if (now > conduitBurstUntil) {
+                conduitActivity += (baseTarget - conduitActivity) * Math.min(1, dt * 4.5);
+            }
+
+            const startPt = pts[0];
+            const endPt = pts[pts.length - 1];
+
+            const taps = [];
+            const collectTap = (btnEl, tapActive) => {
+                if (!btnEl || !btnEl.isConnected) return;
+                const r = btnEl.getBoundingClientRect();
+                const ix = Math.round(r.left + r.width * 0.5);
+                const iy = Math.round(r.top);
+                if (ix > startPt.x + 14 && ix < deckRight - 10 && iy > yChannel) {
+                    taps.push({ x: ix, y: iy, active: Boolean(tapActive) });
                 }
+            };
+            const lightBtnEl = typeof bgButtons !== 'undefined' ? bgButtons.at(2)?.btn : null;
+            collectTap(lightBtnEl, false);
+            collectTap(typeof inspectToolBtn !== 'undefined' ? inspectToolBtn : null, typeof isInspectMode !== 'undefined' && isInspectMode);
+            collectTap(typeof previewToggleBtn !== 'undefined' ? previewToggleBtn : null, typeof isPreviewOpen !== 'undefined' && isPreviewOpen);
+            collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, false);
 
-                const startPt = pts[0];
-                const endPt = pts[pts.length - 1];
+            cCtx.save();
+            cCtx.beginPath();
+            cCtx.rect(0, 0, deckRight, startPt.y + 3);
+            cCtx.rect(xLower - 4, yLowerChannel - 1, w - (xLower - 4), h - (yLowerChannel - 1));
+            cCtx.clip();
 
-                const taps = [];
-                const collectTap = (btnEl, tapActive) => {
-                    if (!btnEl || !btnEl.isConnected) return;
-                    const r = btnEl.getBoundingClientRect();
-                    const ix = Math.round(r.left + r.width * 0.5);
-                    const iy = Math.round(r.top);
-                    if (ix > startPt.x + 14 && ix < deckRight - 10 && iy > yChannel) {
-                        taps.push({ x: ix, y: iy, active: Boolean(tapActive) });
-                    }
-                };
-                const lightBtnEl = typeof bgButtons !== 'undefined' ? bgButtons.at(2)?.btn : null;
-                collectTap(lightBtnEl, false);
-                collectTap(typeof inspectToolBtn !== 'undefined' ? inspectToolBtn : null, typeof isInspectMode !== 'undefined' && isInspectMode);
-                collectTap(typeof previewToggleBtn !== 'undefined' ? previewToggleBtn : null, typeof isPreviewOpen !== 'undefined' && isPreviewOpen);
-                collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, false);
-
-                cCtx.save();
-                cCtx.beginPath();
-                cCtx.rect(0, 0, deckRight, startPt.y + 3);
-                cCtx.rect(xLower - 4, yLowerChannel - 1, w - (xLower - 4), h - (yLowerChannel - 1));
-                cCtx.clip();
-
-                const traceAllPaths = () => {
-                    cCtx.beginPath();
-                    pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
-                    taps.forEach(t => {
-                        cCtx.moveTo(t.x, yChannel);
-                        cCtx.lineTo(t.x, t.y);
-                    });
-                };
-
-                cCtx.lineCap = 'butt';
-                cCtx.lineJoin = 'miter';
-                cCtx.miterLimit = 3;
-
-                // Pass 1: Unified upper-left recess shadows across main channel + all T-taps
-                cCtx.save();
-                cCtx.translate(-1.35, -1.55);
-                traceAllPaths();
-                cCtx.strokeStyle = '#181b22';
-                cCtx.lineWidth = 5.6;
-                cCtx.stroke();
-                cCtx.translate(-0.7, -0.75);
-                traceAllPaths();
-                cCtx.strokeStyle = 'rgba(22, 25, 32, 0.85)';
-                cCtx.lineWidth = 4.6;
-                cCtx.stroke();
-                cCtx.restore();
-
-                const segLens = [];
-                let totalLen = 0;
-                for (let i = 0; i < pts.length - 1; i++) {
-                    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-                    segLens.push(l);
-                    totalLen += l;
-                }
-                const traceFilledPath = maxU => {
-                    cCtx.beginPath();
-                    if (maxU <= 0 || totalLen <= 1) return;
-                    const targetDist = Math.min(1, maxU) * totalLen;
-                    let acc = 0;
-                    cCtx.moveTo(pts[0].x, pts[0].y);
-                    for (let i = 0; i < segLens.length; i++) {
-                        const len = segLens[i];
-                        if (acc + len <= targetDist) {
-                            cCtx.lineTo(pts[i + 1].x, pts[i + 1].y);
-                            acc += len;
-                        } else {
-                            const frac = len > 0 ? (targetDist - acc) / len : 0;
-                            cCtx.lineTo(
-                                pts[i].x + (pts[i + 1].x - pts[i].x) * frac,
-                                pts[i].y + (pts[i + 1].y - pts[i].y) * frac
-                            );
-                            break;
-                        }
-                    }
-                };
-
-                // Pass 2: Outer machined rim
-                traceAllPaths();
-                cCtx.strokeStyle = isLit
-                    ? `rgba(105, 240, 122, ${((0.20 + conduitActivity * 0.24) * conduitFill).toFixed(3)})`
-                    : 'rgba(255, 255, 255, 0.16)';
-                cCtx.lineWidth = 7.0;
-                cCtx.stroke();
-
-                // Pass 3: Channel bevel wall
-                traceAllPaths();
-                cCtx.strokeStyle = '#181b22';
-                cCtx.lineWidth = 5.6;
-                cCtx.stroke();
-
-                // Pass 4: Deep channel interior (cleanly merges all T-junctions with zero overlap seams)
-                traceAllPaths();
-                cCtx.strokeStyle = '#07080b';
-                cCtx.lineWidth = 4.6;
-                cCtx.stroke();
-
-                // Pass 5: Active main conduit progressive double-bloom glow
-                if (isLit) {
-                    cCtx.save();
-                    traceFilledPath(conduitFill);
-                    cCtx.strokeStyle = `rgba(46, 230, 74, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`;
-                    cCtx.shadowColor = '#2ee64a';
-                    cCtx.shadowBlur = 14 + conduitActivity * 10;
-                    cCtx.lineWidth = 3.6;
-                    cCtx.stroke();
-
-                    cCtx.strokeStyle = 'rgba(130, 255, 150, 0.85)';
-                    cCtx.shadowColor = '#7ee87e';
-                    cCtx.shadowBlur = 6 + conduitActivity * 5;
-                    cCtx.lineWidth = 2.6;
-                    cCtx.stroke();
-                    cCtx.restore();
-                }
-
-                // Pass 6: Base unlit filament + progressive white-hot mint fill core
+            const traceAllPaths = () => {
                 cCtx.beginPath();
                 pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
-                cCtx.strokeStyle = 'rgba(98, 168, 112, 0.68)';
-                cCtx.lineWidth = 1.4;
-                cCtx.stroke();
-
-                if (isLit) {
-                    const filamentAlpha = 0.94 + conduitActivity * 0.06;
-                    traceFilledPath(conduitFill);
-                    cCtx.strokeStyle = `rgba(225, 255, 230, ${filamentAlpha.toFixed(3)})`;
-                    cCtx.lineWidth = 2.1;
-                    cCtx.stroke();
-                }
-
                 taps.forEach(t => {
-                    cCtx.beginPath();
                     cCtx.moveTo(t.x, yChannel);
                     cCtx.lineTo(t.x, t.y);
-                    cCtx.strokeStyle = t.active ? 'rgba(255, 224, 115, 0.92)' : 'rgba(150, 134, 88, 0.62)';
-                    cCtx.lineWidth = t.active ? 1.6 : 1.4;
-                    cCtx.stroke();
                 });
+            };
 
-                // Pass 7: Terminal nodes (Green on Clone, Amber on active Inspect/Preview)
-                const terminals = [
-                    { x: startPt.x, y: startPt.y, active: isActive, isClone: true },
-                    ...taps.map(t => ({ ...t, isClone: false }))
-                ];
-                terminals.forEach(term => {
-                    if (term.active) {
-                        const spill = cCtx.createRadialGradient(term.x, term.y, 0, term.x, term.y, 11);
-                        if (term.isClone) {
-                            spill.addColorStop(0, 'rgba(105, 240, 122, 0.78)');
-                            spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                        } else {
-                            spill.addColorStop(0, 'rgba(255, 210, 90, 0.65)');
-                            spill.addColorStop(1, 'rgba(255, 180, 40, 0)');
-                        }
-                        cCtx.fillStyle = spill;
-                        cCtx.beginPath();
-                        cCtx.arc(term.x, term.y, 11, 0, Math.PI * 2);
-                        cCtx.fill();
-                    }
-                    cCtx.fillStyle = term.active
-                        ? (term.isClone ? '#b8ffbf' : '#ffe073')
-                    : (term.isClone ? '#4a8557' : '#857348');
-                    cCtx.beginPath();
-                    cCtx.arc(term.x, term.y, term.active ? 2.5 : 2.0, 0, Math.PI * 2);
-                    cCtx.fill();
-                });
+            cCtx.lineCap = 'butt';
+            cCtx.lineJoin = 'miter';
+            cCtx.miterLimit = 3;
 
-                // Pass 8: Side tablet dock connector (ignites as conduitFill reaches the dock)
-                const dockLit = isActive && conduitFill >= 0.92;
-                cCtx.fillStyle = '#141816';
-                cCtx.fillRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
-                cCtx.strokeStyle = dockLit ? '#7ee87e' : '#3a423d';
-                cCtx.lineWidth = 1;
-                cCtx.strokeRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
-                if (dockLit) {
-                    const dockSpill = cCtx.createRadialGradient(endPt.x + 1, endPt.y, 0, endPt.x + 1, endPt.y, 14);
-                    dockSpill.addColorStop(0, `rgba(126, 232, 126, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`);
-                    dockSpill.addColorStop(0.5, 'rgba(255, 200, 70, 0.25)');
-                    dockSpill.addColorStop(1, 'rgba(126, 232, 126, 0)');
-                    cCtx.fillStyle = dockSpill;
-                    cCtx.beginPath();
-                    cCtx.arc(endPt.x + 1, endPt.y, 14, 0, Math.PI * 2);
-                    cCtx.fill();
-                }
+            // Pass 1: Unified upper-left recess shadows across main channel + all T-taps
+            cCtx.save();
+            cCtx.translate(-1.35, -1.55);
+            traceAllPaths();
+            cCtx.strokeStyle = '#181b22';
+            cCtx.lineWidth = 5.6;
+            cCtx.stroke();
+            cCtx.translate(-0.7, -0.75);
+            traceAllPaths();
+            cCtx.strokeStyle = 'rgba(22, 25, 32, 0.85)';
+            cCtx.lineWidth = 4.6;
+            cCtx.stroke();
+            cCtx.restore();
 
-                if (totalLen <= 1) {
-                    cCtx.restore();
-                    return;
-                }
-
-                const packetPositions = [];
-                if (isActive && conduitActivity > 0.01) {
-                    const visibleCount = Math.max(6, Math.round(conduitMotes.length * Math.min(1, 0.35 + conduitActivity * 0.75)));
-                    for (let i = 0; i < visibleCount; i++) {
-                        const m = conduitMotes[i];
-                        m.t = (m.t + m.dir * m.speed * (0.7 + conduitActivity * 0.85) * dt + 1) % 1;
-                        const fade = 0.55 + 0.45 * Math.sin(now / 420 + m.phase);
-                        const edgeFade = Math.sin(m.t * Math.PI);
-                        const alpha = fade * edgeFade * (0.42 + conduitActivity * 0.45);
-                        if (alpha <= 0.03) continue;
-                        const pos = samplePolyline(pts, segLens, totalLen, m.t);
-                        const r = m.size * 1.65;
-                        const grad = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, r);
-                        grad.addColorStop(0, `rgba(235, 255, 238, ${alpha.toFixed(3)})`);
-                        grad.addColorStop(0.55, `rgba(72, 240, 96, ${(alpha * 0.65).toFixed(3)})`);
-                        grad.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                        cCtx.fillStyle = grad;
-                        cCtx.beginPath();
-                        cCtx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
-                        cCtx.fill();
+            const segLens = [];
+            let totalLen = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+                const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+                segLens.push(l);
+                totalLen += l;
+            }
+            const traceFilledPath = maxU => {
+                cCtx.beginPath();
+                if (maxU <= 0 || totalLen <= 1) return;
+                const targetDist = Math.min(1, maxU) * totalLen;
+                let acc = 0;
+                cCtx.moveTo(pts[0].x, pts[0].y);
+                for (let i = 0; i < segLens.length; i++) {
+                    const len = segLens[i];
+                    if (acc + len <= targetDist) {
+                        cCtx.lineTo(pts[i + 1].x, pts[i + 1].y);
+                        acc += len;
+                    } else {
+                        const frac = len > 0 ? (targetDist - acc) / len : 0;
+                        cCtx.lineTo(
+                            pts[i].x + (pts[i + 1].x - pts[i].x) * frac,
+                            pts[i].y + (pts[i + 1].y - pts[i].y) * frac
+                        );
+                        break;
                     }
                 }
+            };
 
-                for (let i = conduitPackets.length - 1; i >= 0; i--) {
-                    const pkt = conduitPackets[i];
-                    pkt.t += pkt.dir * pkt.speed * dt;
-                    if (pkt.t < 0 || pkt.t > 1) {
-                        conduitPackets.splice(i, 1);
-                        continue;
-                    }
-                    const pos = samplePolyline(pts, segLens, totalLen, pkt.t);
-                    packetPositions.push(pos);
-                    const core = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 3.2);
-                    core.addColorStop(0, 'rgba(245, 255, 248, 0.98)');
-                    core.addColorStop(0.55, 'rgba(92, 245, 114, 0.82)');
-                    core.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                    cCtx.fillStyle = core;
-                    cCtx.beginPath();
-                    cCtx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
-                    cCtx.fill();
-                }
+            // Pass 2: Outer machined rim
+            traceAllPaths();
+            cCtx.strokeStyle = isLit
+                ? `rgba(105, 240, 122, ${((0.20 + conduitActivity * 0.24) * conduitFill).toFixed(3)})`
+                    : 'rgba(255, 255, 255, 0.16)';
+            cCtx.lineWidth = 7.0;
+            cCtx.stroke();
+
+            // Pass 3: Channel bevel wall
+            traceAllPaths();
+            cCtx.strokeStyle = '#181b22';
+            cCtx.lineWidth = 5.6;
+            cCtx.stroke();
+
+            // Pass 4: Deep channel interior (cleanly merges all T-junctions with zero overlap seams)
+            traceAllPaths();
+            cCtx.strokeStyle = '#07080b';
+            cCtx.lineWidth = 4.6;
+            cCtx.stroke();
+
+            // Pass 5: Active main conduit progressive double-bloom glow
+            if (isLit) {
+                cCtx.save();
+                traceFilledPath(conduitFill);
+                cCtx.strokeStyle = `rgba(46, 230, 74, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`;
+                cCtx.shadowColor = '#2ee64a';
+                cCtx.shadowBlur = 14 + conduitActivity * 10;
+                cCtx.lineWidth = 3.6;
+                cCtx.stroke();
+
+                cCtx.strokeStyle = 'rgba(130, 255, 150, 0.85)';
+                cCtx.shadowColor = '#7ee87e';
+                cCtx.shadowBlur = 6 + conduitActivity * 5;
+                cCtx.lineWidth = 2.6;
+                cCtx.stroke();
                 cCtx.restore();
+            }
 
-                // Soft local panel illumination as burst packets travel past the deck
-                for (const pos of packetPositions) {
-                    const spill = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 16);
-                    spill.addColorStop(0, 'rgba(72, 240, 96, 0.24)');
-                    spill.addColorStop(0.5, 'rgba(46, 230, 74, 0.08)');
-                    spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
+            // Pass 6: Base unlit filament + progressive white-hot mint fill core
+            cCtx.beginPath();
+            pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
+            cCtx.strokeStyle = 'rgba(98, 168, 112, 0.68)';
+            cCtx.lineWidth = 1.4;
+            cCtx.stroke();
+
+            if (isLit) {
+                const filamentAlpha = 0.94 + conduitActivity * 0.06;
+                traceFilledPath(conduitFill);
+                cCtx.strokeStyle = `rgba(225, 255, 230, ${filamentAlpha.toFixed(3)})`;
+                cCtx.lineWidth = 2.1;
+                cCtx.stroke();
+            }
+
+            taps.forEach(t => {
+                cCtx.beginPath();
+                cCtx.moveTo(t.x, yChannel);
+                cCtx.lineTo(t.x, t.y);
+                cCtx.strokeStyle = t.active ? 'rgba(255, 224, 115, 0.92)' : 'rgba(150, 134, 88, 0.62)';
+                cCtx.lineWidth = t.active ? 1.6 : 1.4;
+                cCtx.stroke();
+            });
+
+            // Pass 7: Terminal nodes (Green on Clone, Amber on active Inspect/Preview)
+            const terminals = [
+                { x: startPt.x, y: startPt.y, active: isActive, isClone: true },
+                ...taps.map(t => ({ ...t, isClone: false }))
+            ];
+            terminals.forEach(term => {
+                if (term.active) {
+                    const spill = cCtx.createRadialGradient(term.x, term.y, 0, term.x, term.y, 11);
+                    if (term.isClone) {
+                        spill.addColorStop(0, 'rgba(105, 240, 122, 0.78)');
+                        spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                    } else {
+                        spill.addColorStop(0, 'rgba(255, 210, 90, 0.65)');
+                        spill.addColorStop(1, 'rgba(255, 180, 40, 0)');
+                    }
                     cCtx.fillStyle = spill;
                     cCtx.beginPath();
-                    cCtx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
+                    cCtx.arc(term.x, term.y, 11, 0, Math.PI * 2);
                     cCtx.fill();
                 }
-            };
-
-            let conduitTrackUntil = 0;
-
-            const ensureConduitLoop = (trackMs = 0) => {
-                if (trackMs > 0) conduitTrackUntil = Math.max(conduitTrackUntil, performance.now() + trackMs);
-                if (conduitRaf !== null) return;
-                lastConduitTs = performance.now();
-                const step = now => {
-                    renderConduit(now);
-                    if (conduitCanvas.isConnected && (Boolean(source) || conduitPackets.length > 0 || !renderConduit._isSettled || now < conduitTrackUntil)) {
-                        conduitRaf = requestAnimationFrame(step);
-                    } else {
-                        conduitRaf = null;
-                        if (conduitCanvas.isConnected) renderConduit(performance.now());
-                    }
-                };
-                conduitRaf = requestAnimationFrame(step);
-            };
-
-            const stampLayoutSpacer = el('div', {}, {
-                width: '0px',
-                minWidth: '0px',
-                height: '1px',
-                flexShrink: '0',
-                pointerEvents: 'none',
-                transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+                cCtx.fillStyle = term.active
+                    ? (term.isClone ? '#b8ffbf' : '#ffe073')
+                : (term.isClone ? '#4a8557' : '#857348');
+                cCtx.beginPath();
+                cCtx.arc(term.x, term.y, term.active ? 2.5 : 2.0, 0, Math.PI * 2);
+                cCtx.fill();
             });
 
-            const setSpacerWidth = px => {
-                const val = px + 'px';
-                stampLayoutSpacer.style.width = val;
-                stampLayoutSpacer.style.minWidth = val;
-            };
+            // Pass 8: Side tablet dock connector (ignites as conduitFill reaches the dock)
+            const dockLit = isActive && conduitFill >= 0.92;
+            cCtx.fillStyle = '#141816';
+            cCtx.fillRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+            cCtx.strokeStyle = dockLit ? '#7ee87e' : '#3a423d';
+            cCtx.lineWidth = 1;
+            cCtx.strokeRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+            if (dockLit) {
+                const dockSpill = cCtx.createRadialGradient(endPt.x + 1, endPt.y, 0, endPt.x + 1, endPt.y, 14);
+                dockSpill.addColorStop(0, `rgba(126, 232, 126, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`);
+                dockSpill.addColorStop(0.5, 'rgba(255, 200, 70, 0.25)');
+                dockSpill.addColorStop(1, 'rgba(126, 232, 126, 0)');
+                cCtx.fillStyle = dockSpill;
+                cCtx.beginPath();
+                cCtx.arc(endPt.x + 1, endPt.y, 14, 0, Math.PI * 2);
+                cCtx.fill();
+            }
 
-            const applyDrawerPosition = (nextW, nextOffsetY) => {
-                const maxAllowedW = isPreviewOpen
-                ? Math.max(310, Math.min(560, Math.round(window.innerWidth * 0.45)))
-                : Math.max(260, Math.min(680, window.innerWidth - 710));
-                drawerWidth = Math.max(220, Math.min(maxAllowedW, Math.round(nextW)));
-                drawerBody.style.width = drawerWidth + 'px';
-                if (source) {
-                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
-                    setSpacerWidth(isPreviewOpen ? 0 : drawerWidth);
+            if (totalLen <= 1) {
+                cCtx.restore();
+                return;
+            }
+
+            const packetPositions = [];
+            if (isActive && conduitActivity > 0.01) {
+                const visibleCount = Math.max(6, Math.round(conduitMotes.length * Math.min(1, 0.35 + conduitActivity * 0.75)));
+                for (let i = 0; i < visibleCount; i++) {
+                    const m = conduitMotes[i];
+                    m.t = (m.t + m.dir * m.speed * (0.7 + conduitActivity * 0.85) * dt + 1) % 1;
+                    const fade = 0.55 + 0.45 * Math.sin(now / 420 + m.phase);
+                    const edgeFade = Math.sin(m.t * Math.PI);
+                    const alpha = fade * edgeFade * (0.42 + conduitActivity * 0.45);
+                    if (alpha <= 0.03) continue;
+                    const pos = samplePolyline(pts, segLens, totalLen, m.t);
+                    const r = m.size * 1.65;
+                    const grad = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, r);
+                    grad.addColorStop(0, `rgba(235, 255, 238, ${alpha.toFixed(3)})`);
+                    grad.addColorStop(0.55, `rgba(72, 240, 96, ${(alpha * 0.65).toFixed(3)})`);
+                    grad.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                    cCtx.fillStyle = grad;
+                    cCtx.beginPath();
+                    cCtx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+                    cCtx.fill();
+                }
+            }
+
+            for (let i = conduitPackets.length - 1; i >= 0; i--) {
+                const pkt = conduitPackets[i];
+                pkt.t += pkt.dir * pkt.speed * dt;
+                if (pkt.t < 0 || pkt.t > 1) {
+                    conduitPackets.splice(i, 1);
+                    continue;
+                }
+                const pos = samplePolyline(pts, segLens, totalLen, pkt.t);
+                packetPositions.push(pos);
+                const core = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 3.2);
+                core.addColorStop(0, 'rgba(245, 255, 248, 0.98)');
+                core.addColorStop(0.55, 'rgba(92, 245, 114, 0.82)');
+                core.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                cCtx.fillStyle = core;
+                cCtx.beginPath();
+                cCtx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
+                cCtx.fill();
+            }
+            cCtx.restore();
+
+            // Soft local panel illumination as burst packets travel past the deck
+            for (const pos of packetPositions) {
+                const spill = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 16);
+                spill.addColorStop(0, 'rgba(72, 240, 96, 0.24)');
+                spill.addColorStop(0.5, 'rgba(46, 230, 74, 0.08)');
+                spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                cCtx.fillStyle = spill;
+                cCtx.beginPath();
+                cCtx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
+                cCtx.fill();
+            }
+        };
+
+        let conduitTrackUntil = 0;
+
+        const ensureConduitLoop = (trackMs = 0) => {
+            if (trackMs > 0) conduitTrackUntil = Math.max(conduitTrackUntil, performance.now() + trackMs);
+            if (conduitRaf !== null) return;
+            lastConduitTs = performance.now();
+            const step = now => {
+                renderConduit(now);
+                if (conduitCanvas.isConnected && (Boolean(source) || conduitPackets.length > 0 || !renderConduit._isSettled || now < conduitTrackUntil)) {
+                    conduitRaf = requestAnimationFrame(step);
+                } else {
+                    conduitRaf = null;
+                    if (conduitCanvas.isConnected) renderConduit(performance.now());
+                }
+            };
+            conduitRaf = requestAnimationFrame(step);
+        };
+
+        const stampLayoutSpacer = el('div', {}, {
+            width: '0px',
+            minWidth: '0px',
+            height: '1px',
+            flexShrink: '0',
+            pointerEvents: 'none',
+            transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+        });
+
+        const setSpacerWidth = px => {
+            const val = px + 'px';
+            stampLayoutSpacer.style.width = val;
+            stampLayoutSpacer.style.minWidth = val;
+        };
+
+        const applyDrawerPosition = (nextW, nextOffsetY) => {
+            const maxAllowedW = isPreviewOpen
+            ? Math.max(310, Math.min(560, Math.round(window.innerWidth * 0.45)))
+            : Math.max(260, Math.min(680, window.innerWidth - 710));
+            drawerWidth = Math.max(220, Math.min(maxAllowedW, Math.round(nextW)));
+            drawerBody.style.width = drawerWidth + 'px';
+            if (source) {
+                drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                setSpacerWidth(isPreviewOpen ? 0 : drawerWidth);
+            }
+
+            const parentEl = drawerWrap.parentElement;
+            const parentH = parentEl ? parentEl.getBoundingClientRect().height : 620;
+            const bodyH = drawerBody.getBoundingClientRect().height || 310;
+            const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
+            drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
+            drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
+        };
+
+        const ASPECT_RATIO = 11 / 16;
+        const resizeSpecs = [
+            { dir: 'e',  cursor: 'ew-resize',   z: '20', st: { top: '16px', right: '-6px', bottom: '16px', width: '14px' } },
+            { dir: 'n',  cursor: 'ns-resize',   z: '20', st: { top: '-6px', left: '44px', right: '16px', height: '12px' } },
+            { dir: 's',  cursor: 'ns-resize',   z: '20', st: { bottom: '-6px', left: '44px', right: '16px', height: '12px' } },
+            { dir: 'ne', cursor: 'nesw-resize', z: '25', st: { top: '-6px', right: '-6px', width: '24px', height: '24px' } },
+            { dir: 'se', cursor: 'nwse-resize', z: '25', st: { bottom: '-6px', right: '-6px', width: '24px', height: '24px' } }
+        ];
+
+        resizeSpecs.forEach(({ dir, cursor, z, st }) => {
+            const isCorner = dir === 'ne' || dir === 'se';
+            const handle = el('div', { title: 'Drag to resize Clone Reference Tray' }, {
+                position: 'absolute', cursor, zIndex: z, touchAction: 'none', ...st
+            }, isCorner ? [
+                el('div', {}, {
+                    position: 'absolute',
+                    right: '11px',
+                    ...(dir === 'se' ? { bottom: '11px', borderBottom: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 0 3px 0' } : { top: '11px', borderTop: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 3px 0 0' }),
+                    width: '7px',
+                    height: '7px',
+                    opacity: '0.9',
+                    pointerEvents: 'none'
+                })
+            ] : []);
+
+            let activeResize = null;
+
+            handle.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                activeResize = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    startW: drawerWidth,
+                    startOffset: drawerOffsetY
+                };
+                handle.setPointerCapture?.(e.pointerId);
+                stampLayoutSpacer.style.transition = 'none';
+                drawerWrap.style.transition = 'none';
+                drawerBody.style.transition = 'none';
+                document.body.style.cursor = cursor;
+            });
+
+            handle.addEventListener('pointermove', ev => {
+                if (!activeResize) return;
+                ev.stopPropagation();
+                const dx = ev.clientX - activeResize.startX;
+                const dy = ev.clientY - activeResize.startY;
+                let deltaW = 0;
+
+                if (dir === 'e') {
+                    deltaW = dx;
+                } else if (dir === 'n') {
+                    deltaW = -dy / ASPECT_RATIO;
+                } else if (dir === 's') {
+                    deltaW = dy / ASPECT_RATIO;
+                } else if (dir === 'ne') {
+                    deltaW = (dx + (-dy / ASPECT_RATIO)) * 0.5;
+                } else if (dir === 'se') {
+                    deltaW = (dx + (dy / ASPECT_RATIO)) * 0.5;
                 }
 
-                const parentEl = drawerWrap.parentElement;
-                const parentH = parentEl ? parentEl.getBoundingClientRect().height : 620;
-                const bodyH = drawerBody.getBoundingClientRect().height || 310;
-                const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
-                drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
-                drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
+                const nextW = activeResize.startW + deltaW;
+                const actualDeltaH = (nextW - activeResize.startW) * ASPECT_RATIO;
+                const offsetShift = dir.includes('n') ? (-actualDeltaH / 2) : (dir.includes('s') ? (actualDeltaH / 2) : 0);
+                applyDrawerPosition(nextW, activeResize.startOffset + offsetShift);
+                StampMode.redrawConduit();
+            });
+
+            const finishResize = ev => {
+                if (!activeResize) return;
+                if (ev?.pointerId !== undefined && handle.hasPointerCapture?.(ev.pointerId)) {
+                    handle.releasePointerCapture(ev.pointerId);
+                }
+                activeResize = null;
+                document.body.style.cursor = '';
+                try {
+                    localStorage.setItem(Config.STAMP_DRAWER_WIDTH_KEY, String(drawerWidth));
+                    localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY));
+                } catch (_) {}
             };
 
-            const ASPECT_RATIO = 11 / 16;
-            const resizeSpecs = [
-                { dir: 'e',  cursor: 'ew-resize',   z: '20', st: { top: '16px', right: '-6px', bottom: '16px', width: '14px' } },
-                { dir: 'n',  cursor: 'ns-resize',   z: '20', st: { top: '-6px', left: '44px', right: '16px', height: '12px' } },
-                { dir: 's',  cursor: 'ns-resize',   z: '20', st: { bottom: '-6px', left: '44px', right: '16px', height: '12px' } },
-                { dir: 'ne', cursor: 'nesw-resize', z: '25', st: { top: '-6px', right: '-6px', width: '24px', height: '24px' } },
-                { dir: 'se', cursor: 'nwse-resize', z: '25', st: { bottom: '-6px', right: '-6px', width: '24px', height: '24px' } }
+            handle.addEventListener('pointerup', finishResize);
+            handle.addEventListener('pointercancel', finishResize);
+            handle.addEventListener('lostpointercapture', finishResize);
+
+            drawerBody.appendChild(handle);
+        });
+
+        function redrawRefCanvas() {
+            refCtx.clearRect(0, 0, refCanvas.width, refCanvas.height);
+            CanvasEngine.drawBackdrop(refCtx, refCanvas.width, refCanvas.height);
+            if (sourceComposite) {
+                refCtx.drawImage(sourceComposite, 0, 0);
+            }
+
+            const active = getActiveSelection();
+            if (active && active.cells.length > 0) {
+                refCtx.fillStyle = active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)';
+                active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                refCtx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
+                refCtx.lineWidth = 2.5;
+                CanvasEngine.strokePerimeter(refCtx, active.cells);
+            }
+
+            const hovExtraFile = State.hoveredAnimInfo ? State.hoveredAnimInfo.item.file : null;
+            refExtrasGrid.querySelectorAll('[data-ref-extra]').forEach(card => {
+                const f = card.dataset.refExtra;
+                const match = hovExtraFile && (
+                    !State.isShiftHeld
+                    ? f === hovExtraFile
+                    : State.hoveredAnimInfo.group.items.some(it => it.file === f)
+                );
+                card.style.borderColor = match ? (!State.isShiftHeld ? '#7ee87e' : '#ffd700') : '#2c3d30';
+                card.style.backgroundColor = match ? '#223325' : '#121814';
+            });
+        }
+
+        function renderRefExtrasStrip() {
+            refExtrasGrid.innerHTML = '';
+            const previewList = [
+                { file: 'portal.png', label: 'Portal' },
+                { file: 'speedpad.png', label: 'Boost' },
+                { file: 'splats.png', label: 'Splats' },
+                { file: 'gravitywell.png', label: 'Vortex' }
+            ];
+            previewList.forEach(item => {
+                const srcVal = sourceExtrasMap.get(item.file) ?? null;
+                const box = el('div', { 'data-ref-extra': item.file, title: item.label + ' (' + item.file + ')' }, {
+                    backgroundColor: '#121814', border: '1px solid #2c3d30', borderRadius: '4px',
+                    padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px'
+                });
+                const thumb = el('div', {}, {
+                    width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    overflow: 'hidden', backgroundColor: '#16181d', borderRadius: '2px'
+                });
+                const url = typeof srcVal === 'string' ? srcVal : (srcVal && srcVal.src ? srcVal.src : null);
+                if (!url) {
+                    thumb.textContent = '—';
+                    thumb.style.fontSize = '10px';
+                    thumb.style.color = '#666';
+                } else if (item.file === 'portal.png' || item.file === 'speedpad.png') {
+                    const anim = el('div', { className: 'tp-mixer-anim-active' }, { width: '26px', height: '26px' });
+                    setSafeBgUrl(anim, url);
+                    thumb.appendChild(anim);
+                } else {
+                    thumb.appendChild(el('img', { src: url }, {
+                        width: '26px', height: '26px', objectFit: 'contain', imageRendering: 'pixelated'
+                    }));
+                }
+                box.append(thumb, el('span', { text: item.label }, { fontSize: '9px', color: '#9ab09e' }));
+                refExtrasGrid.appendChild(box);
+            });
+        }
+
+        async function buildSourcePreview(nextSource) {
+            const seq = ++renderSeq;
+            sourceExtrasMap.clear();
+            const canvas = document.createElement('canvas');
+            canvas.width = Config.COLS * Config.TILE_SIZE;
+            canvas.height = Config.ROWS * Config.TILE_SIZE;
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = false;
+
+            if (nextSource.kind === 'pack') {
+                const pack = State.packs[nextSource.packIdx];
+                if (pack) {
+                    const img = await ImageLoader.loadPackImage(pack);
+                    if (seq !== renderSeq) return;
+                    if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                        const exImg = await ImageLoader.loadExtraImage(pack, it.file);
+                        sourceExtrasMap.set(it.file, exImg || null);
+                    }));
+                }
+            } else if (nextSource.kind === 'preset') {
+                const decoded = await ShareCodec.decode(nextSource.code);
+                if (seq !== renderSeq) return;
+                if (decoded.ok) {
+                    const { data } = decoded;
+                    const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                    const baseIdx = slugToIdx.get(data.b) ?? 0;
+                    let customBaseImg = null;
+                    if (data.b === Config.CUSTOM_SLUG && data.u) {
+                        customBaseImg = await ImageLoader.loadExternalCORS(data.u);
+                    }
+                    if (!customBaseImg && State.packs[baseIdx]) {
+                        await ImageLoader.loadPackImage(State.packs[baseIdx]);
+                    }
+                    const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
+                    if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
+
+                    if (data.c && typeof data.c === 'object') {
+                        for (const [slug, indices] of Object.entries(data.c)) {
+                            const pIdx = slugToIdx.get(slug);
+                            if (pIdx === undefined || !Array.isArray(indices)) continue;
+                            const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
+                            if (!pImg) continue;
+                            indices.forEach(flat => {
+                                const x = flat % Config.COLS;
+                                const y = Math.floor(flat / Config.COLS);
+                                const T = Config.TILE_SIZE;
+                                ctx.clearRect(x * T, y * T, T, T);
+                                ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                            });
+                        }
+                    }
+
+                    for (const item of Config.ALL_EXTRA_ITEMS) {
+                        const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
+                        if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                            sourceExtrasMap.set(item.file, token.slice(Config.CUSTOM_EXTRA_PREFIX.length));
+                        } else if (token && slugToIdx.has(token)) {
+                            const exImg = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(token)], item.file);
+                            sourceExtrasMap.set(item.file, exImg || null);
+                        }
+                    }
+                }
+            }
+
+            if (seq !== renderSeq) return;
+            sourceComposite = canvas;
+            renderRefExtrasStrip();
+            redrawRefCanvas();
+            redrawMainCanvas();
+            refreshAnimHighlights();
+        }
+
+        const syncUI = (inspectOverride = null) => {
+            const active = Boolean(source);
+            const inspectOpen = inspectOverride !== null ? Boolean(inspectOverride) : (typeof isInspectMode !== 'undefined' && isInspectMode);
+            if (active) {
+                const kindTag = source.kind === 'preset' ? 'Preset' : 'Pack';
+                drawerTitle.textContent = kindTag + ': ' + source.name;
+                drawerWrap.style.transition = 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
+                drawerBody.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                drawerWrap.style.opacity = '1';
+                drawerWrap.style.pointerEvents = 'auto';
+                drawerBody.style.transform = 'translateX(0)';
+                requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
+            } else {
+                drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
+                drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+                drawerWrap.style.maxWidth = '0px';
+                drawerWrap.style.opacity = '0';
+                drawerWrap.style.pointerEvents = 'none';
+                drawerBody.style.transform = 'translateX(-100%)';
+            }
+            const needsLoupeRoom = inspectOpen || (typeof RecolorBar !== 'undefined' && RecolorBar.isEditing);
+            const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
+            const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
+            const inspectSoloW = Math.min(soloMaxSpacer, Math.round(window.innerWidth * 0.36));
+            const previewMaxSpacer = Math.max(0, window.innerWidth - (baseAssemblyW + TABLET_FULL_W) - 36);
+            const spacerTargetW = !isPreviewOpen
+            ? (active && needsLoupeRoom ? Math.min(soloMaxSpacer, Math.max(drawerWidth, inspectSoloW)) : (active ? Math.min(soloMaxSpacer, drawerWidth) : (needsLoupeRoom ? inspectSoloW : 0)))
+            : (needsLoupeRoom ? Math.min(previewMaxSpacer, Math.max(0, inspectSoloW - TABLET_FULL_W)) : 0);
+            stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+            setSpacerWidth(spacerTargetW);
+            invalidateCanvasRects(320);
+
+            if (typeof stampToolBtn !== 'undefined') {
+                stampLed.classList.toggle('is-green', active);
+                UIHelpers.applyPrimaryToolKeycap(stampToolBtn, {
+                    theme: 'green',
+                    state: active ? 'active' : 'idle'
+                });
+            }
+            syncModeLightStrip();
+            RecolorBar.syncCursors();
+            ensureConduitLoop(380);
+        };
+
+        const enter = nextSource => {
+            if (RecolorBar.isToolMode) RecolorBar.close();
+            source = nextSource;
+            lastSource = nextSource;
+            conduitFill = 0;
+            conduitFillStartTs = performance.now() + 120;
+            syncUI();
+            buildSourcePreview(nextSource);
+            [0, 55, 110].forEach((delay, idx) => {
+                setTimeout(() => {
+                    if (source === nextSource) triggerConduitPulse('to-tablet', 1.0 - idx * 0.08);
+                }, delay);
+            });
+        };
+
+        const exit = () => {
+            if (!source) return;
+            source = null;
+            conduitFill = 0;
+            syncUI();
+        };
+
+        changeBtn.addEventListener('click', () => {
+            triggerConduitPulse('to-button', 0.85);
+            if (source && source.kind === 'preset') {
+                Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
+            } else {
+                Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
+            }
+        });
+        doneBtn.addEventListener('click', () => {
+            triggerConduitPulse('to-button', 0.8);
+            exit();
+        });
+
+        const activeFlyers = new Set();
+        const activeFlightResolvers = new Set();
+
+        const skipFlights = () => {
+            activeFlyers.forEach(f => f.remove());
+            activeFlyers.clear();
+            const resolvers = Array.from(activeFlightResolvers);
+            activeFlightResolvers.clear();
+            resolvers.forEach(fn => fn());
+        };
+
+        const isTargetAlreadyMatching = (target, srcOverride = null) => {
+            const activeSrc = srcOverride || source;
+            if (!activeSrc || !target) return true;
+            if (activeSrc.kind === 'pack') {
+                if (target.kind === 'cells') {
+                    return target.cells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === activeSrc.packIdx);
+                }
+                if (target.kind === 'extra' && !target.scope) {
+                    const pack = State.packs[activeSrc.packIdx];
+                    return target.items.every(it => {
+                        const expected = pack?.extras?.[it.file] ? activeSrc.packIdx : null;
+                        return (State.extraAssignments[it.file] ?? null) === expected;
+                    });
+                }
+            }
+            return false;
+        };
+
+        const launchCloneTileFlight = (target, fastSwipe = false) => {
+            if (!sourceComposite || !target || target.kind !== 'cells' || !target.cells.length) return null;
+            const refRect = refCanvas.getBoundingClientRect();
+            const mainRect = mainCanvas.getBoundingClientRect();
+            if (!refRect.width || !mainRect.width) return null;
+
+            const box = CanvasEngine.getBoundingBox(target.cells);
+            const T = Config.TILE_SIZE;
+            const scaleRefX = refRect.width / refCanvas.width;
+            const scaleRefY = refRect.height / refCanvas.height;
+            const scaleMainX = mainRect.width / mainCanvas.width;
+            const scaleMainY = mainRect.height / mainCanvas.height;
+
+            const srcX = refRect.left + box.minX * T * scaleRefX;
+            const srcY = refRect.top + box.minY * T * scaleRefY;
+            const srcW = box.w * T * scaleRefX;
+            const srcH = box.h * T * scaleRefY;
+
+            const dstX = mainRect.left + box.minX * T * scaleMainX;
+            const dstY = mainRect.top + box.minY * T * scaleMainY;
+            const dstW = box.w * T * scaleMainX;
+            const dstH = box.h * T * scaleMainY;
+
+            const flyer = CanvasEngine.renderCellsPreview(target.cells, sourceComposite, 1);
+            Object.assign(flyer.style, {
+                position: 'fixed',
+                left: `${Math.round(srcX)}px`,
+                top: `${Math.round(srcY)}px`,
+                width: `${Math.round(srcW)}px`,
+                height: `${Math.round(srcH)}px`,
+                margin: '0',
+                borderRadius: '3px',
+                border: '1.5px solid #7ee87e',
+                backgroundColor: '#121212',
+                pointerEvents: 'none',
+                zIndex: '10011',
+                transformOrigin: 'center center'
+            });
+            document.body.appendChild(flyer);
+            activeFlyers.add(flyer);
+
+            flyer.style.transformOrigin = 'top left';
+
+            const dx = dstX - srcX;
+            const dy = dstY - srcY;
+            const sx = dstW / Math.max(1, srcW);
+            const sy = dstH / Math.max(1, srcH);
+            const hoverLift = fastSwipe ? -7 : -12;
+            const hoverXShift = fastSwipe ? -2 : -4;
+            const hoverScale = fastSwipe ? 1.02 : 1.035;
+            const duration = fastSwipe ? 135 : 230;
+
+            if (typeof flyer.animate !== 'function') {
+                activeFlyers.delete(flyer);
+                flyer.remove();
+                return null;
+            }
+
+            // Ground shadow directly on target cells: tightens and darkens as piece slams down, then disappears
+            const shadowEl = el('div', {}, {
+                position: 'fixed',
+                left: `${Math.round(dstX)}px`,
+                top: `${Math.round(dstY)}px`,
+                width: `${Math.round(dstW)}px`,
+                height: `${Math.round(dstH)}px`,
+                borderRadius: '4px',
+                backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                boxShadow: '0 0 12px 4px rgba(0, 0, 0, 0.75)',
+                pointerEvents: 'none',
+                zIndex: '10010',
+                transformOrigin: 'center center',
+                opacity: '0'
+            });
+            document.body.appendChild(shadowEl);
+            activeFlyers.add(shadowEl);
+
+            shadowEl.animate([
+                { opacity: 0, transform: 'translate(8px, 10px) scale(1.12)', filter: 'blur(5px)', offset: 0 },
+                { opacity: 0.32, transform: 'translate(6px, 8px) scale(1.08)', filter: 'blur(4px)', offset: 0.45 },
+                { opacity: 0.78, transform: 'translate(3px, 4px) scale(1.02)', filter: 'blur(2px)', offset: 0.78 },
+                { opacity: 0.92, transform: 'translate(0px, 0px) scale(0.99)', filter: 'blur(0.5px)', offset: 0.96 },
+                { opacity: 0, transform: 'translate(0px, 0px) scale(0.98)', filter: 'blur(0px)', offset: 1 }
+            ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+
+            const keyframes = fastSwipe
+            ? [
+                { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 3px 8px rgba(0,0,0,0.65)', offset: 0 },
+                { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 10px 16px rgba(0,0,0,0.8), 0 0 6px rgba(126,232,126,0.35)', offset: 0.62 },
+                { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
+            ]
+            : [
+                { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 2px 5px rgba(0,0,0,0.6)', offset: 0 },
+                { transform: 'translate(-2px, -4px) scale(1.03, 1.03)', boxShadow: '0 6px 12px rgba(0,0,0,0.75), 0 0 6px rgba(126,232,126,0.35)', offset: 0.16 },
+                { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 14px 20px rgba(0,0,0,0.85), 0 0 8px rgba(126,232,126,0.45)', offset: 0.76 },
+                { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
             ];
 
-            resizeSpecs.forEach(({ dir, cursor, z, st }) => {
-                const isCorner = dir === 'ne' || dir === 'se';
-                const handle = el('div', { title: 'Drag to resize Clone Reference Tray' }, {
-                    position: 'absolute', cursor, zIndex: z, touchAction: 'none', ...st
-                }, isCorner ? [
-                    el('div', {}, {
-                        position: 'absolute',
-                        right: '11px',
-                        ...(dir === 'se' ? { bottom: '11px', borderBottom: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 0 3px 0' } : { top: '11px', borderTop: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 3px 0 0' }),
-                        width: '7px',
-                        height: '7px',
-                        opacity: '0.9',
-                        pointerEvents: 'none'
-                    })
-                ] : []);
+            const anim = flyer.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+            anim.onfinish = () => {
+                activeFlyers.delete(flyer);
+                activeFlyers.delete(shadowEl);
+                flyer.remove();
+                shadowEl.remove();
+            };
 
-                let activeResize = null;
-
-                handle.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-
-                    activeResize = {
-                        pointerId: e.pointerId,
-                        startX: e.clientX,
-                        startY: e.clientY,
-                        startW: drawerWidth,
-                        startOffset: drawerOffsetY
-                    };
-                    handle.setPointerCapture?.(e.pointerId);
-                    stampLayoutSpacer.style.transition = 'none';
-                    drawerWrap.style.transition = 'none';
-                    drawerBody.style.transition = 'none';
-                    document.body.style.cursor = cursor;
-                });
-
-                handle.addEventListener('pointermove', ev => {
-                    if (!activeResize) return;
-                    ev.stopPropagation();
-                    const dx = ev.clientX - activeResize.startX;
-                    const dy = ev.clientY - activeResize.startY;
-                    let deltaW = 0;
-
-                    if (dir === 'e') {
-                        deltaW = dx;
-                    } else if (dir === 'n') {
-                        deltaW = -dy / ASPECT_RATIO;
-                    } else if (dir === 's') {
-                        deltaW = dy / ASPECT_RATIO;
-                    } else if (dir === 'ne') {
-                        deltaW = (dx + (-dy / ASPECT_RATIO)) * 0.5;
-                    } else if (dir === 'se') {
-                        deltaW = (dx + (dy / ASPECT_RATIO)) * 0.5;
-                    }
-
-                    const nextW = activeResize.startW + deltaW;
-                    const actualDeltaH = (nextW - activeResize.startW) * ASPECT_RATIO;
-                    const offsetShift = dir.includes('n') ? (-actualDeltaH / 2) : (dir.includes('s') ? (actualDeltaH / 2) : 0);
-                    applyDrawerPosition(nextW, activeResize.startOffset + offsetShift);
-                    StampMode.redrawConduit();
-                });
-
-                const finishResize = ev => {
-                    if (!activeResize) return;
-                    if (ev?.pointerId !== undefined && handle.hasPointerCapture?.(ev.pointerId)) {
-                        handle.releasePointerCapture(ev.pointerId);
-                    }
-                    activeResize = null;
-                    document.body.style.cursor = '';
-                    try {
-                        localStorage.setItem(Config.STAMP_DRAWER_WIDTH_KEY, String(drawerWidth));
-                        localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY));
-                    } catch (_) {}
+            return new Promise(resolve => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    activeFlightResolvers.delete(finish);
+                    resolve();
                 };
-
-                handle.addEventListener('pointerup', finishResize);
-                handle.addEventListener('pointercancel', finishResize);
-                handle.addEventListener('lostpointercapture', finishResize);
-
-                drawerBody.appendChild(handle);
+                const timer = setTimeout(finish, Math.max(0, duration - 25));
+                activeFlightResolvers.add(finish);
             });
+        };
 
-            function redrawRefCanvas() {
-                refCtx.clearRect(0, 0, refCanvas.width, refCanvas.height);
-                CanvasEngine.drawBackdrop(refCtx, refCanvas.width, refCanvas.height);
-                if (sourceComposite) {
-                    refCtx.drawImage(sourceComposite, 0, 0);
+        let swipeSyncRaf = null;
+        const scheduleCoalescedSwipeSync = () => {
+            CanvasEngine.rebuildComposite();
+            redrawMainCanvas();
+            if (swipeSyncRaf !== null) return;
+            swipeSyncRaf = requestAnimationFrame(() => {
+                swipeSyncRaf = null;
+                syncAllUI(false);
+            });
+        };
+
+        async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null, fastSwipe = skipHistory) {
+            const activeSrc = srcOverride || source;
+            if (!activeSrc || !target || isTargetAlreadyMatching(target, activeSrc)) return;
+
+            const isSingleStamp = (target.kind === 'cells' && target.cells.length === 1)
+            || (target.kind === 'extra' && target.items.length === 1);
+            if (source) {
+                triggerConduitPulse('to-button', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
+                const flightPromise = launchCloneTileFlight(target, fastSwipe);
+                if (flightPromise) {
+                    await flightPromise;
                 }
-
-                const active = getActiveSelection();
-                if (active && active.cells.length > 0) {
-                    refCtx.fillStyle = active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)';
-                    active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                    refCtx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
-                    refCtx.lineWidth = 2.5;
-                    CanvasEngine.strokePerimeter(refCtx, active.cells);
-                }
-
-                const hovExtraFile = State.hoveredAnimInfo ? State.hoveredAnimInfo.item.file : null;
-                refExtrasGrid.querySelectorAll('[data-ref-extra]').forEach(card => {
-                    const f = card.dataset.refExtra;
-                    const match = hovExtraFile && (
-                        !State.isShiftHeld
-                        ? f === hovExtraFile
-                        : State.hoveredAnimInfo.group.items.some(it => it.file === f)
-                    );
-                    card.style.borderColor = match ? (!State.isShiftHeld ? '#7ee87e' : '#ffd700') : '#2c3d30';
-                    card.style.backgroundColor = match ? '#223325' : '#121814';
-                });
             }
 
-            function renderRefExtrasStrip() {
-                refExtrasGrid.innerHTML = '';
-                const previewList = [
-                    { file: 'portal.png', label: 'Portal' },
-                    { file: 'speedpad.png', label: 'Boost' },
-                    { file: 'splats.png', label: 'Splats' },
-                    { file: 'gravitywell.png', label: 'Vortex' }
-                ];
-                previewList.forEach(item => {
-                    const srcVal = sourceExtrasMap.get(item.file) ?? null;
-                    const box = el('div', { 'data-ref-extra': item.file, title: item.label + ' (' + item.file + ')' }, {
-                        backgroundColor: '#121814', border: '1px solid #2c3d30', borderRadius: '4px',
-                        padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px'
-                    });
-                    const thumb = el('div', {}, {
-                        width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        overflow: 'hidden', backgroundColor: '#16181d', borderRadius: '2px'
-                    });
-                    const url = typeof srcVal === 'string' ? srcVal : (srcVal && srcVal.src ? srcVal.src : null);
-                    if (!url) {
-                        thumb.textContent = '—';
-                        thumb.style.fontSize = '10px';
-                        thumb.style.color = '#666';
-                    } else if (item.file === 'portal.png' || item.file === 'speedpad.png') {
-                        const anim = el('div', { className: 'tp-mixer-anim-active' }, { width: '26px', height: '26px' });
-                        setSafeBgUrl(anim, url);
-                        thumb.appendChild(anim);
-                    } else {
-                        thumb.appendChild(el('img', { src: url }, {
-                            width: '26px', height: '26px', objectFit: 'contain', imageRendering: 'pixelated'
-                        }));
-                    }
-                    box.append(thumb, el('span', { text: item.label }, { fontSize: '9px', color: '#9ab09e' }));
-                    refExtrasGrid.appendChild(box);
-                });
-            }
-
-            async function buildSourcePreview(nextSource) {
-                const seq = ++renderSeq;
-                sourceExtrasMap.clear();
-                const canvas = document.createElement('canvas');
-                canvas.width = Config.COLS * Config.TILE_SIZE;
-                canvas.height = Config.ROWS * Config.TILE_SIZE;
-                const ctx = canvas.getContext('2d');
-                ctx.imageSmoothingEnabled = false;
-
-                if (nextSource.kind === 'pack') {
-                    const pack = State.packs[nextSource.packIdx];
-                    if (pack) {
-                        const img = await ImageLoader.loadPackImage(pack);
-                        if (seq !== renderSeq) return;
-                        if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
-                            const exImg = await ImageLoader.loadExtraImage(pack, it.file);
-                            sourceExtrasMap.set(it.file, exImg || null);
-                        }));
-                    }
-                } else if (nextSource.kind === 'preset') {
-                    const decoded = await ShareCodec.decode(nextSource.code);
-                    if (seq !== renderSeq) return;
-                    if (decoded.ok) {
-                        const { data } = decoded;
-                        const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
-                        const baseIdx = slugToIdx.get(data.b) ?? 0;
-                        let customBaseImg = null;
-                        if (data.b === Config.CUSTOM_SLUG && data.u) {
-                            customBaseImg = await ImageLoader.loadExternalCORS(data.u);
-                        }
-                        if (!customBaseImg && State.packs[baseIdx]) {
-                            await ImageLoader.loadPackImage(State.packs[baseIdx]);
-                        }
-                        const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
-                        if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
-
-                        if (data.c && typeof data.c === 'object') {
-                            for (const [slug, indices] of Object.entries(data.c)) {
-                                const pIdx = slugToIdx.get(slug);
-                                if (pIdx === undefined || !Array.isArray(indices)) continue;
-                                const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
-                                if (!pImg) continue;
-                                indices.forEach(flat => {
-                                    const x = flat % Config.COLS;
-                                    const y = Math.floor(flat / Config.COLS);
-                                    const T = Config.TILE_SIZE;
-                                    ctx.clearRect(x * T, y * T, T, T);
-                                    ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                                });
-                            }
-                        }
-
-                        for (const item of Config.ALL_EXTRA_ITEMS) {
-                            const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
-                            if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
-                                sourceExtrasMap.set(item.file, token.slice(Config.CUSTOM_EXTRA_PREFIX.length));
-                            } else if (token && slugToIdx.has(token)) {
-                                const exImg = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(token)], item.file);
-                                sourceExtrasMap.set(item.file, exImg || null);
-                            }
-                        }
-                    }
-                }
-
-                if (seq !== renderSeq) return;
-                sourceComposite = canvas;
-                renderRefExtrasStrip();
-                redrawRefCanvas();
-                redrawMainCanvas();
-                refreshAnimHighlights();
-            }
-
-            const syncUI = (inspectOverride = null) => {
-                const active = Boolean(source);
-                const inspectOpen = inspectOverride !== null ? Boolean(inspectOverride) : (typeof isInspectMode !== 'undefined' && isInspectMode);
-                if (active) {
-                    const kindTag = source.kind === 'preset' ? 'Preset' : 'Pack';
-                    drawerTitle.textContent = kindTag + ': ' + source.name;
-                    drawerWrap.style.transition = 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
-                    drawerBody.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
-                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
-                    drawerWrap.style.opacity = '1';
-                    drawerWrap.style.pointerEvents = 'auto';
-                    drawerBody.style.transform = 'translateX(0)';
-                    requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
-                } else {
-                    drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
-                    drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
-                    drawerWrap.style.maxWidth = '0px';
-                    drawerWrap.style.opacity = '0';
-                    drawerWrap.style.pointerEvents = 'none';
-                    drawerBody.style.transform = 'translateX(-100%)';
-                }
-                const needsLoupeRoom = inspectOpen || (typeof RecolorBar !== 'undefined' && RecolorBar.isEditing);
-                const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
-                const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
-                const inspectSoloW = Math.min(soloMaxSpacer, Math.round(window.innerWidth * 0.36));
-                const previewMaxSpacer = Math.max(0, window.innerWidth - (baseAssemblyW + TABLET_FULL_W) - 36);
-                const spacerTargetW = !isPreviewOpen
-                ? (active && needsLoupeRoom ? Math.min(soloMaxSpacer, Math.max(drawerWidth, inspectSoloW)) : (active ? Math.min(soloMaxSpacer, drawerWidth) : (needsLoupeRoom ? inspectSoloW : 0)))
-                : (needsLoupeRoom ? Math.min(previewMaxSpacer, Math.max(0, inspectSoloW - TABLET_FULL_W)) : 0);
-                stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
-                setSpacerWidth(spacerTargetW);
-                invalidateCanvasRects(320);
-
-                if (typeof stampToolBtn !== 'undefined') {
-                    stampLed.classList.toggle('is-green', active);
-                    UIHelpers.applyPrimaryToolKeycap(stampToolBtn, {
-                        theme: 'green',
-                        state: active ? 'active' : 'idle'
-                    });
-                }
-                syncModeLightStrip();
-                RecolorBar.syncCursors();
-                ensureConduitLoop(380);
-            };
-
-            const enter = nextSource => {
-                if (RecolorBar.isToolMode) RecolorBar.close();
-                source = nextSource;
-                lastSource = nextSource;
-                conduitFill = 0;
-                conduitFillStartTs = performance.now() + 120;
-                syncUI();
-                buildSourcePreview(nextSource);
-                [0, 55, 110].forEach((delay, idx) => {
-                    setTimeout(() => {
-                        if (source === nextSource) triggerConduitPulse('to-tablet', 1.0 - idx * 0.08);
-                    }, delay);
-                });
-            };
-
-            const exit = () => {
-                if (!source) return;
-                source = null;
-                conduitFill = 0;
-                syncUI();
-            };
-
-            changeBtn.addEventListener('click', () => {
-                triggerConduitPulse('to-button', 0.85);
-                if (source && source.kind === 'preset') {
-                    Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
-                } else {
-                    Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
-                }
-            });
-            doneBtn.addEventListener('click', () => {
-                triggerConduitPulse('to-button', 0.8);
-                exit();
-            });
-
-            const activeFlyers = new Set();
-            const activeFlightResolvers = new Set();
-
-            const skipFlights = () => {
-                activeFlyers.forEach(f => f.remove());
-                activeFlyers.clear();
-                const resolvers = Array.from(activeFlightResolvers);
-                activeFlightResolvers.clear();
-                resolvers.forEach(fn => fn());
-            };
-
-            const isTargetAlreadyMatching = (target, srcOverride = null) => {
-                const activeSrc = srcOverride || source;
-                if (!activeSrc || !target) return true;
-                if (activeSrc.kind === 'pack') {
-                    if (target.kind === 'cells') {
-                        return target.cells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === activeSrc.packIdx);
-                    }
-                    if (target.kind === 'extra' && !target.scope) {
-                        const pack = State.packs[activeSrc.packIdx];
-                        return target.items.every(it => {
-                            const expected = pack?.extras?.[it.file] ? activeSrc.packIdx : null;
-                            return (State.extraAssignments[it.file] ?? null) === expected;
-                        });
-                    }
-                }
-                return false;
-            };
-
-            const launchCloneTileFlight = (target, fastSwipe = false) => {
-                if (!sourceComposite || !target || target.kind !== 'cells' || !target.cells.length) return null;
-                const refRect = refCanvas.getBoundingClientRect();
-                const mainRect = mainCanvas.getBoundingClientRect();
-                if (!refRect.width || !mainRect.width) return null;
-
-                const box = CanvasEngine.getBoundingBox(target.cells);
-                const T = Config.TILE_SIZE;
-                const scaleRefX = refRect.width / refCanvas.width;
-                const scaleRefY = refRect.height / refCanvas.height;
-                const scaleMainX = mainRect.width / mainCanvas.width;
-                const scaleMainY = mainRect.height / mainCanvas.height;
-
-                const srcX = refRect.left + box.minX * T * scaleRefX;
-                const srcY = refRect.top + box.minY * T * scaleRefY;
-                const srcW = box.w * T * scaleRefX;
-                const srcH = box.h * T * scaleRefY;
-
-                const dstX = mainRect.left + box.minX * T * scaleMainX;
-                const dstY = mainRect.top + box.minY * T * scaleMainY;
-                const dstW = box.w * T * scaleMainX;
-                const dstH = box.h * T * scaleMainY;
-
-                const flyer = CanvasEngine.renderCellsPreview(target.cells, sourceComposite, 1);
-                Object.assign(flyer.style, {
-                    position: 'fixed',
-                    left: `${Math.round(srcX)}px`,
-                    top: `${Math.round(srcY)}px`,
-                    width: `${Math.round(srcW)}px`,
-                    height: `${Math.round(srcH)}px`,
-                    margin: '0',
-                    borderRadius: '3px',
-                    border: '1.5px solid #7ee87e',
-                    backgroundColor: '#121212',
-                    pointerEvents: 'none',
-                    zIndex: '10011',
-                    transformOrigin: 'center center'
-                });
-                document.body.appendChild(flyer);
-                activeFlyers.add(flyer);
-
-                flyer.style.transformOrigin = 'top left';
-
-                const dx = dstX - srcX;
-                const dy = dstY - srcY;
-                const sx = dstW / Math.max(1, srcW);
-                const sy = dstH / Math.max(1, srcH);
-                const hoverLift = fastSwipe ? -7 : -12;
-                const hoverXShift = fastSwipe ? -2 : -4;
-                const hoverScale = fastSwipe ? 1.02 : 1.035;
-                const duration = fastSwipe ? 135 : 230;
-
-                if (typeof flyer.animate !== 'function') {
-                    activeFlyers.delete(flyer);
-                    flyer.remove();
-                    return null;
-                }
-
-                // Ground shadow directly on target cells: tightens and darkens as piece slams down, then disappears
-                const shadowEl = el('div', {}, {
-                    position: 'fixed',
-                    left: `${Math.round(dstX)}px`,
-                    top: `${Math.round(dstY)}px`,
-                    width: `${Math.round(dstW)}px`,
-                    height: `${Math.round(dstH)}px`,
-                    borderRadius: '4px',
-                    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-                    boxShadow: '0 0 12px 4px rgba(0, 0, 0, 0.75)',
-                    pointerEvents: 'none',
-                    zIndex: '10010',
-                    transformOrigin: 'center center',
-                    opacity: '0'
-                });
-                document.body.appendChild(shadowEl);
-                activeFlyers.add(shadowEl);
-
-                shadowEl.animate([
-                    { opacity: 0, transform: 'translate(8px, 10px) scale(1.12)', filter: 'blur(5px)', offset: 0 },
-                    { opacity: 0.32, transform: 'translate(6px, 8px) scale(1.08)', filter: 'blur(4px)', offset: 0.45 },
-                    { opacity: 0.78, transform: 'translate(3px, 4px) scale(1.02)', filter: 'blur(2px)', offset: 0.78 },
-                    { opacity: 0.92, transform: 'translate(0px, 0px) scale(0.99)', filter: 'blur(0.5px)', offset: 0.96 },
-                    { opacity: 0, transform: 'translate(0px, 0px) scale(0.98)', filter: 'blur(0px)', offset: 1 }
-                ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
-
-                const keyframes = fastSwipe
-                ? [
-                    { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 3px 8px rgba(0,0,0,0.65)', offset: 0 },
-                    { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 10px 16px rgba(0,0,0,0.8), 0 0 6px rgba(126,232,126,0.35)', offset: 0.62 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
-                ]
-                : [
-                    { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 2px 5px rgba(0,0,0,0.6)', offset: 0 },
-                    { transform: 'translate(-2px, -4px) scale(1.03, 1.03)', boxShadow: '0 6px 12px rgba(0,0,0,0.75), 0 0 6px rgba(126,232,126,0.35)', offset: 0.16 },
-                    { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 14px 20px rgba(0,0,0,0.85), 0 0 8px rgba(126,232,126,0.45)', offset: 0.76 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
-                ];
-
-                const anim = flyer.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
-                anim.onfinish = () => {
-                    activeFlyers.delete(flyer);
-                    activeFlyers.delete(shadowEl);
-                    flyer.remove();
-                    shadowEl.remove();
-                };
-
-                return new Promise(resolve => {
-                    let done = false;
-                    const finish = () => {
-                        if (done) return;
-                        done = true;
-                        clearTimeout(timer);
-                        activeFlightResolvers.delete(finish);
-                        resolve();
-                    };
-                    const timer = setTimeout(finish, Math.max(0, duration - 25));
-                    activeFlightResolvers.add(finish);
-                });
-            };
-
-            let swipeSyncRaf = null;
-            const scheduleCoalescedSwipeSync = () => {
-                CanvasEngine.rebuildComposite();
-                redrawMainCanvas();
-                if (swipeSyncRaf !== null) return;
-                swipeSyncRaf = requestAnimationFrame(() => {
-                    swipeSyncRaf = null;
-                    syncAllUI(false);
-                });
-            };
-
-            async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null, fastSwipe = skipHistory) {
-                const activeSrc = srcOverride || source;
-                if (!activeSrc || !target || isTargetAlreadyMatching(target, activeSrc)) return;
-
-                const isSingleStamp = (target.kind === 'cells' && target.cells.length === 1)
-                || (target.kind === 'extra' && target.items.length === 1);
-                if (source) {
-                    triggerConduitPulse('to-button', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
-                    const flightPromise = launchCloneTileFlight(target, fastSwipe);
-                    if (flightPromise) {
-                        await flightPromise;
-                    }
-                }
-
-                if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
-                    const puffCount = fastSwipe ? 3 : 6;
-                    for (let i = 0; i < puffCount; i++) {
-                        const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
-                        const dist = 12 + Math.random() * 8;
-                        const size = Math.round(14 + Math.random() * 8);
-                        const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
-                            left: `${coords.x}px`,
-                            top: `${coords.y}px`,
-                            width: `${size}px`,
-                            height: `${size}px`
+            if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
+                const puffCount = fastSwipe ? 3 : 6;
+                for (let i = 0; i < puffCount; i++) {
+                    const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
+                    const dist = 12 + Math.random() * 8;
+                    const size = Math.round(14 + Math.random() * 8);
+                    const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
+                        left: `${coords.x}px`,
+                        top: `${coords.y}px`,
+                        width: `${size}px`,
+                        height: `${size}px`
                         });
                         puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
                         puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
@@ -13944,14 +14102,26 @@
                         const img = await ImageLoader.loadExtraImage(pack, item.file);
                         if (scope && target.items.length === 1) {
                             const T = Config.TILE_SIZE;
+                            const isSplats = item.file === 'splats.png';
+                            const w = isSplats ? 840 : 5 * T;
+                            const h = isSplats ? 240 : T;
                             const curRes = await ImageLoader.resolveExtraAssignment(item.file);
                             const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
                             const out = document.createElement('canvas');
-                            out.width = 5 * T;
-                            out.height = T;
+                            out.width = w;
+                            out.height = h;
                             const oCtx = out.getContext('2d');
-                            if (baseImg) oCtx.drawImage(baseImg, 0, 0, 5 * T, T);
-                            if (scope === 'active') {
+                            if (baseImg) oCtx.drawImage(baseImg, 0, 0, w, h);
+                            if (isSplats) {
+                                const halfH = Math.floor(h / 2);
+                                if (scope === 'active') {
+                                    oCtx.clearRect(0, 0, w, halfH);
+                                    if (img) oCtx.drawImage(img, 0, 0, w, halfH, 0, 0, w, halfH);
+                                } else if (scope === 'cooldown') {
+                                    oCtx.clearRect(0, halfH, w, h - halfH);
+                                    if (img) oCtx.drawImage(img, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                                }
+                            } else if (scope === 'active') {
                                 oCtx.clearRect(0, 0, 4 * T, T);
                                 if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
                             } else if (scope === 'cooldown') {
@@ -14005,1515 +14175,1515 @@
             };
         })();
 
-        const isPreviewOpenInit = (() => {
-            try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
-        })();
+    const isPreviewOpenInit = (() => {
+        try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
+    })();
 
-        const bgModes = [
-            { id: 'dark', label: 'Dark' },
-            { id: 'floor', label: 'Floor' },
-            { id: 'light', label: 'Light' }
-        ];
+    const bgModes = [
+        { id: 'dark', label: 'Dark' },
+        { id: 'floor', label: 'Floor' },
+        { id: 'light', label: 'Light' }
+    ];
 
-        const bgButtons = bgModes.map((m, i) => {
-            const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
-            const labelSpan = el('span', { text: m.label }, {
-                display: 'inline-block', transition: 'transform 0.08s ease'
-            });
-            const b = el('button', { className: 'tp-btn' }, {
-                height: '24px', boxSizing: 'border-box', padding: '0 6px', fontSize: '11px',
-                borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
-            }, [labelSpan]);
-            b.addEventListener('click', () => {
-                CanvasEngine.setBgMode(m.id);
-                syncBgButtons();
-                redrawMainCanvas();
-                syncSpecimenWellBackdrops();
-            });
-            return { id: m.id, btn: b, labelSpan };
+    const bgButtons = bgModes.map((m, i) => {
+        const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
+        const labelSpan = el('span', { text: m.label }, {
+            display: 'inline-block', transition: 'transform 0.08s ease'
         });
+        const b = el('button', { className: 'tp-btn' }, {
+            height: '24px', boxSizing: 'border-box', padding: '0 6px', fontSize: '11px',
+            borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
+        }, [labelSpan]);
+        b.addEventListener('click', () => {
+            CanvasEngine.setBgMode(m.id);
+            syncBgButtons();
+            redrawMainCanvas();
+            syncSpecimenWellBackdrops();
+        });
+        return { id: m.id, btn: b, labelSpan };
+    });
 
-        function syncBgButtons() {
-            bgButtons.forEach(({ id, btn }) => {
-                const active = CanvasEngine.bgMode === id;
-                btn.classList.toggle('tp-btn-latched', active);
-                btn.classList.toggle('tp-btn-amber-lit', active);
-                btn.style.zIndex = active ? '0' : '1';
-                btn.style.position = 'relative';
-            });
+    function syncBgButtons() {
+        bgButtons.forEach(({ id, btn }) => {
+            const active = CanvasEngine.bgMode === id;
+            btn.classList.toggle('tp-btn-latched', active);
+            btn.classList.toggle('tp-btn-amber-lit', active);
+            btn.style.zIndex = active ? '0' : '1';
+            btn.style.position = 'relative';
+        });
+    }
+    syncBgButtons();
+
+    let cachedFloorTileUrl = '';
+    function syncSpecimenWellBackdrops() {
+        const mode = CanvasEngine.bgMode;
+        if (mode === 'floor') {
+            const fCanvas = document.createElement('canvas');
+            fCanvas.width = Config.TILE_SIZE;
+            fCanvas.height = Config.TILE_SIZE;
+            fCanvas.getContext('2d').drawImage(
+                CanvasEngine.compositeCanvas,
+                13 * Config.TILE_SIZE, 4 * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                0, 0, Config.TILE_SIZE, Config.TILE_SIZE
+            );
+            cachedFloorTileUrl = fCanvas.toDataURL('image/png');
         }
-        syncBgButtons();
-
-        let cachedFloorTileUrl = '';
-        function syncSpecimenWellBackdrops() {
-            const mode = CanvasEngine.bgMode;
-            if (mode === 'floor') {
-                const fCanvas = document.createElement('canvas');
-                fCanvas.width = Config.TILE_SIZE;
-                fCanvas.height = Config.TILE_SIZE;
-                fCanvas.getContext('2d').drawImage(
-                    CanvasEngine.compositeCanvas,
-                    13 * Config.TILE_SIZE, 4 * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
-                    0, 0, Config.TILE_SIZE, Config.TILE_SIZE
-                );
-                cachedFloorTileUrl = fCanvas.toDataURL('image/png');
+        document.querySelectorAll('.tp-specimen-well').forEach(well => {
+            if (mode === 'light') {
+                well.style.backgroundColor = '#d4d4d4';
+                well.style.backgroundImage = 'none';
+            } else if (mode === 'floor' && cachedFloorTileUrl) {
+                well.style.backgroundColor = '#121318';
+                setSafeBgUrl(well, cachedFloorTileUrl);
+                well.style.backgroundSize = 'auto 100%';
+                well.style.backgroundRepeat = 'repeat';
+                well.style.backgroundOrigin = 'content-box';
+                well.style.backgroundPosition = '0 0';
+                well.style.imageRendering = 'pixelated';
+            } else {
+                well.style.backgroundColor = '#121318';
+                well.style.backgroundImage = 'none';
             }
-            document.querySelectorAll('.tp-specimen-well').forEach(well => {
-                if (mode === 'light') {
-                    well.style.backgroundColor = '#d4d4d4';
-                    well.style.backgroundImage = 'none';
-                } else if (mode === 'floor' && cachedFloorTileUrl) {
-                    well.style.backgroundColor = '#121318';
-                    setSafeBgUrl(well, cachedFloorTileUrl);
-                    well.style.backgroundSize = 'auto 100%';
-                    well.style.backgroundRepeat = 'repeat';
-                    well.style.backgroundOrigin = 'content-box';
-                    well.style.backgroundPosition = '0 0';
-                    well.style.imageRendering = 'pixelated';
-                } else {
-                    well.style.backgroundColor = '#121318';
-                    well.style.backgroundImage = 'none';
-                }
-            });
+        });
+    }
+
+    const bgGroup = el('div', {}, {
+        display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
+        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
+    }, bgButtons.map(x => x.btn));
+
+    let isPreviewOpen = isPreviewOpenInit;
+    const previewBtnLabel = el('span', { text: 'Preview' }, {
+        display: 'inline-block', transition: 'transform 0.08s ease', lineHeight: '1'
+    });
+    const previewToggleBtn = el('button', {
+        type: 'button',
+        className: 'tp-btn',
+        title: 'Toggle Live Map Preview • Right-Click to toggle Clean / Cluttered'
+    }, {
+        height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
+        fontWeight: '600', lineHeight: '1', outline: 'none'
+    }, [previewBtnLabel]);
+
+    const syncPreviewButtonStyle = () => {
+        const active = isPreviewOpen;
+        previewToggleBtn.classList.toggle('tp-btn-latched', active);
+        previewToggleBtn.classList.toggle('tp-btn-amber-lit', active);
+    };
+    syncPreviewButtonStyle();
+
+    const makeToolIcon = pathHtml => {
+        const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('width', '13');
+        svg.setAttribute('height', '13');
+        svg.setAttribute('viewBox', '0 0 16 16');
+        svg.style.flexShrink = '0';
+        svg.innerHTML = pathHtml;
+        return svg;
+    };
+
+    const recolorLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+    const recolorToolSvg = makeToolIcon('<path fill="currentColor" d="M12.6 1.6a1.7 1.7 0 0 1 2.4 2.4L8.4 10.6 6 8.2l6.6-6.6zM5.3 9.1l1.8 1.8c-.6 1.7-1.8 3-4.4 3.3.8-1.4 1.2-3.2 2.6-5.1z"/>');
+    const recolorToolBtn = el('button', {
+        className: 'tp-btn',
+        title: 'Recolor Tool [R] (or Right-Click anywhere)'
+    }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [recolorLed, recolorToolSvg]);
+    recolorToolBtn.addEventListener('click', () => {
+        if (StampMode.isActive) StampMode.exit();
+        RecolorBar.setToolMode(!RecolorBar.isToolMode);
+    });
+
+    const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+    const stampToolSvg = makeToolIcon('<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>');
+    const stampToolBtn = el('button', {
+        className: 'tp-btn',
+        title: 'Clone Tool [C]: Clone single tiles or Shift+Click groups (Alt+Click anywhere, or Shift+C / Right-Click to resume)'
+    }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [stampLed, stampToolSvg]);
+    stampToolBtn.addEventListener('click', () => {
+        if (StampMode.isActive) {
+            StampMode.exit();
+            return;
         }
-
-        const bgGroup = el('div', {}, {
-            display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
-            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
-        }, bgButtons.map(x => x.btn));
-
-        let isPreviewOpen = isPreviewOpenInit;
-        const previewBtnLabel = el('span', { text: 'Preview' }, {
-            display: 'inline-block', transition: 'transform 0.08s ease', lineHeight: '1'
-        });
-        const previewToggleBtn = el('button', {
-            type: 'button',
-            className: 'tp-btn',
-            title: 'Toggle Live Map Preview • Right-Click to toggle Clean / Cluttered'
-        }, {
-            height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
-            fontWeight: '600', lineHeight: '1', outline: 'none'
-        }, [previewBtnLabel]);
-
-        const syncPreviewButtonStyle = () => {
-            const active = isPreviewOpen;
-            previewToggleBtn.classList.toggle('tp-btn-latched', active);
-            previewToggleBtn.classList.toggle('tp-btn-amber-lit', active);
-        };
-        syncPreviewButtonStyle();
-
-        const makeToolIcon = pathHtml => {
-            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-            const svg = document.createElementNS(ns, 'svg');
-            svg.setAttribute('width', '13');
-            svg.setAttribute('height', '13');
-            svg.setAttribute('viewBox', '0 0 16 16');
-            svg.style.flexShrink = '0';
-            svg.innerHTML = pathHtml;
-            return svg;
-        };
-
-        const recolorLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
-        const recolorToolSvg = makeToolIcon('<path fill="currentColor" d="M12.6 1.6a1.7 1.7 0 0 1 2.4 2.4L8.4 10.6 6 8.2l6.6-6.6zM5.3 9.1l1.8 1.8c-.6 1.7-1.8 3-4.4 3.3.8-1.4 1.2-3.2 2.6-5.1z"/>');
-        const recolorToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Recolor Tool [R] (or Right-Click anywhere)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [recolorLed, recolorToolSvg]);
-        recolorToolBtn.addEventListener('click', () => {
-            if (StampMode.isActive) StampMode.exit();
-            RecolorBar.setToolMode(!RecolorBar.isToolMode);
-        });
-
-        const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
-        const stampToolSvg = makeToolIcon('<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>');
-        const stampToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Clone Tool [C]: Clone single tiles or Shift+Click groups (Alt+Click anywhere, or Shift+C / Right-Click to resume)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [stampLed, stampToolSvg]);
-        stampToolBtn.addEventListener('click', () => {
-            if (StampMode.isActive) {
-                StampMode.exit();
-                return;
-            }
+        if (RecolorBar.isToolMode) RecolorBar.close();
+        Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
+    });
+    stampToolBtn.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (StampMode.isActive) {
+            StampMode.exit();
+        } else if (StampMode.lastSource) {
             if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
-        });
-        stampToolBtn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (StampMode.isActive) {
-                StampMode.exit();
-            } else if (StampMode.lastSource) {
-                if (RecolorBar.isToolMode) RecolorBar.close();
-                StampMode.enter(StampMode.lastSource);
-            }
-        });
-        UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
-        UIHelpers.applyPrimaryToolKeycap(stampToolBtn, { theme: 'green', state: 'idle' });
-
-        let isInspectMode = false;
-        let inspectZoom = 2.0;
-        let isShiftWheelZooming = false;
-        let shiftWheelTimer = null;
-        const bumpShiftWheelLock = () => {
-            isShiftWheelZooming = true;
-            State.isShiftHeld = false;
-            if (shiftWheelTimer) clearTimeout(shiftWheelTimer);
-            shiftWheelTimer = setTimeout(() => {
-                isShiftWheelZooming = false;
-                shiftWheelTimer = null;
-            }, 350);
-        };
-        const inspectToolSvg = makeToolIcon('<path fill="currentColor" d="M6.8 1.5a5.3 5.3 0 1 0 3.3 9.4l3.5 3.5 1.4-1.4-3.5-3.5a5.3 5.3 0 0 0-4.7-8zm0 2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z"/>');
-        const inspectToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Inspect Loupe [I]: Magnify & compare Before/After live while editing (Scroll wheel to zoom)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 8px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }, [inspectToolSvg]);
-
-        const setInspectMode = val => {
-            isInspectMode = Boolean(val);
-            if (!isInspectMode) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-            } else if (RecolorBar.isEditing) {
-                refreshPinnedRecolorInspect();
-            }
-            inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
-            inspectToolBtn.classList.toggle('tp-btn-amber-lit', isInspectMode);
-            syncFooterLegend();
-            RecolorBar.syncCursors();
-            StampMode.syncLayout(isInspectMode);
-        };
-
-        inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
-        const onWinResize = () => {
-            cachedMainRect = null;
-            cachedPreviewRect = null;
-            if (isInspectMode || StampMode.isActive) StampMode.syncLayout(isInspectMode);
-            StampMode.redrawConduit();
-        };
-        window.addEventListener('resize', onWinResize);
-
-        [resetBtn, applyExportBtn].forEach(b => {
-            b.style.padding = '4px 8px';
-            b.style.whiteSpace = 'nowrap';
-        });
-        [undoBtn, redoBtn].forEach(b => {
-            b.style.padding = '4px 8px';
-        });
-
-        const makeToolbarSep = () => el('div', {}, {
-            width: '1px', height: '18px', backgroundColor: '#343741', margin: '0 -1px', flexShrink: '0'
-        });
-
-        const historyGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '4px'
-        }, [resetBtn, undoBtn, redoBtn]);
-
-        const toolsGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '4px'
-        }, [recolorToolBtn, stampToolBtn]);
-
-        const viewGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '9px'
-        }, [bgGroup, inspectToolBtn, previewToggleBtn]);
-
-        const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
-        const topBarWidth = deckTotalWidth;
-        animBar.style.width = deckTotalWidth;
-        staticExtrasBar.style.width = deckTotalWidth;
-        workshopNotice.style.width = deckTotalWidth;
-        const centerControls = el('div', {}, {
-            display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between', gap: '4px',
-            backgroundColor: '#16171b', border: '1px solid #2e3038', borderRadius: '6px',
-            padding: '4px 8px', marginTop: '2px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
-        }, [
-            ledBank,
-            el('div', {}, {
-                height: '1px',
-                backgroundColor: '#2e3038',
-                boxShadow: '0 1px 0 rgba(255, 255, 255, 0.04)',
-                margin: '0 -8px'
-            }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
-        ]);
-        const headerRightCluster = el('div', {}, {
-            display: 'flex', flexDirection: 'row', alignItems: 'stretch', alignSelf: 'stretch', gap: '6px', flex: '1', minWidth: '156px',
-            marginTop: '2px'
-        }, [uploadStatusPill, closeBtn]);
-        const headerTopRow = el('div', {}, {
-            display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', width: '100%',
-            paddingBottom: '13px'
-        }, [title, centerControls, headerRightCluster]);
-        title.style.alignSelf = 'stretch';
-        title.style.marginBottom = '-6px';
-        const controls = el('div', {}, {
-            display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
-            boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
-            borderRadius: '6px', padding: '5px 8px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
-        }, [
-            historyGroup,
-            makeToolbarSep(),
-            toolsGroup,
-            makeToolbarSep(),
-            viewGroup,
-            makeToolbarSep(),
-            applyExportBtn
-        ]);
-        centerControls.style.alignSelf = 'stretch';
-
-        const topBarCastShadow = el('div', {}, {
-            position: 'absolute',
-            left: '0',
-            right: '0',
-            bottom: '-15px',
-            height: '15px',
-            // Matching 11 o'clock directional lighting: softer on left corner, deeper toward right
-            background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
-            maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-            webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-            pointerEvents: 'none',
-            zIndex: '-1'
-        });
-
-        const recolorTapFill = el('div', {}, {
-            position: 'absolute',
-            inset: '0',
-            borderRadius: 'inherit',
-            backgroundColor: '#66f2ff',
-            boxShadow: '0 0 10px 1px rgba(0, 229, 255, 0.95), inset 0 0 1.5px #ffffff',
-            transformOrigin: 'top center',
-            transform: 'scaleY(0)',
-            opacity: '0',
-            transition: 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.06s ease'
-        });
-
-        const makeStripTap = () => el('div', {}, {
-            position: 'absolute',
-            bottom: '3px',
-            width: '4px',
-            height: '8px',
-            transform: 'translateX(-50%)',
-            borderRadius: '2px 2px 0 0',
-            backgroundColor: '#152c36',
-            borderTop: '1px solid #081014',
-            borderLeft: '1px solid #081014',
-            borderRight: '1px solid #3c5c6b',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
-            transition: 'border-color 0.12s ease',
-            pointerEvents: 'none',
-            zIndex: '1'
-        }, [recolorTapFill]);
-        const recolorStripTap = makeStripTap();
-
-        const modeLightFill = el('div', {}, {
-            position: 'absolute',
-            inset: '-1px',
-            borderRadius: '2px',
-            backgroundColor: '#66f2ff',
-            border: '1px solid #00b8d4',
-            boxShadow: '0 0 12px 2px rgba(0, 229, 255, 0.92), inset 0 0 2px #ffffff',
-            transformOrigin: '24% 50%',
-            transform: 'scaleX(0)',
-            opacity: '0',
-            pointerEvents: 'none'
-        });
-
-        const modeLightStrip = el('div', {}, {
-            position: 'relative',
-            width: '100%',
-            height: '4px',
-            marginTop: '3px',
-            borderRadius: '2px',
-            backgroundColor: '#152c36',
-            borderTop: '1px solid #081014',
-            borderLeft: '1px solid #081014',
-            borderRight: '1px solid #3c5c6b',
-            borderBottom: '1px solid #3c5c6b',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
-            pointerEvents: 'none'
-        }, [modeLightFill, recolorStripTap]);
-
-        function positionModeStripTaps() {
-            const stripR = modeLightStrip.getBoundingClientRect();
-            if (!stripR.width || !recolorToolBtn || !recolorToolBtn.isConnected) return;
-            const bR = recolorToolBtn.getBoundingClientRect();
-            const cx = Math.round((bR.left + bR.width * 0.5) - stripR.left);
-            const gapH = Math.max(4, Math.round(stripR.top - bR.bottom) + 1);
-            recolorStripTap.style.left = `${cx}px`;
-            recolorStripTap.style.height = `${gapH}px`;
-            modeLightFill.style.transformOrigin = `${cx}px 50%`;
+            StampMode.enter(StampMode.lastSource);
         }
+    });
+    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
+    UIHelpers.applyPrimaryToolKeycap(stampToolBtn, { theme: 'green', state: 'idle' });
 
-        let wasRecolorLit = false;
-        function syncModeLightStrip() {
-            if (!modeLightStrip) return;
-            syncFooterLegend();
-            positionModeStripTaps();
-            const isRecolor = Boolean(RecolorBar.isToolMode);
-            if (isRecolor === wasRecolorLit) return;
-            wasRecolorLit = isRecolor;
+    let isInspectMode = false;
+    let inspectZoom = 2.0;
+    let isShiftWheelZooming = false;
+    let shiftWheelTimer = null;
+    const bumpShiftWheelLock = () => {
+        isShiftWheelZooming = true;
+        State.isShiftHeld = false;
+        if (shiftWheelTimer) clearTimeout(shiftWheelTimer);
+        shiftWheelTimer = setTimeout(() => {
+            isShiftWheelZooming = false;
+            shiftWheelTimer = null;
+        }, 350);
+    };
+    const inspectToolSvg = makeToolIcon('<path fill="currentColor" d="M6.8 1.5a5.3 5.3 0 1 0 3.3 9.4l3.5 3.5 1.4-1.4-3.5-3.5a5.3 5.3 0 0 0-4.7-8zm0 2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z"/>');
+    const inspectToolBtn = el('button', {
+        className: 'tp-btn',
+        title: 'Inspect Loupe [I]: Magnify & compare Before/After live while editing (Scroll wheel to zoom)'
+    }, { height: '24px', boxSizing: 'border-box', padding: '0 8px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }, [inspectToolSvg]);
 
-            if (isRecolor) {
-                recolorStripTap.style.borderColor = '#00b8d4';
-                recolorTapFill.style.transition = 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.05s ease';
-                recolorTapFill.style.transform = 'scaleY(1)';
-                recolorTapFill.style.opacity = '1';
-
-                modeLightFill.style.transition = 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1) 0.075s, opacity 0.06s ease 0.075s';
-                modeLightFill.style.transform = 'scaleX(1)';
-                modeLightFill.style.opacity = '1';
-            } else {
-                modeLightFill.style.transition = 'transform 0.14s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.08s ease 0.07s';
-                modeLightFill.style.transform = 'scaleX(0)';
-                modeLightFill.style.opacity = '0';
-
-                recolorTapFill.style.transition = 'transform 0.07s ease 0.11s, opacity 0.06s ease 0.12s';
-                recolorTapFill.style.transform = 'scaleY(0)';
-                recolorTapFill.style.opacity = '0';
-                recolorStripTap.style.borderTopColor = '#081014';
-                recolorStripTap.style.borderLeftColor = '#081014';
-                recolorStripTap.style.borderRightColor = '#3c5c6b';
-            }
+    const setInspectMode = val => {
+        isInspectMode = Boolean(val);
+        if (!isInspectMode) {
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+        } else if (RecolorBar.isEditing) {
+            refreshPinnedRecolorInspect();
         }
+        inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
+        inspectToolBtn.classList.toggle('tp-btn-amber-lit', isInspectMode);
+        syncFooterLegend();
+        RecolorBar.syncCursors();
+        StampMode.syncLayout(isInspectMode);
+    };
 
-        const topBar = el('div', { className: 'tp-metal-grain' }, {
-            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
-            alignSelf: 'stretch', margin: '-10px -12px 0 -12px', boxSizing: 'border-box',
-            backgroundColor: '#3f4452',
-            backgroundImage: 'linear-gradient(170deg, #4d5363 0%, #3b404e 58%, #2e323e 100%)',
-            borderTop: '1px solid #9ea7bd',
-            borderLeft: '1px solid #8890a6',
-            borderRight: '1px solid #16181f',
-            borderBottom: '3px solid #0e1015',
-            borderRadius: '7px 7px 5px 5px',
-            padding: '10px 12px 6px 12px',
-            boxShadow: [
-                'inset 0 1px 0 rgba(255, 255, 255, 0.28)',
-                'inset 1px 0 0 rgba(255, 255, 255, 0.16)',
-                'inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
-            ].join(', '),
-            position: 'relative',
-            zIndex: '5'
-        }, [
-            topBarCastShadow,
-            headerTopRow,
-            controls,
-            modeLightStrip
-        ]);
+    inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
+    const onWinResize = () => {
+        cachedMainRect = null;
+        cachedPreviewRect = null;
+        if (isInspectMode || StampMode.isActive) StampMode.syncLayout(isInspectMode);
+        StampMode.redrawConduit();
+    };
+    window.addEventListener('resize', onWinResize);
 
-        const footerLegend = el('div', {}, {
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '4px',
-            fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-            fontSize: '10.5px',
-            letterSpacing: '0.2px',
-            color: '#9fb3c8',
-            backgroundColor: '#0d1015',
-            backgroundImage: 'repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0px, rgba(0, 0, 0, 0.24) 1px, transparent 1px, transparent 3px)',
-            borderTop: '1px solid #07080a',
-            borderLeft: '1px solid #07080a',
-            borderRight: '1px solid #484e5e',
-            borderBottom: '1px solid #484e5e',
-            borderRadius: '5px',
-            padding: '5px 9px',
-            height: '42px',
-            marginTop: 'auto',
-            width: topBarWidth,
-            maxWidth: '100%',
-            boxSizing: 'border-box',
-            boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.96), inset 0 0 12px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.1)',
-            textShadow: '0 0 5px rgba(159, 179, 200, 0.25)',
-            transition: 'border-color 0.18s ease, box-shadow 0.18s ease'
-        });
+    [resetBtn, applyExportBtn].forEach(b => {
+        b.style.padding = '4px 8px';
+        b.style.whiteSpace = 'nowrap';
+    });
+    [undoBtn, redoBtn].forEach(b => {
+        b.style.padding = '4px 8px';
+    });
 
-        function syncFooterLegend() {
-            if (!footerLegend) return;
-            const makeItem = (keyText, descText, keyColor) => el('span', {}, { whiteSpace: 'nowrap' }, [
-                el('b', { text: keyText }, { color: keyColor, textShadow: `0 0 6px ${keyColor}66` }),
-                ` ${descText}`
+    const makeToolbarSep = () => el('div', {}, {
+        width: '1px', height: '18px', backgroundColor: '#343741', margin: '0 -1px', flexShrink: '0'
+    });
+
+    const historyGroup = el('div', {}, {
+        display: 'flex', alignItems: 'center', gap: '4px'
+    }, [resetBtn, undoBtn, redoBtn]);
+
+    const toolsGroup = el('div', {}, {
+        display: 'flex', alignItems: 'center', gap: '4px'
+    }, [recolorToolBtn, stampToolBtn]);
+
+    const viewGroup = el('div', {}, {
+        display: 'flex', alignItems: 'center', gap: '9px'
+    }, [bgGroup, inspectToolBtn, previewToggleBtn]);
+
+    const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
+    const topBarWidth = deckTotalWidth;
+    animBar.style.width = deckTotalWidth;
+    staticExtrasBar.style.width = deckTotalWidth;
+    workshopNotice.style.width = deckTotalWidth;
+    const centerControls = el('div', {}, {
+        display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between', gap: '4px',
+        backgroundColor: '#16171b', border: '1px solid #2e3038', borderRadius: '6px',
+        padding: '4px 8px', marginTop: '2px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+    }, [
+        ledBank,
+        el('div', {}, {
+            height: '1px',
+            backgroundColor: '#2e3038',
+            boxShadow: '0 1px 0 rgba(255, 255, 255, 0.04)',
+            margin: '0 -8px'
+        }),
+        el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
+    ]);
+    const headerRightCluster = el('div', {}, {
+        display: 'flex', flexDirection: 'row', alignItems: 'stretch', alignSelf: 'stretch', gap: '6px', flex: '1', minWidth: '156px',
+        marginTop: '2px'
+    }, [uploadStatusPill, closeBtn]);
+    const headerTopRow = el('div', {}, {
+        display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', width: '100%',
+        paddingBottom: '13px'
+    }, [title, centerControls, headerRightCluster]);
+    title.style.alignSelf = 'stretch';
+    title.style.marginBottom = '-6px';
+    const controls = el('div', {}, {
+        display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
+        boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
+        borderRadius: '6px', padding: '5px 8px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+    }, [
+        historyGroup,
+        makeToolbarSep(),
+        toolsGroup,
+        makeToolbarSep(),
+        viewGroup,
+        makeToolbarSep(),
+        applyExportBtn
+    ]);
+    centerControls.style.alignSelf = 'stretch';
+
+    const topBarCastShadow = el('div', {}, {
+        position: 'absolute',
+        left: '0',
+        right: '0',
+        bottom: '-15px',
+        height: '15px',
+        // Matching 11 o'clock directional lighting: softer on left corner, deeper toward right
+        background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
+        maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+        webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+        pointerEvents: 'none',
+        zIndex: '-1'
+    });
+
+    const recolorTapFill = el('div', {}, {
+        position: 'absolute',
+        inset: '0',
+        borderRadius: 'inherit',
+        backgroundColor: '#66f2ff',
+        boxShadow: '0 0 10px 1px rgba(0, 229, 255, 0.95), inset 0 0 1.5px #ffffff',
+        transformOrigin: 'top center',
+        transform: 'scaleY(0)',
+        opacity: '0',
+        transition: 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.06s ease'
+    });
+
+    const makeStripTap = () => el('div', {}, {
+        position: 'absolute',
+        bottom: '3px',
+        width: '4px',
+        height: '8px',
+        transform: 'translateX(-50%)',
+        borderRadius: '2px 2px 0 0',
+        backgroundColor: '#152c36',
+        borderTop: '1px solid #081014',
+        borderLeft: '1px solid #081014',
+        borderRight: '1px solid #3c5c6b',
+        boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
+        transition: 'border-color 0.12s ease',
+        pointerEvents: 'none',
+        zIndex: '1'
+    }, [recolorTapFill]);
+    const recolorStripTap = makeStripTap();
+
+    const modeLightFill = el('div', {}, {
+        position: 'absolute',
+        inset: '-1px',
+        borderRadius: '2px',
+        backgroundColor: '#66f2ff',
+        border: '1px solid #00b8d4',
+        boxShadow: '0 0 12px 2px rgba(0, 229, 255, 0.92), inset 0 0 2px #ffffff',
+        transformOrigin: '24% 50%',
+        transform: 'scaleX(0)',
+        opacity: '0',
+        pointerEvents: 'none'
+    });
+
+    const modeLightStrip = el('div', {}, {
+        position: 'relative',
+        width: '100%',
+        height: '4px',
+        marginTop: '3px',
+        borderRadius: '2px',
+        backgroundColor: '#152c36',
+        borderTop: '1px solid #081014',
+        borderLeft: '1px solid #081014',
+        borderRight: '1px solid #3c5c6b',
+        borderBottom: '1px solid #3c5c6b',
+        boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
+        pointerEvents: 'none'
+    }, [modeLightFill, recolorStripTap]);
+
+    function positionModeStripTaps() {
+        const stripR = modeLightStrip.getBoundingClientRect();
+        if (!stripR.width || !recolorToolBtn || !recolorToolBtn.isConnected) return;
+        const bR = recolorToolBtn.getBoundingClientRect();
+        const cx = Math.round((bR.left + bR.width * 0.5) - stripR.left);
+        const gapH = Math.max(4, Math.round(stripR.top - bR.bottom) + 1);
+        recolorStripTap.style.left = `${cx}px`;
+        recolorStripTap.style.height = `${gapH}px`;
+        modeLightFill.style.transformOrigin = `${cx}px 50%`;
+    }
+
+    let wasRecolorLit = false;
+    function syncModeLightStrip() {
+        if (!modeLightStrip) return;
+        syncFooterLegend();
+        positionModeStripTaps();
+        const isRecolor = Boolean(RecolorBar.isToolMode);
+        if (isRecolor === wasRecolorLit) return;
+        wasRecolorLit = isRecolor;
+
+        if (isRecolor) {
+            recolorStripTap.style.borderColor = '#00b8d4';
+            recolorTapFill.style.transition = 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.05s ease';
+            recolorTapFill.style.transform = 'scaleY(1)';
+            recolorTapFill.style.opacity = '1';
+
+            modeLightFill.style.transition = 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1) 0.075s, opacity 0.06s ease 0.075s';
+            modeLightFill.style.transform = 'scaleX(1)';
+            modeLightFill.style.opacity = '1';
+        } else {
+            modeLightFill.style.transition = 'transform 0.14s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.08s ease 0.07s';
+            modeLightFill.style.transform = 'scaleX(0)';
+            modeLightFill.style.opacity = '0';
+
+            recolorTapFill.style.transition = 'transform 0.07s ease 0.11s, opacity 0.06s ease 0.12s';
+            recolorTapFill.style.transform = 'scaleY(0)';
+            recolorTapFill.style.opacity = '0';
+            recolorStripTap.style.borderTopColor = '#081014';
+            recolorStripTap.style.borderLeftColor = '#081014';
+            recolorStripTap.style.borderRightColor = '#3c5c6b';
+        }
+    }
+
+    const topBar = el('div', { className: 'tp-metal-grain' }, {
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+        alignSelf: 'stretch', margin: '-10px -12px 0 -12px', boxSizing: 'border-box',
+        backgroundColor: '#3f4452',
+        backgroundImage: 'linear-gradient(170deg, #4d5363 0%, #3b404e 58%, #2e323e 100%)',
+        borderTop: '1px solid #9ea7bd',
+        borderLeft: '1px solid #8890a6',
+        borderRight: '1px solid #16181f',
+        borderBottom: '3px solid #0e1015',
+        borderRadius: '7px 7px 5px 5px',
+        padding: '10px 12px 6px 12px',
+        boxShadow: [
+            'inset 0 1px 0 rgba(255, 255, 255, 0.28)',
+            'inset 1px 0 0 rgba(255, 255, 255, 0.16)',
+            'inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+        ].join(', '),
+        position: 'relative',
+        zIndex: '5'
+    }, [
+        topBarCastShadow,
+        headerTopRow,
+        controls,
+        modeLightStrip
+    ]);
+
+    const footerLegend = el('div', {}, {
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '4px',
+        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+        fontSize: '10.5px',
+        letterSpacing: '0.2px',
+        color: '#9fb3c8',
+        backgroundColor: '#0d1015',
+        backgroundImage: 'repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0px, rgba(0, 0, 0, 0.24) 1px, transparent 1px, transparent 3px)',
+        borderTop: '1px solid #07080a',
+        borderLeft: '1px solid #07080a',
+        borderRight: '1px solid #484e5e',
+        borderBottom: '1px solid #484e5e',
+        borderRadius: '5px',
+        padding: '5px 9px',
+        height: '42px',
+        marginTop: 'auto',
+        width: topBarWidth,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.96), inset 0 0 12px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.1)',
+        textShadow: '0 0 5px rgba(159, 179, 200, 0.25)',
+        transition: 'border-color 0.18s ease, box-shadow 0.18s ease'
+    });
+
+    function syncFooterLegend() {
+        if (!footerLegend) return;
+        const makeItem = (keyText, descText, keyColor) => el('span', {}, { whiteSpace: 'nowrap' }, [
+            el('b', { text: keyText }, { color: keyColor, textShadow: `0 0 6px ${keyColor}66` }),
+            ` ${descText}`
             ]);
-            const makeRow = nodes => el('div', {}, {
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '11px', lineHeight: '1.2'
-            }, nodes);
+        const makeRow = nodes => el('div', {}, {
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '11px', lineHeight: '1.2'
+        }, nodes);
 
-            let row1;
-            let row2;
-            let rightBottomBorder = '#484e5e';
-            if (StampMode.isActive) {
-                rightBottomBorder = '#356e3d';
-                row1 = [
-                    makeItem('Click/Drag:', 'Clone Single', '#7ee87e'),
-                    makeItem('Shift+Click:', 'Clone Group', '#f2f5fc'),
-                    makeItem('Right-Click:', 'Exit Clone', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('C / Esc:', 'Exit', '#9aa2b8'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
-                : [makeItem('C / Esc:', 'Exit Clone', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866'), makeItem('Ctrl+Z / Y:', 'Undo / Redo', '#8ecae6')];
-            } else if (RecolorBar.isEditing) {
-                rightBottomBorder = '#266878';
-                row1 = [
-                    makeItem('Drag/Scroll:', 'Adjust', '#00e5ff'),
-                    makeItem('Shift:', 'Fine', '#f2f5fc'),
-                    makeItem('Right-Click Control:', 'Zero', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('Scroll Loupe:', 'Zoom (Shift Fast)', '#ffe866'), makeItem('Esc:', 'Cancel', '#ff9e80')]
-                : [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('I:', 'Inspect Before/After', '#ffe866'), makeItem('Esc:', 'Cancel Edit', '#ff9e80')];
-            } else if (RecolorBar.isArmed) {
-                rightBottomBorder = '#266878';
-                row1 = [
-                    makeItem('Click:', 'Recolor Group', '#00e5ff'),
-                    makeItem('Shift+Click:', 'Single', '#f2f5fc'),
-                    makeItem('Right-Click:', 'Disarm', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('R / Esc:', 'Disarm', '#ffd166')]
-                : [makeItem('R / Esc:', 'Disarm Recolor', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866')];
-            } else {
-                row1 = [
-                    makeItem('Click:', 'Swap Group', '#ffd700'),
-                    makeItem('Shift+Click:', 'Single', '#f2f5fc'),
-                    makeItem('Alt+Drag:', 'Clone', '#7ee87e'),
-                    makeItem('Right-Click:', 'Recolor', '#00e5ff')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
-                : [makeItem('R:', 'Recolor', '#00e5ff'), makeItem('C:', 'Clone (Shift+C Resume)', '#7ee87e'), makeItem('I:', 'Inspect', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff')];
-            }
-
-            footerLegend.style.borderRightColor = rightBottomBorder;
-            footerLegend.style.borderBottomColor = rightBottomBorder;
-            footerLegend.innerHTML = '';
-            footerLegend.append(makeRow(row1), makeRow(row2));
+        let row1;
+        let row2;
+        let rightBottomBorder = '#484e5e';
+        if (StampMode.isActive) {
+            rightBottomBorder = '#356e3d';
+            row1 = [
+                makeItem('Click/Drag:', 'Clone Single', '#7ee87e'),
+                makeItem('Shift+Click:', 'Clone Group', '#f2f5fc'),
+                makeItem('Right-Click:', 'Exit Clone', '#ffd166')
+            ];
+            row2 = isInspectMode
+                ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('C / Esc:', 'Exit', '#9aa2b8'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
+            : [makeItem('C / Esc:', 'Exit Clone', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866'), makeItem('Ctrl+Z / Y:', 'Undo / Redo', '#8ecae6')];
+        } else if (RecolorBar.isEditing) {
+            rightBottomBorder = '#266878';
+            row1 = [
+                makeItem('Drag/Scroll:', 'Adjust', '#00e5ff'),
+                makeItem('Shift:', 'Fine', '#f2f5fc'),
+                makeItem('Right-Click Control:', 'Zero', '#ffd166')
+            ];
+            row2 = isInspectMode
+                ? [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('Scroll Loupe:', 'Zoom (Shift Fast)', '#ffe866'), makeItem('Esc:', 'Cancel', '#ff9e80')]
+            : [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('I:', 'Inspect Before/After', '#ffe866'), makeItem('Esc:', 'Cancel Edit', '#ff9e80')];
+        } else if (RecolorBar.isArmed) {
+            rightBottomBorder = '#266878';
+            row1 = [
+                makeItem('Click:', 'Recolor Group', '#00e5ff'),
+                makeItem('Shift+Click:', 'Single', '#f2f5fc'),
+                makeItem('Right-Click:', 'Disarm', '#ffd166')
+            ];
+            row2 = isInspectMode
+                ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('R / Esc:', 'Disarm', '#ffd166')]
+            : [makeItem('R / Esc:', 'Disarm Recolor', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866')];
+        } else {
+            row1 = [
+                makeItem('Click:', 'Swap Group', '#ffd700'),
+                makeItem('Shift+Click:', 'Single', '#f2f5fc'),
+                makeItem('Alt+Drag:', 'Clone', '#7ee87e'),
+                makeItem('Right-Click:', 'Recolor', '#00e5ff')
+            ];
+            row2 = isInspectMode
+                ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
+            : [makeItem('R:', 'Recolor', '#00e5ff'), makeItem('C:', 'Clone (Shift+C Resume)', '#7ee87e'), makeItem('I:', 'Inspect', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff')];
         }
 
-        const lowerDeckPlate = el('div', {}, {
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-            alignSelf: 'stretch',
-            margin: '-6px -12px -9px -12px',
-            padding: '12px 12px 9px 12px',
-            boxSizing: 'border-box',
-            backgroundColor: 'transparent',
-            backgroundImage: 'none',
-            border: 'none',
-            boxShadow: 'none',
-            zIndex: '4'
-        }, [
-            canvasWrap,
-            animBar,
-            staticExtrasBar,
-            footerLegend
-        ]);
+        footerLegend.style.borderRightColor = rightBottomBorder;
+        footerLegend.style.borderBottomColor = rightBottomBorder;
+        footerLegend.innerHTML = '';
+        footerLegend.append(makeRow(row1), makeRow(row2));
+    }
 
-        const leftPane = el('div', {}, {
-            display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px',
-            width: deckTotalWidth, flexShrink: '0'
-        }, [topBar, workshopNotice, RecolorBar.bay, lowerDeckPlate]);
+    const lowerDeckPlate = el('div', {}, {
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        alignSelf: 'stretch',
+        margin: '-6px -12px -9px -12px',
+        padding: '12px 12px 9px 12px',
+        boxSizing: 'border-box',
+        backgroundColor: 'transparent',
+        backgroundImage: 'none',
+        border: 'none',
+        boxShadow: 'none',
+        zIndex: '4'
+    }, [
+        canvasWrap,
+        animBar,
+        staticExtrasBar,
+        footerLegend
+    ]);
 
-        const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
-            padding: '3px 7px', fontSize: '11px'
-        });
-        animToggleBtn.addEventListener('click', () => {
-            MapPreview.setAnimating(!MapPreview.isAnimating);
-            animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
-        });
+    const leftPane = el('div', {}, {
+        display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px',
+        width: deckTotalWidth, flexShrink: '0'
+    }, [topBar, workshopNotice, RecolorBar.bay, lowerDeckPlate]);
 
-        const cleanLabelSpan = el('span', { text: 'Clean' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-        const clutteredLabelSpan = el('span', { text: 'Cluttered' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-        const cleanBtn = el('button', { className: 'tp-btn' }, {
-            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
-            borderRadius: '4px 0 0 4px', outline: 'none'
-        }, [cleanLabelSpan]);
-        const clutteredBtn = el('button', { className: 'tp-btn' }, {
-            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
-            borderRadius: '0 4px 4px 0', marginLeft: '-1px', outline: 'none'
-        }, [clutteredLabelSpan]);
+    const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
+        padding: '3px 7px', fontSize: '11px'
+    });
+    animToggleBtn.addEventListener('click', () => {
+        MapPreview.setAnimating(!MapPreview.isAnimating);
+        animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
+    });
 
-        const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
-        }, {
-            fontSize: '11px', color: '#9ea5b8', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.2',
-            textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.12)'
-        });
+    const cleanLabelSpan = el('span', { text: 'Clean' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+    const clutteredLabelSpan = el('span', { text: 'Cluttered' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+    const cleanBtn = el('button', { className: 'tp-btn' }, {
+        height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+        borderRadius: '4px 0 0 4px', outline: 'none'
+    }, [cleanLabelSpan]);
+    const clutteredBtn = el('button', { className: 'tp-btn' }, {
+        height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+        borderRadius: '0 4px 4px 0', marginLeft: '-1px', outline: 'none'
+    }, [clutteredLabelSpan]);
 
-        function syncClutterButtons() {
-            const c = MapPreview.isCluttered;
-            const applyKeycap = (btn, active) => {
-                btn.classList.toggle('tp-btn-latched', active);
-                btn.classList.toggle('tp-btn-amber-lit', active);
-                btn.style.zIndex = active ? '0' : '1';
-                btn.style.position = 'relative';
-            };
-            applyKeycap(cleanBtn, !c);
-            applyKeycap(clutteredBtn, c);
-            previewCaption.style.visibility = c ? 'hidden' : 'visible';
-        }
-        cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
-        clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
-        syncClutterButtons();
+    const previewCaption = el('div', {
+        text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
+    }, {
+        fontSize: '11px', color: '#9ea5b8', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.2',
+        textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.12)'
+    });
 
-        const resetBallsBtn = el('button', {
-            className: 'tp-btn',
-            text: '↺',
-            title: 'Reset dragged ball positions'
-        }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
-
-        const resetBallsHint = el('div', {
-            text: '▲ Click ↺ to reset balls'
-        }, {
-            position: 'absolute',
-            top: 'calc(100% + 5px)',
-            right: '0',
-            backgroundColor: '#2b2414',
-            color: '#ffd166',
-            border: '1px solid #d4af37',
-            borderRadius: '4px',
-            padding: '3px 7px',
-            fontSize: '10.5px',
-            fontWeight: '600',
-            whiteSpace: 'nowrap',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
-            zIndex: '25',
-            pointerEvents: 'none',
-            display: 'none'
-        });
-
-        let resetBallsHintTimer = null;
-        const hideResetBallsHint = () => {
-            resetBallsHint.style.display = 'none';
-            if (resetBallsHintTimer) {
-                clearTimeout(resetBallsHintTimer);
-                resetBallsHintTimer = null;
-            }
+    function syncClutterButtons() {
+        const c = MapPreview.isCluttered;
+        const applyKeycap = (btn, active) => {
+            btn.classList.toggle('tp-btn-latched', active);
+            btn.classList.toggle('tp-btn-amber-lit', active);
+            btn.style.zIndex = active ? '0' : '1';
+            btn.style.position = 'relative';
         };
+        applyKeycap(cleanBtn, !c);
+        applyKeycap(clutteredBtn, c);
+        previewCaption.style.visibility = c ? 'hidden' : 'visible';
+    }
+    cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
+    clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
+    syncClutterButtons();
 
-        const syncResetBallsBtn = () => {
-            const shouldShow = MapPreview.isBallMoved();
-            const wasHidden = resetBallsBtn.style.display === 'none';
-            resetBallsBtn.style.display = shouldShow ? 'inline-block' : 'none';
-            if (!shouldShow) {
-                hideResetBallsHint();
-                return;
+    const resetBallsBtn = el('button', {
+        className: 'tp-btn',
+        text: '↺',
+        title: 'Reset dragged ball positions'
+    }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
+
+    const resetBallsHint = el('div', {
+        text: '▲ Click ↺ to reset balls'
+    }, {
+        position: 'absolute',
+        top: 'calc(100% + 5px)',
+        right: '0',
+        backgroundColor: '#2b2414',
+        color: '#ffd166',
+        border: '1px solid #d4af37',
+        borderRadius: '4px',
+        padding: '3px 7px',
+        fontSize: '10.5px',
+        fontWeight: '600',
+        whiteSpace: 'nowrap',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
+        zIndex: '25',
+        pointerEvents: 'none',
+        display: 'none'
+    });
+
+    let resetBallsHintTimer = null;
+    const hideResetBallsHint = () => {
+        resetBallsHint.style.display = 'none';
+        if (resetBallsHintTimer) {
+            clearTimeout(resetBallsHintTimer);
+            resetBallsHintTimer = null;
+        }
+    };
+
+    const syncResetBallsBtn = () => {
+        const shouldShow = MapPreview.isBallMoved();
+        const wasHidden = resetBallsBtn.style.display === 'none';
+        resetBallsBtn.style.display = shouldShow ? 'inline-block' : 'none';
+        if (!shouldShow) {
+            hideResetBallsHint();
+            return;
+        }
+        if (wasHidden) {
+            resetBallsBtn.classList.remove('tp-reset-balls-blink');
+            void resetBallsBtn.offsetWidth;
+            resetBallsBtn.classList.add('tp-reset-balls-blink');
+
+            let alreadySeen = false;
+            try { alreadySeen = localStorage.getItem(Config.BALL_RESET_SEEN_KEY) === 'true'; } catch (_) {}
+            if (!alreadySeen) {
+                try { localStorage.setItem(Config.BALL_RESET_SEEN_KEY, 'true'); } catch (_) {}
+                resetBallsHint.style.display = 'block';
+                if (resetBallsHintTimer) clearTimeout(resetBallsHintTimer);
+                resetBallsHintTimer = setTimeout(hideResetBallsHint, 3800);
             }
-            if (wasHidden) {
-                resetBallsBtn.classList.remove('tp-reset-balls-blink');
-                void resetBallsBtn.offsetWidth;
-                resetBallsBtn.classList.add('tp-reset-balls-blink');
+        }
+    };
 
-                let alreadySeen = false;
-                try { alreadySeen = localStorage.getItem(Config.BALL_RESET_SEEN_KEY) === 'true'; } catch (_) {}
-                if (!alreadySeen) {
-                    try { localStorage.setItem(Config.BALL_RESET_SEEN_KEY, 'true'); } catch (_) {}
-                    resetBallsHint.style.display = 'block';
-                    if (resetBallsHintTimer) clearTimeout(resetBallsHintTimer);
-                    resetBallsHintTimer = setTimeout(hideResetBallsHint, 3800);
+    resetBallsBtn.addEventListener('click', () => {
+        MapPreview.resetBalls();
+        syncResetBallsBtn();
+    });
+    syncResetBallsBtn();
+
+    const resetBallsWrap = el('div', {}, {
+        position: 'relative', display: 'inline-flex', alignItems: 'center'
+    }, [resetBallsBtn, resetBallsHint]);
+
+    const previewHeader = el('div', {}, {
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+        borderBottom: '1px solid #333', paddingBottom: '5px'
+    }, [
+        el('strong', { text: 'LIVE MAP PREVIEW' }, {
+            fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+            fontSize: '13.5px',
+            fontWeight: '800',
+            letterSpacing: '0.8px',
+            color: '#c8b472',
+            textShadow: '0 -1px 1px rgba(0, 0, 0, 0.98), 0 1px 0 rgba(255, 255, 255, 0.16)',
+            userSelect: 'none'
+        }),
+        el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
+    ]);
+
+    const previewCanvasWrap = el('div', {}, {
+        border: '1px solid #3f434e', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#121212',
+        alignSelf: 'center', lineHeight: '0',
+        boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.05)'
+    }, [MapPreview.canvas]);
+
+    lastPreviewPointer = null;
+    let pointerDownPos = null;
+    let isDraggingPreview = false;
+    let suppressNextClick = false;
+    let pendingDragBall = null;
+    let pendingDragOffset = null;
+
+    MapPreview.canvas.style.cursor = 'pointer';
+    let cachedPreviewRect = null;
+    const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
+    MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
+
+    const updatePreviewHover = e => {
+        if (isDraggingPreview || MapPreview.isDraggingBall) return;
+        State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+        const rect = getPreviewRect();
+        const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+        const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
+        const overBall = Boolean(MapPreview.findBallAt(px, py));
+
+        const altClone = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
+        MapPreview.canvas.style.cursor = (StampMode.isActive || altClone)
+            ? StampMode.cursor
+        : (RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer'));
+        State.previewHoveredTarget = hit;
+        MapPreview.setHoveredTile(hit ? hit.highlight : null);
+        redrawMainCanvas();
+        refreshAnimHighlights();
+
+        if (!hit || !isInspectMode) {
+            tooltip.style.display = 'none';
+            tooltip.style.left = '-9999px';
+            return;
+        }
+
+        renderPreviewInspectTooltip(hit, overBall, e);
+    };
+
+    async function renderPreviewInspectTooltip(hit, overBall, e) {
+        tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
+        tooltip.innerHTML = '';
+
+        if (hit.kind === 'cells') {
+            const uniquePacks = new Set(hit.cells.map(([x, y]) => {
+                const val = State.cellAssignments[`${x},${y}`];
+                return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+            }));
+            const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
+
+            const leftSpace = previewCanvasWrap.getBoundingClientRect().left - 40;
+            const maxDim = Math.max(240, Math.min(leftSpace, window.innerHeight * 0.78));
+            const zoomScale = CanvasEngine.getPreviewScale(hit.cells, maxDim, inspectZoom);
+            const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
+            if (zoomScale < inspectZoom) {
+                inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
+            }
+
+            tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, zoomScale, atMax));
+
+            const previewCanvas = CanvasEngine.renderCellsPreview(hit.cells, CanvasEngine.compositeCanvas, zoomScale);
+            previewCanvas.style.border = '1px solid #444';
+            previewCanvas.style.backgroundColor = '#1e1e1e';
+            tooltip.appendChild(previewCanvas);
+        } else if (hit.kind === 'extra') {
+            const resolvedList = await Promise.all(hit.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+            const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+            const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
+
+            const baseW = hit.isStatic ? (hit.file === 'splats.png' ? 168 : 48) : (hit.isSingle ? (hit.initialScope ? 40 : 86) : 216);
+            const maxZ = getMaxExtraZoom(baseW, 44, true);
+            if (inspectZoom > maxZ) inspectZoom = maxZ;
+            tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, inspectZoom, inspectZoom >= maxZ));
+
+            const firstRes = resolvedList[0];
+            if (firstRes?.img) {
+                if (hit.isStatic) {
+                    const isSplats = hit.file === 'splats.png';
+                    const hPx = Math.round(48 * inspectZoom);
+                    const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
+                    tooltip.appendChild(el('img', { src: firstRes.url }, {
+                        width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
+                        border: '1px solid #444', background: '#1e1e1e'
+                    }));
+                } else if (hit.isSingle) {
+                    const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                    const rowChildren = [];
+                    if (hit.initialScope !== 'cooldown') {
+                        const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                        setSafeBgUrl(active, firstRes.url);
+                        rowChildren.push(active);
+                    }
+                    if (hit.initialScope !== 'active') {
+                        const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                        setSafeBgUrl(inactive, firstRes.url);
+                        rowChildren.push(inactive);
+                    }
+                    tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
+                } else {
+                    const pxSize = `${Math.round(32 * inspectZoom)}px`;
+                    const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
+                    hit.items.forEach((it, idx) => {
+                        const res = resolvedList[idx];
+                        const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                        if (!res?.img) {
+                            col.appendChild(el('div', { text: 'Default' }, {
+                                width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                            }));
+                        } else {
+                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(a, res.url);
+                            setSafeBgUrl(b, res.url);
+                            col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
+                        }
+                        col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                        pairsRow.appendChild(col);
+                    });
+                    tooltip.appendChild(pairsRow);
                 }
             }
-        };
+        }
 
-        resetBallsBtn.addEventListener('click', () => {
-            MapPreview.resetBalls();
-            syncResetBallsBtn();
-        });
-        syncResetBallsBtn();
+        if (overBall) {
+            tooltip.appendChild(el('div', { text: 'Drag ball to test collisions & speed wake' }, {
+                fontSize: '10px', color: '#888', textAlign: 'center'
+            }));
+        }
 
-        const resetBallsWrap = el('div', {}, {
-            position: 'relative', display: 'inline-flex', alignItems: 'center'
-        }, [resetBallsBtn, resetBallsHint]);
+        tooltip.style.visibility = 'hidden';
+        tooltip.style.display = 'flex';
+        positionTooltip(e);
+    }
 
-        const previewHeader = el('div', {}, {
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-            borderBottom: '1px solid #333', paddingBottom: '5px'
-        }, [
-            el('strong', { text: 'LIVE MAP PREVIEW' }, {
-                fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
-                fontSize: '13.5px',
-                fontWeight: '800',
-                letterSpacing: '0.8px',
-                color: '#c8b472',
-                textShadow: '0 -1px 1px rgba(0, 0, 0, 0.98), 0 1px 0 rgba(255, 255, 255, 0.16)',
-                userSelect: 'none'
-            }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
-        ]);
+    let previewWheelRaf = false;
+    MapPreview.canvas.addEventListener('wheel', e => {
+        if (!isInspectMode || !State.previewHoveredTarget) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = e.deltaY < 0 ? 1 : -1;
+        const step = e.shiftKey ? 2.0 : 0.5;
+        if (e.shiftKey) bumpShiftWheelLock();
+        const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
+        if (nextZoom === inspectZoom) return;
+        inspectZoom = nextZoom;
 
-        const previewCanvasWrap = el('div', {}, {
-            border: '1px solid #3f434e', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#121212',
-            alignSelf: 'center', lineHeight: '0',
-            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.05)'
-        }, [MapPreview.canvas]);
-
-        lastPreviewPointer = null;
-        let pointerDownPos = null;
-        let isDraggingPreview = false;
-        let suppressNextClick = false;
-        let pendingDragBall = null;
-        let pendingDragOffset = null;
-
-        MapPreview.canvas.style.cursor = 'pointer';
-        let cachedPreviewRect = null;
-        const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
-        MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
-
-        const updatePreviewHover = e => {
-            if (isDraggingPreview || MapPreview.isDraggingBall) return;
-            State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            const rect = getPreviewRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
+        const coords = { clientX: e.clientX, clientY: e.clientY };
+        if (previewWheelRaf) return;
+        previewWheelRaf = true;
+        requestAnimationFrame(() => {
+            previewWheelRaf = false;
+            if (!isInspectMode || !State.previewHoveredTarget) return;
+            const rect = MapPreview.canvas.getBoundingClientRect();
+            const px = (coords.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+            const py = (coords.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
             const overBall = Boolean(MapPreview.findBallAt(px, py));
+            renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, coords);
+        });
+    }, { passive: false });
 
-            const altClone = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
-            MapPreview.canvas.style.cursor = (StampMode.isActive || altClone)
-                ? StampMode.cursor
-            : (RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer'));
-            State.previewHoveredTarget = hit;
-            MapPreview.setHoveredTile(hit ? hit.highlight : null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
+    MapPreview.canvas.addEventListener('mouseleave', () => {
+        lastPreviewPointer = null;
+        State.previewHoveredTarget = null;
+        MapPreview.setHoveredTile(null);
+        redrawMainCanvas();
+        refreshAnimHighlights();
+        tooltip.style.display = 'none';
+        tooltip.style.left = '-9999px';
+    });
 
-            if (!hit || !isInspectMode) {
+    MapPreview.canvas.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        cachedPreviewRect = MapPreview.canvas.getBoundingClientRect();
+        const rect = cachedPreviewRect;
+        const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+        pointerDownPos = { x: e.clientX, y: e.clientY };
+        isDraggingPreview = false;
+        suppressNextClick = false;
+        pendingDragBall = (StampMode.isActive || e.altKey) ? null : MapPreview.findBallAt(px, py);
+        pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
+        if (pendingDragBall) MapPreview.canvas.setPointerCapture(e.pointerId);
+    });
+
+    MapPreview.canvas.addEventListener('pointermove', e => {
+        const rect = getPreviewRect();
+        const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+
+        if (pointerDownPos && !isDraggingPreview) {
+            if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) >= 5) {
+                isDraggingPreview = true;
+                suppressNextClick = true;
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
-                return;
-            }
-
-            renderPreviewInspectTooltip(hit, overBall, e);
-        };
-
-        async function renderPreviewInspectTooltip(hit, overBall, e) {
-            tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
-            tooltip.innerHTML = '';
-
-            if (hit.kind === 'cells') {
-                const uniquePacks = new Set(hit.cells.map(([x, y]) => {
-                    const val = State.cellAssignments[`${x},${y}`];
-                    return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
-                }));
-                const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
-
-                const leftSpace = previewCanvasWrap.getBoundingClientRect().left - 40;
-                const maxDim = Math.max(240, Math.min(leftSpace, window.innerHeight * 0.78));
-                const zoomScale = CanvasEngine.getPreviewScale(hit.cells, maxDim, inspectZoom);
-                const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
-                if (zoomScale < inspectZoom) {
-                    inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
-                }
-
-                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, zoomScale, atMax));
-
-                const previewCanvas = CanvasEngine.renderCellsPreview(hit.cells, CanvasEngine.compositeCanvas, zoomScale);
-                previewCanvas.style.border = '1px solid #444';
-                previewCanvas.style.backgroundColor = '#1e1e1e';
-                tooltip.appendChild(previewCanvas);
-            } else if (hit.kind === 'extra') {
-                const resolvedList = await Promise.all(hit.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
-                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
-                const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
-
-                const baseW = hit.isStatic ? (hit.file === 'splats.png' ? 168 : 48) : (hit.isSingle ? (hit.initialScope ? 40 : 86) : 216);
-                const maxZ = getMaxExtraZoom(baseW, 44, true);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, inspectZoom, inspectZoom >= maxZ));
-
-                const firstRes = resolvedList[0];
-                if (firstRes?.img) {
-                    if (hit.isStatic) {
-                        const isSplats = hit.file === 'splats.png';
-                        const hPx = Math.round(48 * inspectZoom);
-                        const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
-                        tooltip.appendChild(el('img', { src: firstRes.url }, {
-                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
-                            border: '1px solid #444', background: '#1e1e1e'
-                        }));
-                    } else if (hit.isSingle) {
-                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
-                        const rowChildren = [];
-                        if (hit.initialScope !== 'cooldown') {
-                            const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(active, firstRes.url);
-                            rowChildren.push(active);
-                        }
-                        if (hit.initialScope !== 'active') {
-                            const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(inactive, firstRes.url);
-                            rowChildren.push(inactive);
-                        }
-                        tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
-                    } else {
-                        const pxSize = `${Math.round(32 * inspectZoom)}px`;
-                        const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
-                        hit.items.forEach((it, idx) => {
-                            const res = resolvedList[idx];
-                            const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
-                            if (!res?.img) {
-                                col.appendChild(el('div', { text: 'Default' }, {
-                                    width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
-                                }));
-                            } else {
-                                const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                                const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                                setSafeBgUrl(a, res.url);
-                                setSafeBgUrl(b, res.url);
-                                col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
-                            }
-                            col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
-                            pairsRow.appendChild(col);
-                        });
-                        tooltip.appendChild(pairsRow);
-                    }
+                if (pendingDragBall && pendingDragOffset) {
+                    MapPreview.beginBallDrag(pendingDragBall, pendingDragBall.x + pendingDragOffset.x, pendingDragBall.y + pendingDragOffset.y);
+                    MapPreview.canvas.style.cursor = 'grabbing';
                 }
             }
-
-            if (overBall) {
-                tooltip.appendChild(el('div', { text: 'Drag ball to test collisions & speed wake' }, {
-                    fontSize: '10px', color: '#888', textAlign: 'center'
-                }));
-            }
-
-            tooltip.style.visibility = 'hidden';
-            tooltip.style.display = 'flex';
-            positionTooltip(e);
         }
 
-        let previewWheelRaf = false;
-        MapPreview.canvas.addEventListener('wheel', e => {
-            if (!isInspectMode || !State.previewHoveredTarget) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const dir = e.deltaY < 0 ? 1 : -1;
-            const step = e.shiftKey ? 2.0 : 0.5;
-            if (e.shiftKey) bumpShiftWheelLock();
-            const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
-            if (nextZoom === inspectZoom) return;
-            inspectZoom = nextZoom;
+        if (MapPreview.isDraggingBall) {
+            MapPreview.updateBallDrag(px, py);
+            syncResetBallsBtn();
+            return;
+        }
 
-            const coords = { clientX: e.clientX, clientY: e.clientY };
-            if (previewWheelRaf) return;
-            previewWheelRaf = true;
-            requestAnimationFrame(() => {
-                previewWheelRaf = false;
-                if (!isInspectMode || !State.previewHoveredTarget) return;
-                const rect = MapPreview.canvas.getBoundingClientRect();
-                const px = (coords.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-                const py = (coords.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-                const overBall = Boolean(MapPreview.findBallAt(px, py));
-                renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, coords);
-            });
-        }, { passive: false });
+        lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+        updatePreviewHover(e);
+    });
 
-        MapPreview.canvas.addEventListener('mouseleave', () => {
-            lastPreviewPointer = null;
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-        });
+    const endPreviewPointer = e => {
+        if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
+            MapPreview.canvas.releasePointerCapture(e.pointerId);
+        }
+        if (MapPreview.isDraggingBall) {
+            MapPreview.endBallDrag();
+            syncResetBallsBtn();
+            MapPreview.canvas.style.cursor = 'pointer';
+        }
+        pendingDragBall = null;
+        pendingDragOffset = null;
+        pointerDownPos = null;
+        isDraggingPreview = false;
+    };
 
-        MapPreview.canvas.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            cachedPreviewRect = MapPreview.canvas.getBoundingClientRect();
-            const rect = cachedPreviewRect;
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            pointerDownPos = { x: e.clientX, y: e.clientY };
-            isDraggingPreview = false;
+    MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
+    MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
+    MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
+
+    MapPreview.canvas.addEventListener('click', e => {
+        e.stopPropagation();
+        if (suppressNextClick) {
             suppressNextClick = false;
-            pendingDragBall = (StampMode.isActive || e.altKey) ? null : MapPreview.findBallAt(px, py);
-            pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
-            if (pendingDragBall) MapPreview.canvas.setPointerCapture(e.pointerId);
-        });
+            return;
+        }
+        State.isShiftHeld = e.shiftKey;
+        const rect = MapPreview.canvas.getBoundingClientRect();
+        const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+        const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
+        if (!hit) return;
 
-        MapPreview.canvas.addEventListener('pointermove', e => {
-            const rect = getPreviewRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+        State.previewHoveredTarget = null;
+        MapPreview.setHoveredTile(null);
+        redrawMainCanvas();
+        refreshAnimHighlights();
+        tooltip.style.display = 'none';
+        tooltip.style.left = '-9999px';
 
-            if (pointerDownPos && !isDraggingPreview) {
-                if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) >= 5) {
-                    isDraggingPreview = true;
-                    suppressNextClick = true;
-                    State.previewHoveredTarget = null;
-                    MapPreview.setHoveredTile(null);
-                    redrawMainCanvas();
-                    refreshAnimHighlights();
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    if (pendingDragBall && pendingDragOffset) {
-                        MapPreview.beginBallDrag(pendingDragBall, pendingDragBall.x + pendingDragOffset.x, pendingDragBall.y + pendingDragOffset.y);
-                        MapPreview.canvas.style.cursor = 'grabbing';
-                    }
-                }
-            }
-
-            if (MapPreview.isDraggingBall) {
-                MapPreview.updateBallDrag(px, py);
-                syncResetBallsBtn();
-                return;
-            }
-
-            lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
-            updatePreviewHover(e);
-        });
-
-        const endPreviewPointer = e => {
-            if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
-                MapPreview.canvas.releasePointerCapture(e.pointerId);
-            }
-            if (MapPreview.isDraggingBall) {
-                MapPreview.endBallDrag();
-                syncResetBallsBtn();
-                MapPreview.canvas.style.cursor = 'pointer';
-            }
-            pendingDragBall = null;
-            pendingDragOffset = null;
-            pointerDownPos = null;
-            isDraggingPreview = false;
-        };
-
-        MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
-        MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
-        MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
-
-        MapPreview.canvas.addEventListener('click', e => {
-            e.stopPropagation();
-            if (suppressNextClick) {
-                suppressNextClick = false;
-                return;
-            }
-            State.isShiftHeld = e.shiftKey;
-            const rect = MapPreview.canvas.getBoundingClientRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
-            if (!hit) return;
-
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-
-            if (hit.kind === 'cells') {
-                if (StampMode.isActive) {
-                    StampMode.stampTarget({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (e.altKey) {
-                    triggerAltClone({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (RecolorBar.isToolMode) {
-                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                Dialogs.openCellsPickerSubwindow(
-                    hit.id,
-                    hit.title,
-                    hit.cells,
-                    () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
-                );
-            } else if (hit.kind === 'extra') {
-                if (StampMode.isActive) {
-                    StampMode.stampTarget({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (e.altKey) {
-                    triggerAltClone({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (RecolorBar.isToolMode) {
-                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                Dialogs.openExtraPickerSubwindow(
-                    hit.title,
-                    hit.items,
-                    hit.isStatic,
-                    () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
-                );
-            }
-        });
-
-        MapPreview.canvas.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
+        if (hit.kind === 'cells') {
             if (StampMode.isActive) {
-                StampMode.exit();
+                StampMode.stampTarget({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
                 return;
             }
-            if (RecolorBar.isArmed) {
-                RecolorBar.setToolMode(false);
+            if (e.altKey) {
+                triggerAltClone({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
                 return;
             }
-            State.isShiftHeld = e.shiftKey;
-            const rect = MapPreview.canvas.getBoundingClientRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
-            if (!hit) return;
-
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-
-            if (hit.kind === 'cells') {
+            if (RecolorBar.isToolMode) {
                 RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-            } else if (hit.kind === 'extra') {
-                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                return;
             }
-        });
+            Dialogs.openCellsPickerSubwindow(
+                hit.id,
+                hit.title,
+                hit.cells,
+                () => syncAllUI(true),
+                () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
+            );
+        } else if (hit.kind === 'extra') {
+            if (StampMode.isActive) {
+                StampMode.stampTarget({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+            if (e.altKey) {
+                triggerAltClone({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+            if (RecolorBar.isToolMode) {
+                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+            Dialogs.openExtraPickerSubwindow(
+                hit.title,
+                hit.items,
+                hit.isStatic,
+                () => syncAllUI(true),
+                () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
+            );
+        }
+    });
 
-        const TABLET_FULL_W = MapPreview.canvas.width + 26;
+    MapPreview.canvas.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (StampMode.isActive) {
+            StampMode.exit();
+            return;
+        }
+        if (RecolorBar.isArmed) {
+            RecolorBar.setToolMode(false);
+            return;
+        }
+        State.isShiftHeld = e.shiftKey;
+        const rect = MapPreview.canvas.getBoundingClientRect();
+        const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+        const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
+        if (!hit) return;
 
-        const previewTabletBody = el('div', {}, {
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: '6px',
-            width: `${TABLET_FULL_W}px`,
-            backgroundColor: '#23262f',
-            backgroundImage: 'linear-gradient(175deg, #2a2e38 0%, #1e2129 100%)',
-            borderTop: '1px solid #4c5263',
-            borderRight: '1px solid #16181f',
-            borderBottom: '1px solid #12141a',
-            borderLeft: 'none',
-            borderRadius: '0 6px 6px 0',
-            padding: '10px 10px 9px 14px',
-            boxShadow: [
-                'inset 12px 0 18px -8px rgba(0, 0, 0, 0.95)',
-                'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
-                'inset 0 -1px 0 rgba(0, 0, 0, 0.6)',
-                '14px 18px 38px rgba(0, 0, 0, 0.85)'
-            ].join(', '),
-            boxSizing: 'border-box',
-            flexShrink: '0',
-            transform: isPreviewOpenInit ? 'translateX(0)' : 'translateX(-100%)',
-            transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
-        }, [previewHeader, previewCanvasWrap, previewCaption]);
+        State.previewHoveredTarget = null;
+        MapPreview.setHoveredTile(null);
+        redrawMainCanvas();
+        refreshAnimHighlights();
+        tooltip.style.display = 'none';
+        tooltip.style.left = '-9999px';
 
-        const rightPreviewPane = el('div', {}, {
-            display: 'flex',
-            overflow: 'hidden',
-            flexShrink: '0',
-            padding: '18px 0 24px 0',
-            margin: '-18px 0 -24px 0',
-            maxWidth: isPreviewOpenInit ? `${TABLET_FULL_W}px` : '0px',
-            opacity: isPreviewOpenInit ? '1' : '0',
-            pointerEvents: isPreviewOpenInit ? 'auto' : 'none',
-            transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease ' + (isPreviewOpenInit ? '0s' : '0.16s')
-        }, [previewTabletBody]);
+        if (hit.kind === 'cells') {
+            RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+        } else if (hit.kind === 'extra') {
+            RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+        }
+    });
 
-        const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
-            fontSize: '11px',
-            fontWeight: '700',
-            color: '#c2c9db',
-            lineHeight: '1',
-            pointerEvents: 'none',
-            textShadow: '0 1px 2px rgba(0, 0, 0, 0.9)'
-        });
+    const TABLET_FULL_W = MapPreview.canvas.width + 26;
 
-        const knurledPad = el('div', {}, {
-            width: '10px',
-            height: '96px',
-            borderRadius: '3px',
-            backgroundColor: '#16181f',
-            backgroundImage: [
-                'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
-                'radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px)'
-            ].join(', '),
-            backgroundSize: '4px 4px',
-            backgroundPosition: '0 0, 2px 2px',
-            border: '1px solid #0b0c10',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.14)',
-            pointerEvents: 'none'
-        });
+    const previewTabletBody = el('div', {}, {
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        gap: '6px',
+        width: `${TABLET_FULL_W}px`,
+        backgroundColor: '#23262f',
+        backgroundImage: 'linear-gradient(175deg, #2a2e38 0%, #1e2129 100%)',
+        borderTop: '1px solid #4c5263',
+        borderRight: '1px solid #16181f',
+        borderBottom: '1px solid #12141a',
+        borderLeft: 'none',
+        borderRadius: '0 6px 6px 0',
+        padding: '10px 10px 9px 14px',
+        boxShadow: [
+            'inset 12px 0 18px -8px rgba(0, 0, 0, 0.95)',
+            'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+            'inset 0 -1px 0 rgba(0, 0, 0, 0.6)',
+            '14px 18px 38px rgba(0, 0, 0, 0.85)'
+        ].join(', '),
+        boxSizing: 'border-box',
+        flexShrink: '0',
+        transform: isPreviewOpenInit ? 'translateX(0)' : 'translateX(-100%)',
+        transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+    }, [previewHeader, previewCanvasWrap, previewCaption]);
 
-        const tabletGripTab = el('div', {
-            title: isPreviewOpenInit ? 'Click or swipe left to retract Live Map Preview' : 'Click or swipe right to pull out Live Map Preview'
-        }, {
-            position: 'relative',
-            zIndex: '3',
-            width: '21px',
-            height: '148px',
-            marginLeft: '-2px',
-            borderRadius: '0 10px 10px 0',
-            backgroundColor: '#282c36',
-            backgroundImage: 'linear-gradient(90deg, #21242d 0%, #353a47 42%, #262a34 100%)',
-            borderTop: '1px solid #6b7388',
-            borderRight: '1px solid #14161d',
-            borderBottom: '1px solid #101217',
-            borderLeft: '1px solid #181a22',
-            boxShadow: [
-                '6px 10px 22px rgba(0, 0, 0, 0.85)',
-                'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
-                'inset -1px 0 0 rgba(255, 255, 255, 0.1)',
-                'inset 0 -1px 2px rgba(0, 0, 0, 0.65)'
-            ].join(', '),
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '7px',
-            cursor: 'grab',
-            pointerEvents: 'auto',
-            flexShrink: '0',
-            userSelect: 'none',
-            touchAction: 'none'
-        }, [gripChevron, knurledPad]);
+    const rightPreviewPane = el('div', {}, {
+        display: 'flex',
+        overflow: 'hidden',
+        flexShrink: '0',
+        padding: '18px 0 24px 0',
+        margin: '-18px 0 -24px 0',
+        maxWidth: isPreviewOpenInit ? `${TABLET_FULL_W}px` : '0px',
+        opacity: isPreviewOpenInit ? '1' : '0',
+        pointerEvents: isPreviewOpenInit ? 'auto' : 'none',
+        transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease ' + (isPreviewOpenInit ? '0s' : '0.16s')
+    }, [previewTabletBody]);
 
-        tabletGripTab.addEventListener('mouseenter', () => {
-            gripChevron.style.color = '#ffd700';
-            tabletGripTab.style.borderColor = '#6b738a';
-        });
-        tabletGripTab.addEventListener('mouseleave', () => {
-            gripChevron.style.color = '#c2c9db';
-            tabletGripTab.style.borderTopColor = '#6b7388';
-            tabletGripTab.style.borderRightColor = '#14161d';
-            tabletGripTab.style.borderBottomColor = '#101217';
-            tabletGripTab.style.borderLeftColor = '#181a22';
-        });
+    const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
+        fontSize: '11px',
+        fontWeight: '700',
+        color: '#c2c9db',
+        lineHeight: '1',
+        pointerEvents: 'none',
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.9)'
+    });
 
-        const syncPreviewVisibility = async open => {
-            isPreviewOpen = open;
-            invalidateCanvasRects(360);
-            syncPreviewButtonStyle();
-            StampMode.syncLayout(isInspectMode);
-            gripChevron.textContent = open ? '◂' : '▸';
-            tabletGripTab.title = open
-                ? 'Click or swipe left to retract Live Map Preview'
-            : 'Click or swipe right to pull out Live Map Preview';
-            try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
-            if (open) {
+    const knurledPad = el('div', {}, {
+        width: '10px',
+        height: '96px',
+        borderRadius: '3px',
+        backgroundColor: '#16181f',
+        backgroundImage: [
+            'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
+            'radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px)'
+        ].join(', '),
+        backgroundSize: '4px 4px',
+        backgroundPosition: '0 0, 2px 2px',
+        border: '1px solid #0b0c10',
+        boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.14)',
+        pointerEvents: 'none'
+    });
+
+    const tabletGripTab = el('div', {
+        title: isPreviewOpenInit ? 'Click or swipe left to retract Live Map Preview' : 'Click or swipe right to pull out Live Map Preview'
+    }, {
+        position: 'relative',
+        zIndex: '3',
+        width: '21px',
+        height: '148px',
+        marginLeft: '-2px',
+        borderRadius: '0 10px 10px 0',
+        backgroundColor: '#282c36',
+        backgroundImage: 'linear-gradient(90deg, #21242d 0%, #353a47 42%, #262a34 100%)',
+        borderTop: '1px solid #6b7388',
+        borderRight: '1px solid #14161d',
+        borderBottom: '1px solid #101217',
+        borderLeft: '1px solid #181a22',
+        boxShadow: [
+            '6px 10px 22px rgba(0, 0, 0, 0.85)',
+            'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
+            'inset -1px 0 0 rgba(255, 255, 255, 0.1)',
+            'inset 0 -1px 2px rgba(0, 0, 0, 0.65)'
+        ].join(', '),
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '7px',
+        cursor: 'grab',
+        pointerEvents: 'auto',
+        flexShrink: '0',
+        userSelect: 'none',
+        touchAction: 'none'
+    }, [gripChevron, knurledPad]);
+
+    tabletGripTab.addEventListener('mouseenter', () => {
+        gripChevron.style.color = '#ffd700';
+        tabletGripTab.style.borderColor = '#6b738a';
+    });
+    tabletGripTab.addEventListener('mouseleave', () => {
+        gripChevron.style.color = '#c2c9db';
+        tabletGripTab.style.borderTopColor = '#6b7388';
+        tabletGripTab.style.borderRightColor = '#14161d';
+        tabletGripTab.style.borderBottomColor = '#101217';
+        tabletGripTab.style.borderLeftColor = '#181a22';
+    });
+
+    const syncPreviewVisibility = async open => {
+        isPreviewOpen = open;
+        invalidateCanvasRects(360);
+        syncPreviewButtonStyle();
+        StampMode.syncLayout(isInspectMode);
+        gripChevron.textContent = open ? '◂' : '▸';
+        tabletGripTab.title = open
+            ? 'Click or swipe left to retract Live Map Preview'
+        : 'Click or swipe right to pull out Live Map Preview';
+        try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
+        if (open) {
+            await MapPreview.refreshExtras();
+            MapPreview.render();
+            MapPreview.startLoop();
+            rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
+            previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+            rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
+            rightPreviewPane.style.opacity = '1';
+            rightPreviewPane.style.pointerEvents = 'auto';
+            previewTabletBody.style.transform = 'translateX(0)';
+        } else {
+            rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
+            previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+            rightPreviewPane.style.maxWidth = '0px';
+            rightPreviewPane.style.opacity = '0';
+            rightPreviewPane.style.pointerEvents = 'none';
+            previewTabletBody.style.transform = 'translateX(-100%)';
+            MapPreview.stopLoop();
+        }
+    };
+
+    let gripDrag = null;
+    tabletGripTab.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        gripDrag = {
+            startX: e.clientX,
+            startOpen: isPreviewOpen,
+            moved: false,
+            lastRatio: isPreviewOpen ? 1 : 0
+        };
+        tabletGripTab.style.cursor = 'grabbing';
+        tabletGripTab.setPointerCapture(e.pointerId);
+    });
+
+    tabletGripTab.addEventListener('pointermove', async e => {
+        if (!gripDrag) return;
+        const dx = e.clientX - gripDrag.startX;
+        if (!gripDrag.moved && Math.abs(dx) >= 6) {
+            gripDrag.moved = true;
+            rightPreviewPane.style.transition = 'none';
+            previewTabletBody.style.transition = 'none';
+            rightPreviewPane.style.opacity = '1';
+            if (!gripDrag.startOpen) {
                 await MapPreview.refreshExtras();
                 MapPreview.render();
                 MapPreview.startLoop();
-                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
-                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-                rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
-                rightPreviewPane.style.opacity = '1';
-                rightPreviewPane.style.pointerEvents = 'auto';
-                previewTabletBody.style.transform = 'translateX(0)';
-            } else {
-                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
-                previewTabletBody.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-                rightPreviewPane.style.maxWidth = '0px';
-                rightPreviewPane.style.opacity = '0';
-                rightPreviewPane.style.pointerEvents = 'none';
-                previewTabletBody.style.transform = 'translateX(-100%)';
-                MapPreview.stopLoop();
             }
-        };
-
-        let gripDrag = null;
-        tabletGripTab.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            gripDrag = {
-                startX: e.clientX,
-                startOpen: isPreviewOpen,
-                moved: false,
-                lastRatio: isPreviewOpen ? 1 : 0
-            };
-            tabletGripTab.style.cursor = 'grabbing';
-            tabletGripTab.setPointerCapture(e.pointerId);
-        });
-
-        tabletGripTab.addEventListener('pointermove', async e => {
-            if (!gripDrag) return;
-            const dx = e.clientX - gripDrag.startX;
-            if (!gripDrag.moved && Math.abs(dx) >= 6) {
-                gripDrag.moved = true;
-                rightPreviewPane.style.transition = 'none';
-                previewTabletBody.style.transition = 'none';
-                rightPreviewPane.style.opacity = '1';
-                if (!gripDrag.startOpen) {
-                    await MapPreview.refreshExtras();
-                    MapPreview.render();
-                    MapPreview.startLoop();
-                }
-            }
-            if (!gripDrag.moved) return;
-
-            const baseW = gripDrag.startOpen ? TABLET_FULL_W : 0;
-            const curW = Math.max(0, Math.min(TABLET_FULL_W, baseW + dx));
-            const ratio = curW / TABLET_FULL_W;
-            gripDrag.lastRatio = ratio;
-            rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
-            previewTabletBody.style.transform = `translateX(${((ratio - 1) * 100).toFixed(2)}%)`;
-            StampMode.redrawConduit();
-        });
-
-        endGripSwipe = e => {
-            if (!gripDrag) return;
-            if (e?.pointerId !== undefined && tabletGripTab.hasPointerCapture?.(e.pointerId)) {
-                tabletGripTab.releasePointerCapture(e.pointerId);
-            }
-            const { moved, startOpen, lastRatio } = gripDrag;
-            gripDrag = null;
-            tabletGripTab.style.cursor = 'grab';
-
-            if (!moved) {
-                syncPreviewVisibility(!startOpen);
-                return;
-            }
-            const nextOpen = startOpen ? (lastRatio > 0.78) : (lastRatio > 0.18);
-            syncPreviewVisibility(nextOpen);
-        };
-        tabletGripTab.addEventListener('pointerup', endGripSwipe);
-        tabletGripTab.addEventListener('pointercancel', endGripSwipe);
-        tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
-
-        previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
-        previewToggleBtn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!isPreviewOpen) syncPreviewVisibility(true);
-            MapPreview.setCluttered(!MapPreview.isCluttered);
-            syncClutterButtons();
-            if (typeof previewToggleBtn.animate === 'function') {
-                previewToggleBtn.animate([
-                    { transform: 'scale(0.95)', filter: 'brightness(1.45)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), 0 0 10px 1px rgba(255, 215, 0, 0.55)' },
-                    { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)' }
-                ], { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-            }
-        });
-
-        modal.append(leftPane);
-
-        const workshopAssembly = el('div', {}, {
-            display: 'flex',
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexShrink: '0',
-            maxWidth: '98vw',
-            maxHeight: '96vh',
-            pointerEvents: 'none'
-        }, [
-            el('div', {}, { position: 'relative', zIndex: '5', display: 'flex', maxHeight: '96vh', pointerEvents: 'auto' }, [modalBevelShell, StampMode.drawer]),
-            el('div', {}, { position: 'relative', zIndex: '1', marginLeft: '-3px', display: 'flex', alignItems: 'center' }, [rightPreviewPane]),
-            tabletGripTab,
-            StampMode.spacer
-        ]);
-
-        workshopAssembly.style.visibility = 'hidden';
-        StampMode.conduit.style.visibility = 'hidden';
-        backdrop.append(workshopAssembly, StampMode.conduit);
-        document.body.appendChild(backdrop);
-
-        const resolveDraftTarget = draftKey => {
-            if (!draftKey) return null;
-            if (draftKey.startsWith('cells:')) {
-                const coords = draftKey.slice(6).split(';').filter(Boolean).map(s => s.split(',').map(Number));
-                if (!coords.length) return null;
-                if (coords.length === 1) {
-                    const [x, y] = coords[0];
-                    const title = Config.SINGLE_TILE_NAMES[`${x},${y}`]
-                    || (x < 12 ? `Wall Tile (Row ${y + 1}, Col ${x + 1})` : `Tile (Row ${y + 1}, Col ${x + 1})`);
-                    return { kind: 'cells', id: `single_${x}_${y}`, title, cells: coords };
-                }
-                const matchedGroup = Config.EXACT_GROUPS.find(g => g.cells.length === coords.length && g.cells.every(([gx, gy]) => coords.some(([cx, cy]) => cx === gx && cy === gy)));
-                return { kind: 'cells', id: matchedGroup?.id || 'custom_cells', title: matchedGroup?.name || 'Custom Selection', cells: coords };
-            }
-            if (draftKey.startsWith('extra:')) {
-                const files = draftKey.slice(6).split(';').filter(Boolean);
-                if (!files.length) return null;
-                const matchedAnim = Config.ANIMATED_GROUPS.find(g => g.items.length === files.length && g.items.every(it => files.includes(it.file)));
-                if (matchedAnim) return { kind: 'extra', title: matchedAnim.name, items: matchedAnim.items };
-                const allExtras = Config.ALL_EXTRA_ITEMS;
-                const items = files.map(f => allExtras.find(it => it.file === f)).filter(Boolean);
-                if (!items.length) return null;
-                return { kind: 'extra', title: items.length === 1 ? items[0].label : 'Extras', items };
-            }
-            return null;
-        };
-
-        await syncAllUI(false);
-        HistoryManager.push();
-        if (initialShare && (typeof initialShare === 'string' || typeof initialShare.code === 'string')) {
-            const shareObj = typeof initialShare === 'string' ? { code: initialShare, name: null } : initialShare;
-            const res = await Dialogs.applyMixShareCode(shareObj.code, () => syncAllUI(true), shareObj.name);
-            if (!res.ok) {
-                showWorkshopNotice(res.error);
-            } else {
-                const resolvedName = shareObj.name || State.presetBaseline?.name || null;
-                const saveSharedBtn = el('button', {
-                    type: 'button',
-                    className: 'tp-btn tp-btn-primary',
-                    text: 'Save Preset...'
-                }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
-                saveSharedBtn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isShareBanner;
-                    workshopNotice.style.display = 'none';
-                    Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter, resolvedName);
-                });
-                const dismissShareBtn = el('button', {
-                    type: 'button',
-                    text: '✕',
-                    title: 'Dismiss'
-                }, {
-                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
-                    padding: '0 2px 0 4px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
-                });
-                dismissShareBtn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isShareBanner;
-                    workshopNotice.style.display = 'none';
-                });
-                const shareActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [saveSharedBtn, dismissShareBtn]);
-
-                const labelPart = resolvedName ? `"${resolvedName}"` : 'shared mix';
-                const warnDetail = res.warnings?.length ? ` — ${res.warnings.join(' ')}` : ' — modify freely or save as a preset.';
-                workshopNotice.dataset.isShareBanner = 'true';
-                showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, shareActions, 0);
-                if (ShareCodec.findImgurUrls().length > 0) {
-                    const mirrorInlineBtn = el('button', {
-                        type: 'button',
-                        className: 'tp-btn',
-                        text: '☁ Mirror Imgur'
-                    }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0', color: '#8ecae6' });
-                    mirrorInlineBtn.addEventListener('click', async ev => {
-                        ev.stopPropagation();
-                        mirrorInlineBtn.disabled = true;
-                        const mRes = await ShareCodec.mirrorImgurAssetsToCatbox(m => { mirrorInlineBtn.textContent = `⏳ ${m}`; });
-                        if (mRes.ok) {
-                            await syncAllUI(true);
-                            showWorkshopNotice('✓ Mirrored Imgur links to Catbox and updated mix.', saveSharedBtn, 0);
-                        } else {
-                            mirrorInlineBtn.disabled = false;
-                            mirrorInlineBtn.textContent = '☁ Mirror Imgur';
-                        }
-                    });
-                    shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
-                }
-            }
-        } else if (!Object.keys(State.recolorDrafts || {}).length) {
-            checkAndPromptImgurMirror();
         }
-        syncUndoRedoButtons();
-        workshopAssembly.style.visibility = 'visible';
-        StampMode.conduit.style.visibility = 'visible';
+        if (!gripDrag.moved) return;
+
+        const baseW = gripDrag.startOpen ? TABLET_FULL_W : 0;
+        const curW = Math.max(0, Math.min(TABLET_FULL_W, baseW + dx));
+        const ratio = curW / TABLET_FULL_W;
+        gripDrag.lastRatio = ratio;
+        rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
+        previewTabletBody.style.transform = `translateX(${((ratio - 1) * 100).toFixed(2)}%)`;
         StampMode.redrawConduit();
-        positionModeStripTaps();
-        syncFooterLegend();
+    });
 
-        const conduitResizeObs = new ResizeObserver(() => {
-            cachedMainRect = null;
-            cachedPreviewRect = null;
-            StampMode.redrawConduit();
-        });
-        conduitResizeObs.observe(modal);
-        modal.addEventListener('scroll', () => StampMode.redrawConduit(), { passive: true });
-
-        const draftKeys = Object.keys(State.recolorDrafts || {});
-        if (draftKeys.length > 0) {
-            const latestKey = draftKeys[draftKeys.length - 1];
-            const target = resolveDraftTarget(latestKey);
-            if (target) {
-                const extraCount = draftKeys.length > 1 ? ` (+${draftKeys.length - 1} more)` : '';
-                const discardLink = el('button', {
-                    type: 'button',
-                    text: draftKeys.length > 1 ? 'Discard All' : 'Discard',
-                    title: 'Clear saved recolor draft(s)'
-                }, {
-                    background: 'none', border: 'none', color: '#ff9e80', cursor: 'pointer',
-                    padding: '0 2px', textDecoration: 'underline', fontSize: '11px', fontWeight: '600', flexShrink: '0'
-                });
-                discardLink.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isDraftBanner;
-                    State.recolorDrafts = {};
-                    Storage.saveState();
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-                });
-
-                const dismissLink = el('button', {
-                    type: 'button',
-                    text: '✕',
-                    title: 'Hide banner (keeps draft saved)'
-                }, {
-                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
-                    padding: '0 2px 0 6px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
-                });
-                dismissLink.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isDraftBanner;
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                });
-
-                const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
-
-                workshopNotice.dataset.isDraftBanner = 'true';
-                showWorkshopNotice(
-                    `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
-                    rightActions,
-                    0
-                );
-                workshopNotice.onclick = () => {
-                    delete workshopNotice.dataset.isDraftBanner;
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-                    RecolorBar.openForTarget(target);
-                };
-            }
+    endGripSwipe = e => {
+        if (!gripDrag) return;
+        if (e?.pointerId !== undefined && tabletGripTab.hasPointerCapture?.(e.pointerId)) {
+            tabletGripTab.releasePointerCapture(e.pointerId);
         }
-        if (isPreviewOpen) MapPreview.startLoop();
-        Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
-    }
+        const { moved, startOpen, lastRatio } = gripDrag;
+        gripDrag = null;
+        tabletGripTab.style.cursor = 'grab';
 
-    function injectLauncherButton() {
-        if (document.getElementById('tp-rpg-mixer-btn')) return;
-
-        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn', text: 'Texture Workshop' }, {
-            backgroundColor: '#2d5a27',
-            backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
-            color: '#f0f0f0',
-            borderTop: '1px solid #6cb862',
-            borderLeft: '1px solid #5ba352',
-            borderRight: '1px solid #1a3616',
-            borderBottom: '1px solid #142911',
-            borderRadius: '4px',
-            padding: '7px 14px',
-            fontFamily: 'sans-serif',
-            fontSize: '14px',
-            fontWeight: '600',
-            cursor: 'pointer',
-            textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
-            boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
-            transition: 'transform 0.06s ease, box-shadow 0.08s ease, filter 0.1s ease',
-            whiteSpace: 'nowrap'
-        });
-        btn.addEventListener('pointerdown', () => {
-            btn.style.transform = 'translate(1.5px, 1.5px)';
-            btn.style.boxShadow = 'inset 2px 2px 5px rgba(0, 0, 0, 0.85)';
-        });
-        const resetLauncherBtn = () => {
-            btn.style.transform = '';
-            btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
-        };
-        btn.addEventListener('pointerup', resetLauncherBtn);
-        btn.addEventListener('pointerleave', resetLauncherBtn);
-        btn.addEventListener('pointercancel', resetLauncherBtn);
-        btn.addEventListener('click', () => openMixerModal());
-
-        const appRoot = document.querySelector('#root, main') || document.body;
-        const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-        .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-
-        if (heading && heading.parentElement) {
-            const headerRow = UIHelpers.el('div', {}, {
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                width: '100%'
-            });
-            heading.parentElement.insertBefore(headerRow, heading);
-            headerRow.append(heading, btn);
-        } else {
-            Object.assign(btn.style, {
-                position: 'fixed',
-                bottom: '18px',
-                right: '18px',
-                zIndex: '9999'
-            });
-            document.body.appendChild(btn);
+        if (!moved) {
+            syncPreviewVisibility(!startOpen);
+            return;
         }
-    }
+        const nextOpen = startOpen ? (lastRatio > 0.78) : (lastRatio > 0.18);
+        syncPreviewVisibility(nextOpen);
+    };
+    tabletGripTab.addEventListener('pointerup', endGripSwipe);
+    tabletGripTab.addEventListener('pointercancel', endGripSwipe);
+    tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
 
-    function hasTargetHeading() {
-        const appRoot = document.querySelector('#root, main') || document.body;
-        return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-            .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-    }
-
-    function extractPendingShareFromUrl() {
-        const hash = window.location.hash || '';
-        const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
-        if (hashMatch) {
-            const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
-            let name = null;
-            if (nameMatch) {
-                try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
-            }
-            return { code: hashMatch[1], name };
+    previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
+    previewToggleBtn.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!isPreviewOpen) syncPreviewVisibility(true);
+        MapPreview.setCluttered(!MapPreview.isCluttered);
+        syncClutterButtons();
+        if (typeof previewToggleBtn.animate === 'function') {
+            previewToggleBtn.animate([
+                { transform: 'scale(0.95)', filter: 'brightness(1.45)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), 0 0 10px 1px rgba(255, 215, 0, 0.55)' },
+                { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)' }
+            ], { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
         }
-        try {
-            const params = new URLSearchParams(window.location.search);
-            const param = params.get('tpw');
-            if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
-                const name = (params.get('name') || '').trim() || null;
-                return { code: param, name };
+    });
+
+    modal.append(leftPane);
+
+    const workshopAssembly = el('div', {}, {
+        display: 'flex',
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexShrink: '0',
+        maxWidth: '98vw',
+        maxHeight: '96vh',
+        pointerEvents: 'none'
+    }, [
+        el('div', {}, { position: 'relative', zIndex: '5', display: 'flex', maxHeight: '96vh', pointerEvents: 'auto' }, [modalBevelShell, StampMode.drawer]),
+        el('div', {}, { position: 'relative', zIndex: '1', marginLeft: '-3px', display: 'flex', alignItems: 'center' }, [rightPreviewPane]),
+        tabletGripTab,
+        StampMode.spacer
+    ]);
+
+    workshopAssembly.style.visibility = 'hidden';
+    StampMode.conduit.style.visibility = 'hidden';
+    backdrop.append(workshopAssembly, StampMode.conduit);
+    document.body.appendChild(backdrop);
+
+    const resolveDraftTarget = draftKey => {
+        if (!draftKey) return null;
+        if (draftKey.startsWith('cells:')) {
+            const coords = draftKey.slice(6).split(';').filter(Boolean).map(s => s.split(',').map(Number));
+            if (!coords.length) return null;
+            if (coords.length === 1) {
+                const [x, y] = coords[0];
+                const title = Config.SINGLE_TILE_NAMES[`${x},${y}`]
+                || (x < 12 ? `Wall Tile (Row ${y + 1}, Col ${x + 1})` : `Tile (Row ${y + 1}, Col ${x + 1})`);
+                return { kind: 'cells', id: `single_${x}_${y}`, title, cells: coords };
             }
-        } catch (_) {}
+            const matchedGroup = Config.EXACT_GROUPS.find(g => g.cells.length === coords.length && g.cells.every(([gx, gy]) => coords.some(([cx, cy]) => cx === gx && cy === gy)));
+            return { kind: 'cells', id: matchedGroup?.id || 'custom_cells', title: matchedGroup?.name || 'Custom Selection', cells: coords };
+        }
+        if (draftKey.startsWith('extra:')) {
+            const files = draftKey.slice(6).split(';').filter(Boolean);
+            if (!files.length) return null;
+            const matchedAnim = Config.ANIMATED_GROUPS.find(g => g.items.length === files.length && g.items.every(it => files.includes(it.file)));
+            if (matchedAnim) return { kind: 'extra', title: matchedAnim.name, items: matchedAnim.items };
+            const allExtras = Config.ALL_EXTRA_ITEMS;
+            const items = files.map(f => allExtras.find(it => it.file === f)).filter(Boolean);
+            if (!items.length) return null;
+            return { kind: 'extra', title: items.length === 1 ? items[0].label : 'Extras', items };
+        }
         return null;
-    }
+    };
 
-    function tryBoot() {
-        if (document.getElementById('tp-rpg-mixer-btn')) return true;
-        if (hasTargetHeading()) {
-            injectLauncherButton();
-            const sharedPayload = extractPendingShareFromUrl();
-            if (sharedPayload) {
-                try {
-                    const cleanSearch = window.location.search
-                    .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
-                    .replace(/[?&]$/, '');
-                    window.history.replaceState(null, '', window.location.pathname + cleanSearch);
-                } catch (_) {}
-                openMixerModal(sharedPayload);
+    await syncAllUI(false);
+    HistoryManager.push();
+    if (initialShare && (typeof initialShare === 'string' || typeof initialShare.code === 'string')) {
+        const shareObj = typeof initialShare === 'string' ? { code: initialShare, name: null } : initialShare;
+        const res = await Dialogs.applyMixShareCode(shareObj.code, () => syncAllUI(true), shareObj.name);
+        if (!res.ok) {
+            showWorkshopNotice(res.error);
+        } else {
+            const resolvedName = shareObj.name || State.presetBaseline?.name || null;
+            const saveSharedBtn = el('button', {
+                type: 'button',
+                className: 'tp-btn tp-btn-primary',
+                text: 'Save Preset...'
+            }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
+            saveSharedBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                delete workshopNotice.dataset.isShareBanner;
+                workshopNotice.style.display = 'none';
+                Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter, resolvedName);
+            });
+            const dismissShareBtn = el('button', {
+                type: 'button',
+                text: '✕',
+                title: 'Dismiss'
+            }, {
+                background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                padding: '0 2px 0 4px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+            });
+            dismissShareBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                delete workshopNotice.dataset.isShareBanner;
+                workshopNotice.style.display = 'none';
+            });
+            const shareActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [saveSharedBtn, dismissShareBtn]);
+
+            const labelPart = resolvedName ? `"${resolvedName}"` : 'shared mix';
+            const warnDetail = res.warnings?.length ? ` — ${res.warnings.join(' ')}` : ' — modify freely or save as a preset.';
+            workshopNotice.dataset.isShareBanner = 'true';
+            showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, shareActions, 0);
+            if (ShareCodec.findImgurUrls().length > 0) {
+                const mirrorInlineBtn = el('button', {
+                    type: 'button',
+                    className: 'tp-btn',
+                    text: '☁ Mirror Imgur'
+                }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0', color: '#8ecae6' });
+                mirrorInlineBtn.addEventListener('click', async ev => {
+                    ev.stopPropagation();
+                    mirrorInlineBtn.disabled = true;
+                    const mRes = await ShareCodec.mirrorImgurAssetsToCatbox(m => { mirrorInlineBtn.textContent = `⏳ ${m}`; });
+                    if (mRes.ok) {
+                        await syncAllUI(true);
+                        showWorkshopNotice('✓ Mirrored Imgur links to Catbox and updated mix.', saveSharedBtn, 0);
+                    } else {
+                        mirrorInlineBtn.disabled = false;
+                        mirrorInlineBtn.textContent = '☁ Mirror Imgur';
+                    }
+                });
+                shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
             }
-            return Boolean(document.getElementById('tp-rpg-mixer-btn'));
         }
-        return false;
+    } else if (!Object.keys(State.recolorDrafts || {}).length) {
+        checkAndPromptImgurMirror();
     }
+    syncUndoRedoButtons();
+    workshopAssembly.style.visibility = 'visible';
+    StampMode.conduit.style.visibility = 'visible';
+    StampMode.redrawConduit();
+    positionModeStripTaps();
+    syncFooterLegend();
 
-    const bootObserver = new MutationObserver(() => {
-        if (tryBoot()) bootObserver.disconnect();
+    const conduitResizeObs = new ResizeObserver(() => {
+        cachedMainRect = null;
+        cachedPreviewRect = null;
+        StampMode.redrawConduit();
     });
+    conduitResizeObs.observe(modal);
+    modal.addEventListener('scroll', () => StampMode.redrawConduit(), { passive: true });
 
-    window.addEventListener('hashchange', () => {
+    const draftKeys = Object.keys(State.recolorDrafts || {});
+    if (draftKeys.length > 0) {
+        const latestKey = draftKeys[draftKeys.length - 1];
+        const target = resolveDraftTarget(latestKey);
+        if (target) {
+            const extraCount = draftKeys.length > 1 ? ` (+${draftKeys.length - 1} more)` : '';
+            const discardLink = el('button', {
+                type: 'button',
+                text: draftKeys.length > 1 ? 'Discard All' : 'Discard',
+                title: 'Clear saved recolor draft(s)'
+            }, {
+                background: 'none', border: 'none', color: '#ff9e80', cursor: 'pointer',
+                padding: '0 2px', textDecoration: 'underline', fontSize: '11px', fontWeight: '600', flexShrink: '0'
+            });
+            discardLink.addEventListener('click', e => {
+                e.stopPropagation();
+                delete workshopNotice.dataset.isDraftBanner;
+                State.recolorDrafts = {};
+                Storage.saveState();
+                workshopNotice.onclick = null;
+                workshopNotice.style.display = 'none';
+                if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+            });
+
+            const dismissLink = el('button', {
+                type: 'button',
+                text: '✕',
+                title: 'Hide banner (keeps draft saved)'
+            }, {
+                background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                padding: '0 2px 0 6px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+            });
+            dismissLink.addEventListener('click', e => {
+                e.stopPropagation();
+                delete workshopNotice.dataset.isDraftBanner;
+                workshopNotice.onclick = null;
+                workshopNotice.style.display = 'none';
+            });
+
+            const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
+
+            workshopNotice.dataset.isDraftBanner = 'true';
+            showWorkshopNotice(
+                `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
+                rightActions,
+                0
+            );
+            workshopNotice.onclick = () => {
+                delete workshopNotice.dataset.isDraftBanner;
+                workshopNotice.onclick = null;
+                workshopNotice.style.display = 'none';
+                if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+                RecolorBar.openForTarget(target);
+            };
+        }
+    }
+    if (isPreviewOpen) MapPreview.startLoop();
+    Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
+}
+
+ function injectLauncherButton() {
+    if (document.getElementById('tp-rpg-mixer-btn')) return;
+
+    const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn', text: 'Texture Workshop' }, {
+        backgroundColor: '#2d5a27',
+        backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
+        color: '#f0f0f0',
+        borderTop: '1px solid #6cb862',
+        borderLeft: '1px solid #5ba352',
+        borderRight: '1px solid #1a3616',
+        borderBottom: '1px solid #142911',
+        borderRadius: '4px',
+        padding: '7px 14px',
+        fontFamily: 'sans-serif',
+        fontSize: '14px',
+        fontWeight: '600',
+        cursor: 'pointer',
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
+        boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
+        transition: 'transform 0.06s ease, box-shadow 0.08s ease, filter 0.1s ease',
+        whiteSpace: 'nowrap'
+    });
+    btn.addEventListener('pointerdown', () => {
+        btn.style.transform = 'translate(1.5px, 1.5px)';
+        btn.style.boxShadow = 'inset 2px 2px 5px rgba(0, 0, 0, 0.85)';
+    });
+    const resetLauncherBtn = () => {
+        btn.style.transform = '';
+        btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
+    };
+    btn.addEventListener('pointerup', resetLauncherBtn);
+    btn.addEventListener('pointerleave', resetLauncherBtn);
+    btn.addEventListener('pointercancel', resetLauncherBtn);
+    btn.addEventListener('click', () => openMixerModal());
+
+    const appRoot = document.querySelector('#root, main') || document.body;
+    const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+    .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+
+    if (heading && heading.parentElement) {
+        const headerRow = UIHelpers.el('div', {}, {
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            width: '100%'
+        });
+        heading.parentElement.insertBefore(headerRow, heading);
+        headerRow.append(heading, btn);
+    } else {
+        Object.assign(btn.style, {
+            position: 'fixed',
+            bottom: '18px',
+            right: '18px',
+            zIndex: '9999'
+        });
+        document.body.appendChild(btn);
+    }
+}
+
+function hasTargetHeading() {
+    const appRoot = document.querySelector('#root, main') || document.body;
+    return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+        .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+}
+
+function extractPendingShareFromUrl() {
+    const hash = window.location.hash || '';
+    const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
+    if (hashMatch) {
+        const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
+        let name = null;
+        if (nameMatch) {
+            try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
+        }
+        return { code: hashMatch[1], name };
+    }
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const param = params.get('tpw');
+        if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
+            const name = (params.get('name') || '').trim() || null;
+            return { code: param, name };
+        }
+    } catch (_) {}
+    return null;
+}
+
+function tryBoot() {
+    if (document.getElementById('tp-rpg-mixer-btn')) return true;
+    if (hasTargetHeading()) {
+        injectLauncherButton();
         const sharedPayload = extractPendingShareFromUrl();
-        if (!sharedPayload) return;
-        try {
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        } catch (_) {}
-        document.getElementById('tp-mixer-backdrop')?.remove();
-        openMixerModal(sharedPayload);
-    });
-
-    if (!tryBoot()) {
-        bootObserver.observe(document.body, { childList: true, subtree: true });
-        setTimeout(() => {
-            if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
-                injectLauncherButton();
-                bootObserver.disconnect();
-            }
-        }, 2500);
+        if (sharedPayload) {
+            try {
+                const cleanSearch = window.location.search
+                .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
+                .replace(/[?&]$/, '');
+                window.history.replaceState(null, '', window.location.pathname + cleanSearch);
+            } catch (_) {}
+            openMixerModal(sharedPayload);
+        }
+        return Boolean(document.getElementById('tp-rpg-mixer-btn'));
     }
+    return false;
+}
+
+const bootObserver = new MutationObserver(() => {
+    if (tryBoot()) bootObserver.disconnect();
+});
+
+window.addEventListener('hashchange', () => {
+    const sharedPayload = extractPendingShareFromUrl();
+    if (!sharedPayload) return;
+    try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_) {}
+    document.getElementById('tp-mixer-backdrop')?.remove();
+    openMixerModal(sharedPayload);
+});
+
+if (!tryBoot()) {
+    bootObserver.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => {
+        if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
+            injectLauncherButton();
+            bootObserver.disconnect();
+        }
+    }, 2500);
+}
 })();
