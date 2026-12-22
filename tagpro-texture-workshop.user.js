@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8.1
+// @version      2.0.8.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8.1',
+        VERSION: '2.0.8.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -695,6 +695,62 @@
             return tok;
         }
 
+        const NAME_6BIT_ALPHABET = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        function encodeNameBytes(rawName) {
+            const clean = (rawName || '').trim().slice(0, 127);
+            if (!clean) return new Uint8Array([0]);
+            let can6Bit = true;
+            for (let i = 0; i < clean.length; i++) {
+                if (NAME_6BIT_ALPHABET.indexOf(clean[i]) < 0) { can6Bit = false; break; }
+            }
+            if (can6Bit) {
+                const packedLen = Math.ceil((clean.length * 6) / 8);
+                const out = new Uint8Array(1 + packedLen);
+                out[0] = 0x80 | clean.length; // high bit 1 = 6-bit packed
+                let bitBuf = 0, bitCnt = 0, wIdx = 1;
+                for (let i = 0; i < clean.length; i++) {
+                    bitBuf |= (NAME_6BIT_ALPHABET.indexOf(clean[i]) & 0x3f) << bitCnt;
+                    bitCnt += 6;
+                    while (bitCnt >= 8) {
+                        out[wIdx++] = bitBuf & 0xff;
+                        bitBuf >>>= 8;
+                        bitCnt -= 8;
+                    }
+                }
+                if (bitCnt > 0) out[wIdx++] = bitBuf & 0xff;
+                return out;
+            }
+            const utf8 = new TextEncoder().encode(clean).subarray(0, 127);
+            const out = new Uint8Array(1 + utf8.length);
+            out[0] = utf8.length; // high bit 0 = raw UTF-8
+            out.set(utf8, 1);
+            return out;
+        }
+
+        function decodeNameFromReader(r) {
+            const hdr = r.u8();
+            if (!hdr) return '';
+            const is6Bit = Boolean(hdr & 0x80);
+            const len = hdr & 0x7f;
+            if (!is6Bit) {
+                const bytes = new Uint8Array(len);
+                for (let i = 0; i < len; i++) bytes[i] = r.u8();
+                return new TextDecoder().decode(bytes);
+            }
+            const packedLen = Math.ceil((len * 6) / 8);
+            let bitBuf = 0, bitCnt = 0, out = '';
+            for (let i = 0; i < packedLen; i++) {
+                bitBuf |= r.u8() << bitCnt;
+                bitCnt += 8;
+                while (bitCnt >= 6 && out.length < len) {
+                    out += NAME_6BIT_ALPHABET[bitBuf & 0x3f] || '';
+                    bitBuf >>>= 6;
+                    bitCnt -= 6;
+                }
+            }
+            return out;
+        }
+
         function createBinWriter() {
             const buf = [];
             const enc = new TextEncoder();
@@ -702,6 +758,10 @@
                 u8(v) { buf.push(v & 0xff); },
                 i16(v) { const n = Math.max(-32768, Math.min(32767, Math.round(v))); buf.push(n & 0xff, (n >> 8) & 0xff); },
                 u16(v) { const n = Math.max(0, Math.min(65535, Math.round(v))); buf.push(n & 0xff, (n >> 8) & 0xff); },
+                packedName(s) {
+                    const b = encodeNameBytes(s);
+                    for (let i = 0; i < b.length; i++) buf.push(b[i]);
+                },
                 str(s) {
                     const b = enc.encode(s || '');
                     this.u16(b.length);
@@ -1134,8 +1194,8 @@
 
             const uniqueUh = Array.from(new Set(unhostedFiles));
             const w = createBinWriter();
-            w.u8(4);
-            w.str((presetName || '').trim());
+            w.u8(5);
+            w.packedName(presetName);
             w.u8(strTable.length);
             for (const s of strTable) {
                 if (s === null) {
@@ -1210,12 +1270,12 @@
 
                 const r = createBinReader(bytes);
                 const binVer = r.u8();
-                if (binVer !== 3 && binVer !== 4) {
+                if (binVer !== 3 && binVer !== 4 && binVer !== 5) {
                     return { ok: false, error: 'Unsupported TPB3 binary version.' };
                 }
 
-                if (binVer === 4) {
-                    const embeddedName = r.str();
+                if (binVer === 4 || binVer === 5) {
+                    const embeddedName = binVer === 5 ? decodeNameFromReader(r) : r.str();
                     const strCount = r.u8();
                     const strTable = new Array();
                     for (let i = 0; i < strCount; i++) {
@@ -1399,20 +1459,36 @@
             if (!bytes || bytes.length < 4) return cleaned;
 
             const binVer = bytes[0];
-            if (binVer !== 3 && binVer !== 4) return cleaned;
+            if (binVer !== 3 && binVer !== 4 && binVer !== 5) return cleaned;
 
-            const oldNameLen = bytes[1] | (bytes[2] << 8);
-            const restOffset = 3 + oldNameLen;
+            let restOffset = 0;
+            if (binVer === 5) {
+                const hdr = bytes[1];
+                const is6Bit = Boolean(hdr & 0x80);
+                const len = hdr & 0x7f;
+                restOffset = 2 + (is6Bit ? Math.ceil((len * 6) / 8) : len);
+            } else {
+                const oldNameLen = bytes[1] | (bytes[2] << 8);
+                restOffset = 3 + oldNameLen;
+            }
             if (restOffset > bytes.length) return cleaned;
 
-            const nameBytes = new TextEncoder().encode((nextName || '').trim());
             const tail = bytes.subarray(restOffset);
-            const out = new Uint8Array(3 + nameBytes.length + tail.length);
-            out[0] = binVer;
-            out[1] = nameBytes.length & 0xff;
-            out[2] = (nameBytes.length >> 8) & 0xff;
-            out.set(nameBytes, 3);
-            out.set(tail, 3 + nameBytes.length);
+            const nextVer = binVer === 3 ? 3 : 5;
+            const nameBytes = nextVer === 5
+            ? encodeNameBytes(nextName)
+            : (() => {
+                const nb = new TextEncoder().encode((nextName || '').trim());
+                const arr = new Uint8Array(2 + nb.length);
+                arr[0] = nb.length & 0xff;
+                arr[1] = (nb.length >> 8) & 0xff;
+                arr.set(nb, 2);
+                return arr;
+            })();
+            const out = new Uint8Array(1 + nameBytes.length + tail.length);
+            out[0] = nextVer;
+            out.set(nameBytes, 1);
+            out.set(tail, 1 + nameBytes.length);
 
             const recompressed = await deflateBytes(out);
             return `TPB3:${bytesToBase64Url(recompressed || out)}`;
@@ -1873,21 +1949,23 @@
 
         async function upgradeMatchingPresetWithUrl(url) {
             if (!url || State.isLocalDataUrl(url)) return;
-            const currentCode = await ShareCodec.encode();
+            const bareCurrentCode = await ShareCodec.encode();
             const activePresetName = State.presetBaseline?.name || null;
             const presets = getPresets();
             let changed = false;
 
             for (const p of presets) {
+                const barePresetCode = await ShareCodec.withEmbeddedName(p.code, '');
                 const nameMatches = activePresetName && p.name === activePresetName;
-                if (p.code === currentCode || nameMatches) {
+                if (barePresetCode === bareCurrentCode || nameMatches) {
+                    const namedCode = await ShareCodec.encode(p.name);
                     if (p.customTilesUrl !== url) {
                         p.customTilesUrl = url;
                         delete p.noCustomUrl;
                         changed = true;
                     }
-                    if (nameMatches && p.code !== currentCode) {
-                        p.code = currentCode;
+                    if (p.code !== namedCode) {
+                        p.code = namedCode;
                         changed = true;
                     }
                 }
@@ -2349,6 +2427,9 @@
                     srcImg = await ImageLoader.loadExternalCORS(source);
                 } else if (typeof source === 'number' && State.packs[source]) {
                     srcImg = await ImageLoader.loadExtraImage(State.packs[source], file);
+                }
+                if (!srcImg && typeof source === 'number') {
+                    srcImg = await ImageLoader.loadExternalCORS(`/images/${file}`);
                 }
                 if (!srcImg) continue;
 
@@ -4576,12 +4657,13 @@
                 const pinToFixed = () => {
                     if (dialog.style.position === 'fixed') return;
                     const r = dialog.getBoundingClientRect();
+                    const nextH = Math.max(minHeight, Math.round(r.height));
                     Object.assign(dialog.style, {
                         position: 'fixed',
                         left: `${Math.round(r.left)}px`,
-                        top: `${Math.round(r.top)}px`,
+                        top: `${Math.round(Math.max(8, (window.innerHeight - nextH) / 2))}px`,
                         width: `${Math.round(r.width)}px`,
-                        height: `${Math.round(r.height)}px`,
+                        height: `${nextH}px`,
                         maxWidth: '96vw',
                         maxHeight: '92vh',
                         margin: '0'
@@ -4693,8 +4775,6 @@
                     hNode.addEventListener('pointercancel', endRes);
                     dialog.appendChild(hNode);
                 });
-
-                requestAnimationFrame(pinToFixed);
             }
 
             function close(reason = 'dismiss') {
@@ -4917,18 +4997,38 @@
 
         function getResetCategoryStatus() {
             let walls = false, elements = false;
+            const pb = State.presetBaseline;
+            const matchesPresetCell = key => {
+                const expected = pb.cells[key];
+                const actual = State.cellAssignments[key];
+                if (expected === '@recolor' || State.isCellCustom(expected)) {
+                    if (!State.isCellCustom(actual)) return false;
+                    return JSON.stringify(State.recolorMeta['cell:' + key] || null) === JSON.stringify(pb.recolorMeta?.['cell:' + key] || null);
+                }
+                return actual === expected;
+            };
             for (let y = 0; y < Config.ROWS; y++) {
                 for (let x = 0; x < Config.COLS; x++) {
                     const key = `${x},${y}`;
-                    const expected = State.presetBaseline ? State.presetBaseline.cells[key] : State.basePackIndex;
-                    if (State.cellAssignments[key] !== expected) {
+                    const isDiff = pb ? !matchesPresetCell(key) : (State.cellAssignments[key] !== State.basePackIndex);
+                    if (isDiff) {
                         if (x < 12) walls = true;
                         else elements = true;
                     }
                 }
             }
-            const portals_boosts = Config.ANIMATED_GROUPS.some(g => g.items.some(it => State.isExtraModified(it.file)));
-            const splats_vortex = Config.STATIC_EXTRAS.some(it => State.isExtraModified(it.file));
+            const isExtraDiffFromBaseline = file => {
+                if (!pb) return State.isExtraModified(file);
+                const expected = file in pb.extras ? pb.extras[file] : null;
+                const actual = State.extraAssignments[file] ?? null;
+                if (expected === '@recolor' || State.isLocalDataUrl(expected)) {
+                    if (!State.isLocalDataUrl(actual)) return false;
+                    return JSON.stringify(State.recolorMeta['extra:' + file] || null) === JSON.stringify(pb.recolorMeta?.['extra:' + file] || null);
+                }
+                return actual !== expected;
+            };
+            const portals_boosts = Config.ANIMATED_GROUPS.some(g => g.items.some(it => isExtraDiffFromBaseline(it.file)));
+            const splats_vortex = Config.STATIC_EXTRAS.some(it => isExtraDiffFromBaseline(it.file));
             return { walls, elements, portals_boosts, splats_vortex };
         }
 
@@ -5074,6 +5174,7 @@
                 };
 
                 const cellItemsToBake = [];
+                const neededPackIdxs = new Set();
                 const resetCellRange = (xStart, xEnd) => {
                     for (let y = 0; y < Config.ROWS; y++) {
                         for (let x = xStart; x < xEnd; x++) {
@@ -5084,12 +5185,17 @@
                                 if (rawVal === '@recolor' && meta) {
                                     cellItemsToBake.push({ x, y, source: meta.source, params: meta.params || {} });
                                 } else {
-                                    State.cellAssignments[key] = rawVal === '@recolor' ? State.basePackIndex : rawVal;
+                                    const fallbackVal = (rawVal === '@recolor' || rawVal === undefined || rawVal === null || (typeof rawVal === 'number' && !State.packs[rawVal]))
+                                    ? State.basePackIndex
+                                    : rawVal;
+                                    State.cellAssignments[key] = fallbackVal;
+                                    if (typeof fallbackVal === 'number') neededPackIdxs.add(fallbackVal);
                                 }
                                 if (meta) State.recolorMeta['cell:' + key] = JSON.parse(JSON.stringify(meta));
                                 else State.clearCellRecolor(x, y);
                             } else {
                                 State.cellAssignments[key] = State.basePackIndex;
+                                neededPackIdxs.add(State.basePackIndex);
                                 State.clearCellRecolor(x, y);
                             }
                         }
@@ -5100,6 +5206,10 @@
                 if (chosen.has('elements')) resetCellRange(12, Config.COLS);
                 if (chosen.has('portals_boosts')) Config.ANIMATED_GROUPS.forEach(g => g.items.forEach(resetExtraItem));
                 if (chosen.has('splats_vortex')) Config.STATIC_EXTRAS.forEach(resetExtraItem);
+
+                if (neededPackIdxs.size > 0) {
+                    await Promise.all(Array.from(neededPackIdxs).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
+                }
 
                 if (cellItemsToBake.length > 0 || extraItemsToBake.length > 0) {
                     const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
@@ -5278,6 +5388,42 @@
             const rowControls = [];
             let uploadAborted = false;
 
+            let copyToastTimer = null;
+            const copyToast = el('div', {}, {
+                position: 'absolute',
+                top: '50px',
+                left: '50%',
+                transform: 'translateX(-50%) translateY(-4px)',
+                backgroundColor: '#122216',
+                border: '1px solid #4caf50',
+                borderRadius: '5px',
+                padding: '5px 12px',
+                fontSize: '12px',
+                fontWeight: '700',
+                color: '#8ce68c',
+                boxShadow: '0 6px 18px rgba(0, 0, 0, 0.78)',
+                pointerEvents: 'none',
+                opacity: '0',
+                zIndex: '30',
+                transition: 'opacity 0.16s ease, transform 0.16s ease',
+                whiteSpace: 'nowrap'
+            });
+            if (!dialog.style.position || dialog.style.position === 'static') {
+                dialog.style.position = 'relative';
+            }
+            dialog.appendChild(copyToast);
+
+            const showExportCopyToast = filename => {
+                if (copyToastTimer) clearTimeout(copyToastTimer);
+                copyToast.textContent = `✓ Copied ${filename} to clipboard`;
+                copyToast.style.opacity = '1';
+                copyToast.style.transform = 'translateX(-50%) translateY(0)';
+                copyToastTimer = setTimeout(() => {
+                    copyToast.style.opacity = '0';
+                    copyToast.style.transform = 'translateX(-50%) translateY(-4px)';
+                }, 1800);
+            };
+
             const launchSpriteToCloud = thumbEl => {
                 if (!thumbEl || !thumbEl.isConnected) return;
                 const r = thumbEl.getBoundingClientRect();
@@ -5392,18 +5538,25 @@
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
                 }, [makeCopySvg()]);
 
-                copyBtn.addEventListener('click', async e => {
-                    e.preventDefault();
-                    e.stopPropagation();
+                const triggerCardCopy = async () => {
                     const c = await entry.getCanvas();
                     await UIHelpers.copyCanvasToClipboard(c, copyBtn, '✓');
                     copyBtn.style.fontSize = '10px';
                     copyBtn.style.fontWeight = '700';
+                    if (copyBtn.textContent === '✓') {
+                        showExportCopyToast(entry.filename);
+                    }
                     setTimeout(() => {
                         copyBtn.innerHTML = '';
                         copyBtn.appendChild(makeCopySvg());
                         copyBtn.style.color = '#c8d0e0';
                     }, 1200);
+                };
+
+                copyBtn.addEventListener('click', async e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    await triggerCardCopy();
                 });
 
                 const hasPendingUpload = () => Boolean(entry.hasUrlBox && !(ctrl.urlInput ? ctrl.urlInput.value.trim() : entry.resolvedUrl));
@@ -5577,6 +5730,12 @@
                     ctrl.selected = !ctrl.selected;
                     ctrl.syncVisual();
                     syncDialogState();
+                });
+                keycapEl.addEventListener('contextmenu', async e => {
+                    if (e.target.closest('input')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    await triggerCardCopy();
                 });
 
                 ctrl.syncVisual();
@@ -5778,12 +5937,26 @@
             if (showUrlInputs) setUrlBoxesVisible(true, false);
             editUrlsLink.addEventListener('click', () => setUrlBoxesVisible(!showUrlInputs, true));
 
-            const zipCb = el('input', { type: 'checkbox', checked: true }, { accentColor: '#3a7bd5', margin: '0' });
-            const zipLabel = el('label', { title: 'Bundle multiple downloaded PNGs into a .zip archive' }, {
-                display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600', color: '#cbd2e1',
-                backgroundColor: '#1b1d24', border: '1px solid #353945', borderRadius: '4px', padding: '4px 8px',
-                userSelect: 'none', cursor: 'pointer', whiteSpace: 'nowrap'
-            }, [zipCb, el('span', { text: 'Bundle .zip' })]);
+            let preferZipBundle = true;
+            const zipLed = el('span', { className: 'tp-led-dot is-green' });
+            const zipToggleBtn = el('button', {
+                type: 'button',
+                className: 'tp-btn tp-btn-latched',
+                title: 'Bundle multiple downloaded PNGs into a .zip archive'
+            }, {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 10px',
+                fontSize: '11.5px',
+                fontWeight: '600',
+                whiteSpace: 'nowrap'
+            }, [zipLed, el('span', { text: 'Bundle .zip' })]);
+            zipToggleBtn.addEventListener('click', () => {
+                if (zipToggleBtn.disabled) return;
+                preferZipBundle = !preferZipBundle;
+                syncDialogState();
+            });
 
             const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '5px 11px', fontSize: '12px' });
             cancelBtn.addEventListener('click', () => {
@@ -5800,10 +5973,14 @@
             const syncDialogState = () => {
                 const count = rowControls.filter(x => x.selected).length;
                 const multi = count > 1;
+                const isZipOn = multi && preferZipBundle;
                 selToggleLink.textContent = count === rowControls.length && rowControls.length > 0 ? 'Select None' : 'Select All';
-                zipCb.disabled = !multi;
-                zipLabel.style.opacity = multi ? '1' : '0.45';
-                zipLabel.style.cursor = multi ? 'pointer' : 'not-allowed';
+                zipToggleBtn.disabled = !multi;
+                zipToggleBtn.classList.toggle('tp-btn-latched', isZipOn);
+                zipLed.classList.toggle('is-green', isZipOn);
+                zipToggleBtn.title = !multi
+                    ? 'Select 2 or more files to bundle as .zip'
+                : (isZipOn ? 'Bundling selected files into a .zip archive (Click to download individual PNGs)' : 'Downloading individual PNG files (Click to bundle as .zip)');
                 downloadSelBtn.disabled = count === 0;
                 downloadSelBtn.textContent = count === 0 ? 'Download' : 'Download (' + count + ')';
                 applyProfileBtn.textContent = (canAutoUpload && hasUnhostedRows()) ? '☁ Upload & Apply →' : 'Apply to Profile →';
@@ -5815,7 +5992,6 @@
                     urlInput.addEventListener('paste', () => setTimeout(syncDialogState, 1));
                 }
             });
-            zipCb.addEventListener('change', syncDialogState);
             selToggleLink.addEventListener('click', () => {
                 const next = !rowControls.every(x => x.selected);
                 rowControls.forEach(x => { x.selected = next; x.syncVisual(); });
@@ -5830,7 +6006,7 @@
             downloadSelBtn.addEventListener('click', async () => {
                 const chosen = rowControls.filter(x => x.selected).map(x => x.entry);
                 if (!chosen.length) return;
-                await executeDownload(chosen, zipCb.checked && chosen.length > 1, downloadSelBtn);
+                await executeDownload(chosen, !zipToggleBtn.disabled && preferZipBundle && chosen.length > 1, downloadSelBtn);
             });
 
             const applyErrorMsg = el('div', {}, {
@@ -5947,7 +6123,7 @@
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
                 borderTop: '1px solid #353945', paddingTop: '8px'
             }, [
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [downloadSelBtn, zipLabel]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [downloadSelBtn, zipToggleBtn]),
                 el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [cancelBtn, applyProfileBtn])
             ]);
 
@@ -6314,7 +6490,7 @@
                         return { ok: false, error: 'Could not load the custom base Tiles URL embedded in this code.' };
                     }
                     const customPack = {
-                        name: 'Custom Tiles',
+                        name: presetName ? `${presetName} (Base)` : 'Custom Tiles',
                         slug: Config.CUSTOM_SLUG,
                         url: data.u,
                         img: customImg,
@@ -6446,6 +6622,8 @@
                     let srcVal = null;
                     if (spec.src === null) {
                         srcVal = null;
+                    } else if (spec.src === Config.CUSTOM_SLUG && data.u) {
+                        srcVal = data.u;
                     } else if (typeof spec.src === 'string' && spec.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = spec.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                     } else if (slugToIdx.has(spec.src)) {
@@ -6606,7 +6784,7 @@
                 ].join(', '),
                 padding: '12px 14px 10px 14px',
                 gap: '10px',
-                ...(savedSize?.h ? { height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(390, savedSize.h))}px` } : {}),
+                height: `${Math.min(Math.round(window.innerHeight * 0.85), Math.max(420, savedSize?.h || 430))}px`,
                 ...(typeof savedSize?.left === 'number' && typeof savedSize?.top === 'number' ? {
                     position: 'fixed',
                     left: `${Math.max(8, Math.min(window.innerWidth - 450, savedSize.left))}px`,
@@ -7540,7 +7718,7 @@
                             useBtn.addEventListener('click', async e => {
                                 if (e.shiftKey) { triggerCategoryImport(e); return; }
                                 const hadEdits = State.isAnythingModified();
-                                const res = await applyMixShareCode(item.code, onApplied, item.name);
+                                const res = await applyMixShareCode(item.code, null, item.name);
                                 if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
                                     const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                                     Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
@@ -7557,6 +7735,7 @@
                                         : (hadEdits ? 'Loaded preset "' + item.name + '" — press ↶ or Ctrl+Z anytime to undo.' : '');
                                         if (msg) onNotice(msg);
                                     }
+                                    if (onApplied) await onApplied();
                                 }
                             });
                             const presetStampSvg = (() => {
@@ -7848,6 +8027,21 @@
                 statusMsg,
                 presetsDeckPlate
             );
+            requestAnimationFrame(() => {
+                if (dialog.style.position === 'fixed') return;
+                const r = dialog.getBoundingClientRect();
+                const nextH = Math.max(390, Math.round(r.height));
+                Object.assign(dialog.style, {
+                    position: 'fixed',
+                    left: `${Math.round(r.left)}px`,
+                    top: `${Math.round(Math.max(8, (window.innerHeight - nextH) / 2))}px`,
+                    width: `${Math.round(r.width)}px`,
+                    height: `${nextH}px`,
+                    maxWidth: '96vw',
+                    maxHeight: '92vh',
+                    margin: '0'
+                });
+            });
         }
 
         function openCellsPickerSubwindow(selectionId, selectionTitle, targetCells, onSelectCallback, onRecolor = null) {
@@ -8356,16 +8550,22 @@
 
             State.packs.forEach((pack, idx) => {
                 const isSelected = idx === State.basePackIndex && !State.presetBaseline;
+                const isCustomBase = pack.slug === Config.CUSTOM_SLUG;
                 const holder = el('div', { className: 'tp-preview-holder' }, {
                     minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
                 });
                 const nameEl = el('div', { text: pack.name }, {
                     fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
                 });
+                const subLabel = isCustomBase
+                ? el('div', { text: 'Un-recolored base (strip tint)' }, {
+                    fontSize: '10px', color: '#8ecae6', textAlign: 'center', lineHeight: '1.2', marginTop: '-2px'
+                })
+                : null;
                 const card = el('div', {
                     className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
                     'data-pack-idx': String(idx)
-                }, { cursor: isStampToggleOn ? STAMP_CURSOR_CSS : '' }, [holder, nameEl]);
+                }, { cursor: isStampToggleOn ? STAMP_CURSOR_CSS : '' }, [holder, nameEl, subLabel]);
 
                 const launchPackStamp = e => {
                     const rect = card.getBoundingClientRect();
@@ -8826,6 +9026,17 @@
                 for (const k of Object.keys(State.extraAssignments)) {
                     if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
                 }
+                if (State.presetBaseline) {
+                    for (const k of Object.keys(State.presetBaseline.cells || {})) {
+                        if (typeof State.presetBaseline.cells[k] === 'number') State.presetBaseline.cells[k] += 1;
+                    }
+                    for (const k of Object.keys(State.presetBaseline.extras || {})) {
+                        if (typeof State.presetBaseline.extras[k] === 'number') State.presetBaseline.extras[k] += 1;
+                    }
+                    for (const entry of Object.values(State.presetBaseline.recolorMeta || {})) {
+                        if (entry && typeof entry.source === 'number') entry.source += 1;
+                    }
+                }
                 for (const entry of Object.values(State.recolorMeta)) {
                     if (entry && typeof entry.source === 'number') entry.source += 1;
                 }
@@ -8858,6 +9069,33 @@
                 for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
             }
             await Storage.assignBaseExtras(State.basePackIndex);
+
+            const customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+            if (customIdx >= 0 && State.basePackIndex !== customIdx) {
+                const stillReferenced = Object.values(State.cellAssignments).includes(customIdx)
+                || Object.values(State.extraAssignments).includes(customIdx)
+                || Object.values(State.recolorMeta).some(m => m && m.source === customIdx);
+                if (!stillReferenced) {
+                    State.packs.splice(customIdx, 1);
+                    if (State.basePackIndex > customIdx) State.basePackIndex -= 1;
+                    for (const k of Object.keys(State.cellAssignments)) {
+                        if (typeof State.cellAssignments[k] === 'number' && State.cellAssignments[k] > customIdx) {
+                            State.cellAssignments[k] -= 1;
+                        }
+                    }
+                    for (const k of Object.keys(State.extraAssignments)) {
+                        if (typeof State.extraAssignments[k] === 'number' && State.extraAssignments[k] > customIdx) {
+                            State.extraAssignments[k] -= 1;
+                        }
+                    }
+                    for (const entry of Object.values(State.recolorMeta)) {
+                        if (entry && typeof entry.source === 'number' && entry.source > customIdx) {
+                            entry.source -= 1;
+                        }
+                    }
+                }
+            }
+
             await syncAllUI(true);
             if (hadEdits) {
                 showWorkshopNotice(`Replaced previous mix with "${State.basePack.name}" — press ↶ or Ctrl+Z anytime to undo.`, null, 4500);
@@ -9441,7 +9679,8 @@
 
         resetBtn.addEventListener('click', () => {
             if (RecolorBar.isToolMode) RecolorBar.close();
-            if (State.isAnythingModified()) Dialogs.openResetDialog(() => syncAllUI(true));
+            const hasChanges = Object.values(Dialogs.getResetCategoryStatus()).some(Boolean);
+            if (hasChanges) Dialogs.openResetDialog(() => syncAllUI(true));
         });
         undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
         redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
@@ -9807,9 +10046,12 @@
 
             const active = getActiveSelection();
             if (active) {
+                const isCloneNoOp = StampMode.isGhostActive
+                && StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
+
                 const showGhost = StampMode.isGhostActive
                 && StampMode.sourceCanvas
-                && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
+                && !isCloneNoOp;
 
                 if (showGhost) {
                     const T = Config.TILE_SIZE;
@@ -9823,13 +10065,17 @@
                 }
 
                 const armedCyan = RecolorBar.isArmed && !showGhost;
-                ctx.fillStyle = armedCyan
-                    ? 'rgba(0, 229, 255, 0.22)'
-                : (showGhost
-                   ? (active.isSingle ? 'rgba(92, 184, 92, 0.12)' : 'rgba(212, 175, 55, 0.12)')
-                   : (active.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)'));
+                ctx.fillStyle = isCloneNoOp
+                    ? 'rgba(140, 150, 175, 0.12)'
+                : (armedCyan
+                   ? 'rgba(0, 229, 255, 0.22)'
+                   : (showGhost
+                      ? (active.isSingle ? 'rgba(92, 184, 92, 0.12)' : 'rgba(212, 175, 55, 0.12)')
+                      : (active.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)')));
                 active.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                ctx.strokeStyle = armedCyan ? '#00e5ff' : (active.isSingle ? '#7ee87e' : '#ffd700');
+                ctx.strokeStyle = isCloneNoOp
+                    ? '#7a8299'
+                : (armedCyan ? '#00e5ff' : (active.isSingle ? '#7ee87e' : '#ffd700'));
                 ctx.lineWidth = 2;
                 CanvasEngine.strokePerimeter(ctx, active.cells);
             }
@@ -9948,7 +10194,11 @@
 
         function updateTooltipContent() {
             const active = getActiveSelection();
-            if (!isInspectMode && !RecolorBar.isEditing) {
+            const hasCloneDiff = Boolean(
+                active && StampMode.isGhostActive && StampMode.sourceCanvas
+                && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource)
+            );
+            if (!isInspectMode && !RecolorBar.isEditing && !hasCloneDiff) {
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 return;
@@ -10009,7 +10259,9 @@
                 const availH = Math.max(120, Math.floor(window.innerHeight * 0.34));
                 const zoomScale = CanvasEngine.getPreviewScale(active.cells, Math.min(availW, availH), inspectZoom);
                 const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
-                if (zoomScale < inspectZoom) inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
+                if (zoomScale < inspectZoom && active.cells.length < 24) {
+                    inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
+                }
 
                 tooltip.style.borderColor = '#7ee87e';
                 tooltip.innerHTML = '';
@@ -10095,13 +10347,77 @@
 
         async function updateAnimTooltipContent() {
             if (!State.hoveredAnimInfo) return;
-            if (!isInspectMode) {
+            const { group, item } = State.hoveredAnimInfo;
+            const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+            const scope = singleTarget ? State.hoveredAnimInfo.scope : null;
+            const targets = singleTarget ? [item] : group.items;
+            const isCloneDiff = StampMode.isGhostActive
+            && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope }, StampMode.effectiveSource);
+
+            if (!isInspectMode && !isCloneDiff) {
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 return;
             }
-            const { group, item } = State.hoveredAnimInfo;
             tooltip.innerHTML = '';
+
+            if (isCloneDiff) {
+                const resolvedList = await Promise.all(targets.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                const sourceText = `${uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed'} → ${StampMode.effectiveSource?.name || 'Clone'}`;
+                const titleText = singleTarget
+                ? `${item.label}${scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '')}`
+                    : group.name;
+
+                const baseW = singleTarget ? (scope ? 40 : 86) : 216;
+                const maxZ = getMaxExtraZoom(baseW, 44, false);
+                if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                tooltip.style.borderColor = '#7ee87e';
+                tooltip.appendChild(buildInspectHeader(titleText, '#7ee87e', sourceText, inspectZoom, inspectZoom >= maxZ));
+
+                const renderGroupOrItemPane = (urlGetter, borderCol) => {
+                    if (singleTarget) {
+                        const url = urlGetter(item);
+                        if (!url) {
+                            return el('div', { text: 'Default' }, {
+                                width: `${Math.round((scope ? 40 : 86) * inspectZoom)}px`, height: `${Math.round(40 * inspectZoom)}px`,
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                background: '#1e1e1e', border: `1px dashed ${borderCol}`, fontSize: '10px', color: '#777'
+                            });
+                        }
+                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                        const kids = [];
+                        if (scope !== 'cooldown') {
+                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(a, url);
+                            kids.push(a);
+                        }
+                        if (scope !== 'active') {
+                            const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(b, url);
+                            kids.push(b);
+                        }
+                        return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, kids);
+                    }
+                    const pxSize = `${Math.round(28 * inspectZoom)}px`;
+                    return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, group.items.map(it => {
+                        const url = urlGetter(it);
+                        if (!url) {
+                            return el('div', { text: '—' }, { width: pxSize, height: pxSize, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#666' });
+                        }
+                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                        setSafeBgUrl(a, url);
+                        return a;
+                    }));
+                };
+
+                const curPane = renderGroupOrItemPane(it => resolvedList[targets.indexOf(it)]?.url || '', '#444');
+                const clonePane = renderGroupOrItemPane(it => StampMode.getExtraPreviewUrl(it.file) || '', '#7ee87e');
+                tooltip.appendChild(buildSplitCompareRow('CURRENT', curPane, 'CLONE', clonePane, '#7ee87e'));
+                tooltip.style.display = 'flex';
+                return;
+            }
 
             if (State.isShiftHeld) {
                 const scope = State.hoveredAnimInfo.scope;
@@ -10186,11 +10502,17 @@
 
             const showExtraGhosts = StampMode.isGhostActive && State.hoveredAnimInfo;
             const ghostFiles = new Set();
+            const noOpExtraFiles = new Set();
+            let isNoOpExtraGroup = false;
             const ghostScope = (showExtraGhosts && singleTarget && State.hoveredAnimInfo.scope) ? State.hoveredAnimInfo.scope : null;
             if (showExtraGhosts) {
                 const { group, item } = State.hoveredAnimInfo;
                 const targets = singleTarget ? [item] : group.items;
-                if (!StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope: ghostScope }, StampMode.effectiveSource)) {
+                const alreadyMatches = StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope: ghostScope }, StampMode.effectiveSource);
+                if (alreadyMatches) {
+                    if (singleTarget) noOpExtraFiles.add(item.file);
+                    else isNoOpExtraGroup = true;
+                } else {
                     targets.forEach(it => ghostFiles.add(it.file));
                 }
             }
@@ -10200,23 +10522,25 @@
                 const isFlashing = savedFlashExtraFiles && groupObj?.items.some(it => savedFlashExtraFiles.has(it.file));
                 const isEditingGroup = editFiles && groupObj?.items.every(it => editFiles.has(it.file));
                 const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !singleTarget;
+                const isNoOpDirect = isDirect && isNoOpExtraGroup;
                 const isPreviewGroup = pExtraGroup && pExtraGroup.id === box.dataset.groupId && !singleTarget;
                 const armedHoverGroup = RecolorBar.isArmed && isDirect;
                 box.classList.toggle('tp-recolor-active-box', Boolean(isEditingGroup && !isFlashing));
-                box.style.borderColor = isFlashing ? '#5cb85c' : ((isEditingGroup || armedHoverGroup) ? '#00e5ff' : ((isDirect || isPreviewGroup) ? '#ffd700' : '#444'));
-                box.style.backgroundColor = isFlashing ? '#1a2d1a' : (armedHoverGroup ? '#122830' : ((isDirect || isPreviewGroup) ? '#232015' : '#141414'));
+                box.style.borderColor = isFlashing ? '#5cb85c' : ((isEditingGroup || armedHoverGroup) ? '#00e5ff' : (isNoOpDirect ? '#7a8299' : ((isDirect || isPreviewGroup) ? '#ffd700' : '#444')));
+                box.style.backgroundColor = isFlashing ? '#1a2d1a' : (armedHoverGroup ? '#122830' : (isNoOpDirect ? '#1b1d24' : ((isDirect || isPreviewGroup) ? '#232015' : '#141414')));
             });
             document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
                 const isFlashing = savedFlashExtraFiles?.has(itemBox.dataset.file);
                 const isEditingItem = editFiles?.size === 1 && editFiles.has(itemBox.dataset.file);
                 const isMixedSubItem = Boolean(RecolorBar.activeInfo?.mixedFiles?.has(itemBox.dataset.file));
                 const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && singleTarget;
+                const isNoOpDirect = isDirect && noOpExtraFiles.has(itemBox.dataset.file);
                 const hoveredScope = isDirect ? State.hoveredAnimInfo.scope : null;
                 const isPreviewItem = pExtraFile === itemBox.dataset.file;
 
                 itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
-                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? '#7ee87e' : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
-                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? '#1a2a1a' : (isPreviewItem ? '#122830' : '#373c4a'));
+                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#7a8299' : '#7ee87e') : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
+                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#262933' : '#1a2a1a') : (isPreviewItem ? '#122830' : '#373c4a'));
 
                 const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
                 const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
@@ -10604,9 +10928,11 @@
                 const updateSplatsHoverUI = async e => {
                     const subScope = getSplatsSubScope(e);
                     const isSub = Boolean(subScope);
+                    const isNoOpStatic = StampMode.isGhostActive
+                    && StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
                     const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
-                    slotBox.style.borderColor = isSub ? '#7ee87e' : '#ffd700';
-                    slotBox.style.backgroundColor = isSub ? '#1a2a1a' : '#232015';
+                    slotBox.style.borderColor = isNoOpStatic ? '#7a8299' : (isSub ? '#7ee87e' : '#ffd700');
+                    slotBox.style.backgroundColor = isNoOpStatic ? '#1b1d24' : (isSub ? '#1a2a1a' : '#232015');
 
                     const well = thumbHolder.querySelector('.tp-specimen-well');
                     if (well) {
@@ -10685,7 +11011,10 @@
                         }
                     }
 
-                    if (!isInspectMode) return;
+                    const isCloneDiff = StampMode.isGhostActive
+                    && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
+
+                    if (!isInspectMode && !isCloneDiff) return;
                     tooltip.style.borderColor = isSub ? '#7ee87e' : '#d4af37';
                     tooltip.innerHTML = '';
 
@@ -10694,8 +11023,6 @@
                     if (inspectZoom > maxZ) inspectZoom = maxZ;
 
                     const res = await ImageLoader.resolveExtraAssignment(item.file);
-                    const isCloneDiff = StampMode.isGhostActive
-                    && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
 
                     const hPx = Math.round((subScope ? 24 : 48) * inspectZoom);
                     const wPx = isSplats ? Math.round((subScope ? hPx * 7 : hPx * 3.5)) : hPx;
@@ -10992,7 +11319,8 @@
         });
 
         const handleMainAreaInspectWheel = async e => {
-            if ((!isInspectMode && !RecolorBar.isEditing) || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
+            const isLoupeShown = isInspectMode || RecolorBar.isEditing || tooltip.style.display !== 'none';
+            if (!isLoupeShown || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
             e.preventDefault();
             e.stopPropagation();
             const dir = e.deltaY < 0 ? 1 : -1;
@@ -13795,9 +14123,12 @@
 
                 const active = getActiveSelection();
                 if (active && active.cells.length > 0) {
-                    refCtx.fillStyle = active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)';
+                    const isNoOp = isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, source || lastSource);
+                    refCtx.fillStyle = isNoOp
+                        ? 'rgba(140, 150, 175, 0.14)'
+                    : (active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)');
                     active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                    refCtx.strokeStyle = active.isSingle ? '#7ee87e' : '#ffd700';
+                    refCtx.strokeStyle = isNoOp ? '#7a8299' : (active.isSingle ? '#7ee87e' : '#ffd700');
                     refCtx.lineWidth = 2.5;
                     CanvasEngine.strokePerimeter(refCtx, active.cells);
                 }
