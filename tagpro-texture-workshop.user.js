@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.7.3
+// @version      2.0.7.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.7.3',
+        VERSION: '2.0.7.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -6854,7 +6854,11 @@
             const groupSelect = el('select', { className: 'tp-input', title: 'Target group for new preset' }, {
                 padding: '5px 6px', fontSize: '11px', maxWidth: '125px', cursor: 'pointer'
             });
-            const savePresetBtn = el('button', { className: 'tp-btn', text: 'Save Current' }, { whiteSpace: 'nowrap' });
+            const savePresetBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Save Current' }, {
+                whiteSpace: 'nowrap',
+                padding: '5px 12px',
+                fontWeight: '700'
+            });
             const addGroupBtn = el('button', { className: 'tp-btn', text: '+ Group', title: 'Create a new collapsible preset group' }, {
                 padding: '5px 8px', fontSize: '11px', color: '#8ecae6', whiteSpace: 'nowrap'
             });
@@ -7035,6 +7039,9 @@
                 });
 
                 const unpinnedCount = meta.order.filter(g => !seen.has(g)).length;
+                const rightBarControls = el('div', {}, {
+                    display: 'inline-flex', alignItems: 'center', gap: '5px', marginLeft: 'auto', flexShrink: '0'
+                });
                 if (validBins.length < 6 && unpinnedCount > 0) {
                     const addBinBtn = el('button', {
                         type: 'button',
@@ -7042,11 +7049,16 @@
                         text: '+ Pin',
                         title: 'Pin a group slot to this quick-sort bar'
                     }, {
-                        padding: '2px 6px', fontSize: '10.5px', color: '#8ecae6', marginLeft: 'auto', flexShrink: '0'
+                        padding: '2px 6px', fontSize: '10.5px', color: '#8ecae6', flexShrink: '0'
                     });
                     addBinBtn.addEventListener('click', () => openPinBinDialog(null));
-                    binBar.appendChild(addBinBtn);
+                    rightBarControls.appendChild(addBinBtn);
                 }
+                Object.assign(addGroupBtn.style, {
+                    padding: '2px 7px', fontSize: '10.5px', color: '#8ecae6', flexShrink: '0'
+                });
+                rightBarControls.appendChild(addGroupBtn);
+                binBar.appendChild(rightBarControls);
             };
 
             const syncGroupSelectOptions = () => {
@@ -7234,13 +7246,37 @@
                             startGroupRename();
                         });
 
+                        let armedGrpDelete = false;
+                        let disarmGrpTimer = null;
                         const delGrpBtn = el('button', { text: '✕', title: 'Delete group (moves presets to General)' }, {
-                            background: 'transparent', border: 'none', color: '#777', fontSize: '11px', cursor: 'pointer', padding: '0 3px'
+                            background: 'transparent', border: '1px solid transparent', borderRadius: '4px',
+                            color: '#777', fontSize: '11px', fontWeight: '700', cursor: 'pointer', padding: '1px 5px',
+                            transition: 'all 0.12s ease'
                         });
-                        delGrpBtn.addEventListener('mouseenter', () => { delGrpBtn.style.color = '#ff8080'; });
-                        delGrpBtn.addEventListener('mouseleave', () => { delGrpBtn.style.color = '#777'; });
+                        const resetGrpDeleteBtn = () => {
+                            armedGrpDelete = false;
+                            if (disarmGrpTimer) { clearTimeout(disarmGrpTimer); disarmGrpTimer = null; }
+                            delGrpBtn.textContent = '✕';
+                            delGrpBtn.title = 'Delete group (moves presets to General)';
+                            delGrpBtn.style.background = 'transparent';
+                            delGrpBtn.style.borderColor = 'transparent';
+                            delGrpBtn.style.color = '#777';
+                        };
+                        delGrpBtn.addEventListener('mouseenter', () => { if (!armedGrpDelete) delGrpBtn.style.color = '#ff8080'; });
+                        delGrpBtn.addEventListener('mouseleave', () => { if (!armedGrpDelete) delGrpBtn.style.color = '#777'; });
                         delGrpBtn.addEventListener('click', e => {
                             e.stopPropagation();
+                            if (groupItems.length > 0 && !armedGrpDelete) {
+                                armedGrpDelete = true;
+                                delGrpBtn.textContent = 'Delete?';
+                                delGrpBtn.title = `Click again to delete group and move ${groupItems.length} preset${groupItems.length === 1 ? '' : 's'} to General`;
+                                delGrpBtn.style.background = '#5e1616';
+                                delGrpBtn.style.borderColor = '#d9534f';
+                                delGrpBtn.style.color = '#fff';
+                                disarmGrpTimer = setTimeout(resetGrpDeleteBtn, 2500);
+                                return;
+                            }
+                            if (disarmGrpTimer) clearTimeout(disarmGrpTimer);
                             const updatedList = Storage.getPresets().map(p => (p.group === groupName ? { ...p, group: 'General' } : p));
                             Storage.setPresets(updatedList);
                             const nextMeta = Storage.getPresetGroups();
@@ -7559,12 +7595,37 @@
                                 } catch (_) {}
                             });
 
+                            let armedDelete = false;
+                            let disarmTimer = null;
                             const delBtn = el('button', { text: 'X', title: 'Delete preset' }, {
-                                background: 'transparent', color: '#888', border: 'none', fontSize: '12px', cursor: 'pointer', padding: '2px 5px'
+                                background: 'transparent', color: '#888', border: '1px solid transparent',
+                                borderRadius: '4px', fontSize: '11px', fontWeight: '700', cursor: 'pointer', padding: '2px 5px',
+                                transition: 'all 0.12s ease'
                             });
-                            delBtn.addEventListener('mouseenter', () => { delBtn.style.color = '#ff8080'; });
-                            delBtn.addEventListener('mouseleave', () => { delBtn.style.color = '#888'; });
-                            delBtn.addEventListener('click', () => {
+                            const resetDeleteBtn = () => {
+                                armedDelete = false;
+                                if (disarmTimer) { clearTimeout(disarmTimer); disarmTimer = null; }
+                                delBtn.textContent = 'X';
+                                delBtn.title = 'Delete preset';
+                                delBtn.style.background = 'transparent';
+                                delBtn.style.borderColor = 'transparent';
+                                delBtn.style.color = '#888';
+                            };
+                            delBtn.addEventListener('mouseenter', () => { if (!armedDelete) delBtn.style.color = '#ff8080'; });
+                            delBtn.addEventListener('mouseleave', () => { if (!armedDelete) delBtn.style.color = '#888'; });
+                            delBtn.addEventListener('click', e => {
+                                e.stopPropagation();
+                                if (!armedDelete) {
+                                    armedDelete = true;
+                                    delBtn.textContent = 'Delete?';
+                                    delBtn.title = 'Click again to permanently delete';
+                                    delBtn.style.background = '#5e1616';
+                                    delBtn.style.borderColor = '#d9534f';
+                                    delBtn.style.color = '#fff';
+                                    disarmTimer = setTimeout(resetDeleteBtn, 2500);
+                                    return;
+                                }
+                                if (disarmTimer) clearTimeout(disarmTimer);
                                 const updated = Storage.getPresets();
                                 updated.splice(globalIdx, 1);
                                 Storage.setPresets(updated);
@@ -7758,12 +7819,10 @@
                     'inset 1px 0 0 rgba(255, 255, 255, 0.12)'
                 ].join(', ')
             }, [
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
                     nameInput,
                     groupSelect,
-                    savePresetBtn,
-                    el('div', {}, { width: '1px', height: '18px', backgroundColor: '#565d70', flexShrink: '0', margin: '0 1px' }),
-                    addGroupBtn
+                    savePresetBtn
                 ]),
                 binBar,
                 presetListBox
@@ -14061,119 +14120,119 @@
                         width: `${size}px`,
                         height: `${size}px`
                         });
-                        puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-                        puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-                        puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
-                        document.body.appendChild(puff);
-                        setTimeout(() => puff.remove(), 400);
-                    }
-                }
-                if (activeSrc.kind === 'preset') {
-                    const res = await Dialogs.importPresetCategories(activeSrc.code, {
-                        cells: target.kind === 'cells' ? target.cells : null,
-                        extraFiles: target.kind === 'extra' ? target.items.map(it => it.file) : null
-                    }, null);
-                    if (!res.ok) {
-                        showWorkshopNotice(res.error);
-                        return;
-                    }
-                    if (skipHistory) scheduleCoalescedSwipeSync();
-                    else await syncAllUI(true);
-                    triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
-                    if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
-                    return;
-                }
-
-                // Stamping from a Pack
-                const pack = State.packs[activeSrc.packIdx];
-                if (!pack) return;
-                if (target.kind === 'cells') {
-                    await ImageLoader.loadPackImage(pack);
-                    target.cells.forEach(([x, y]) => {
-                        State.cellAssignments[x + ',' + y] = activeSrc.packIdx;
-                        State.clearCellRecolor(x, y);
-                    });
-                    if (skipHistory) scheduleCoalescedSwipeSync();
-                    else await syncAllUI(true);
-                    triggerTargetSavePulse({ cells: target.cells });
-                } else if (target.kind === 'extra') {
-                    const scope = target.scope || null;
-                    for (const item of target.items) {
-                        const img = await ImageLoader.loadExtraImage(pack, item.file);
-                        if (scope && target.items.length === 1) {
-                            const T = Config.TILE_SIZE;
-                            const isSplats = item.file === 'splats.png';
-                            const w = isSplats ? 840 : 5 * T;
-                            const h = isSplats ? 240 : T;
-                            const curRes = await ImageLoader.resolveExtraAssignment(item.file);
-                            const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
-                            const out = document.createElement('canvas');
-                            out.width = w;
-                            out.height = h;
-                            const oCtx = out.getContext('2d');
-                            if (baseImg) oCtx.drawImage(baseImg, 0, 0, w, h);
-                            if (isSplats) {
-                                const halfH = Math.floor(h / 2);
-                                if (scope === 'active') {
-                                    oCtx.clearRect(0, 0, w, halfH);
-                                    if (img) oCtx.drawImage(img, 0, 0, w, halfH, 0, 0, w, halfH);
-                                } else if (scope === 'cooldown') {
-                                    oCtx.clearRect(0, halfH, w, h - halfH);
-                                    if (img) oCtx.drawImage(img, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
-                                }
-                            } else if (scope === 'active') {
-                                oCtx.clearRect(0, 0, 4 * T, T);
-                                if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
-                            } else if (scope === 'cooldown') {
-                                oCtx.clearRect(4 * T, 0, T, T);
-                                if (img) oCtx.drawImage(img, 4 * T, 0, T, T, 4 * T, 0, T, T);
-                            }
-                            const dataUrl = out.toDataURL('image/png');
-                            await ImageLoader.loadExternalCORS(dataUrl);
-                            State.extraAssignments[item.file] = dataUrl;
-                        } else {
-                            State.extraAssignments[item.file] = img ? activeSrc.packIdx : null;
-                        }
-                        State.clearExtraRecolor(item.file);
-                    }
-                    await syncAllUI(!skipHistory);
-                    triggerTargetSavePulse({ files: target.items.map(it => it.file) });
+                    puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                    puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                    puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                    document.body.appendChild(puff);
+                    setTimeout(() => puff.remove(), 400);
                 }
             }
+            if (activeSrc.kind === 'preset') {
+                const res = await Dialogs.importPresetCategories(activeSrc.code, {
+                    cells: target.kind === 'cells' ? target.cells : null,
+                    extraFiles: target.kind === 'extra' ? target.items.map(it => it.file) : null
+                }, null);
+                if (!res.ok) {
+                    showWorkshopNotice(res.error);
+                    return;
+                }
+                if (skipHistory) scheduleCoalescedSwipeSync();
+                else await syncAllUI(true);
+                triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
+                if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
+                return;
+            }
 
-            return {
-                drawer: drawerWrap,
-                conduit: conduitCanvas,
-                spacer: stampLayoutSpacer,
-                get isActive() { return Boolean(source); },
-                get isGhostActive() { return Boolean(source || (State.isAltHeld && lastSource && !document.querySelector('[data-tp-submodal="true"]'))); },
-                get effectiveSource() { return source || (State.isAltHeld ? lastSource : null); },
-                get sourceCanvas() { return sourceComposite; },
-                getExtraPreviewUrl(file) {
-                    const val = sourceExtrasMap.get(file);
-                    if (!val) return null;
-                    return typeof val === 'string' ? val : (val.src || null);
-                },
-                get isFlightActive() { return activeFlightResolvers.size > 0 || activeFlyers.size > 0; },
-                get lastSource() { return lastSource; },
-                get cursor() {
-                    const fill = !State.isShiftHeld ? '#7ee87e' : '#f2f5fc';
-                    return makeStampCursor(fill, pressStage);
-                },
-                enter,
-                exit() {
-                    skipFlights();
-                    exit();
-                },
-                skipFlights,
-                pulsePress,
-                redrawRefCanvas,
-                syncLayout: syncUI,
-                redrawConduit: () => renderConduit(performance.now()),
-                isTargetAlreadyMatching,
-                stampTarget
-            };
-        })();
+            // Stamping from a Pack
+            const pack = State.packs[activeSrc.packIdx];
+            if (!pack) return;
+            if (target.kind === 'cells') {
+                await ImageLoader.loadPackImage(pack);
+                target.cells.forEach(([x, y]) => {
+                    State.cellAssignments[x + ',' + y] = activeSrc.packIdx;
+                    State.clearCellRecolor(x, y);
+                });
+                if (skipHistory) scheduleCoalescedSwipeSync();
+                else await syncAllUI(true);
+                triggerTargetSavePulse({ cells: target.cells });
+            } else if (target.kind === 'extra') {
+                const scope = target.scope || null;
+                for (const item of target.items) {
+                    const img = await ImageLoader.loadExtraImage(pack, item.file);
+                    if (scope && target.items.length === 1) {
+                        const T = Config.TILE_SIZE;
+                        const isSplats = item.file === 'splats.png';
+                        const w = isSplats ? 840 : 5 * T;
+                        const h = isSplats ? 240 : T;
+                        const curRes = await ImageLoader.resolveExtraAssignment(item.file);
+                        const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
+                        const out = document.createElement('canvas');
+                        out.width = w;
+                        out.height = h;
+                        const oCtx = out.getContext('2d');
+                        if (baseImg) oCtx.drawImage(baseImg, 0, 0, w, h);
+                        if (isSplats) {
+                            const halfH = Math.floor(h / 2);
+                            if (scope === 'active') {
+                                oCtx.clearRect(0, 0, w, halfH);
+                                if (img) oCtx.drawImage(img, 0, 0, w, halfH, 0, 0, w, halfH);
+                            } else if (scope === 'cooldown') {
+                                oCtx.clearRect(0, halfH, w, h - halfH);
+                                if (img) oCtx.drawImage(img, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                            }
+                        } else if (scope === 'active') {
+                            oCtx.clearRect(0, 0, 4 * T, T);
+                            if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                        } else if (scope === 'cooldown') {
+                            oCtx.clearRect(4 * T, 0, T, T);
+                            if (img) oCtx.drawImage(img, 4 * T, 0, T, T, 4 * T, 0, T, T);
+                        }
+                        const dataUrl = out.toDataURL('image/png');
+                        await ImageLoader.loadExternalCORS(dataUrl);
+                        State.extraAssignments[item.file] = dataUrl;
+                    } else {
+                        State.extraAssignments[item.file] = img ? activeSrc.packIdx : null;
+                    }
+                    State.clearExtraRecolor(item.file);
+                }
+                await syncAllUI(!skipHistory);
+                triggerTargetSavePulse({ files: target.items.map(it => it.file) });
+            }
+        }
+
+        return {
+            drawer: drawerWrap,
+            conduit: conduitCanvas,
+            spacer: stampLayoutSpacer,
+            get isActive() { return Boolean(source); },
+            get isGhostActive() { return Boolean(source || (State.isAltHeld && lastSource && !document.querySelector('[data-tp-submodal="true"]'))); },
+            get effectiveSource() { return source || (State.isAltHeld ? lastSource : null); },
+            get sourceCanvas() { return sourceComposite; },
+            getExtraPreviewUrl(file) {
+                const val = sourceExtrasMap.get(file);
+                if (!val) return null;
+                return typeof val === 'string' ? val : (val.src || null);
+            },
+            get isFlightActive() { return activeFlightResolvers.size > 0 || activeFlyers.size > 0; },
+            get lastSource() { return lastSource; },
+            get cursor() {
+                const fill = !State.isShiftHeld ? '#7ee87e' : '#f2f5fc';
+                return makeStampCursor(fill, pressStage);
+            },
+            enter,
+            exit() {
+                skipFlights();
+                exit();
+            },
+            skipFlights,
+            pulsePress,
+            redrawRefCanvas,
+            syncLayout: syncUI,
+            redrawConduit: () => renderConduit(performance.now()),
+            isTargetAlreadyMatching,
+            stampTarget
+        };
+    })();
 
     const isPreviewOpenInit = (() => {
         try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
