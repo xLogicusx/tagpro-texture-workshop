@@ -12,6 +12,10 @@ An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabea
 
 ## Features & How to Use
 
+* **Instant Pack Switching & Permissions**: Beyond building packs from scratch, **1-Click Apply** makes Texture Workshop an instant pack-switcher between games. Click any shared Workshop link or load a saved preset from **Presets...**, hit **Apply →**, and queue right back into a match with all of your custom tiles, portals, boosts, and splats applied nearly instantly.
+* **Why Tampermonkey asks for** [`catbox.moe`](http://catbox.moe) **permission:** When you apply, save, or share a mix containing recolored sprites or local `.png` files, the script uses `GM_xmlhttpRequest` to automatically upload only those modified PNGs to [Catbox.moe](https://catbox.moe/) and caches their links locally so future switches are instantaneous.
+* **Privacy & Manual Fallback:** Nothing is ever uploaded until you click **☁ Apply**, **Save Current**, or copy a share code/link. If you prefer not to grant [`catbox.moe`](http://catbox.moe) access, every feature still works manually via **Apply / Export...** (one-click PNG clipboard copy, custom URL inputs, and `.png` / `.zip` downloads).
+
 * **Pick or Browse a Base Pack:** Choose any built-in pack from the **Base** dropdown (or click **`▦`** to browse visual mini-previews of every pack), select **`[Load from Profile]`** to pull in your active custom pack from TagPro, or pick **`[Load Custom tiles.png (URL or File)...]`** to import an external image link or local `.png` file.
 * **Swap Groups (`Click`):** Click any tile group on the main grid (Walls, Balls, Flags, Gates, Power-Ups, Floor Tiles, etc.) or any animated/static extra below (Portals, Boosts, Splats, Gravity Well) to swap it with another pack or pick **Custom URL / File...** inside any picker.
 * **Swap Individual Tiles / Halves (`Shift + Click`):** Hold **Shift** and click any single tile on the grid, an individual portal/boost color, a specific Active vs. Cooldown animation frame, or **Red Splats** (top half) vs. **Blue Splats** (bottom half) independently.
