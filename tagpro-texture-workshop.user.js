@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8.3
+// @version      2.0.8.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8.3',
+        VERSION: '2.0.8.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1474,7 +1474,9 @@
             if (binVer !== 3 && binVer !== 4 && binVer !== 5) return cleaned;
 
             let restOffset = 0;
-            if (binVer === 5) {
+            if (binVer === 3) {
+                restOffset = 1;
+            } else if (binVer === 5) {
                 const hdr = bytes[1];
                 const is6Bit = Boolean(hdr & 0x80);
                 const len = hdr & 0x7f;
