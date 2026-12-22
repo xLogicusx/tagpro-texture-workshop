@@ -31,11 +31,7 @@ An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabea
 
 ## Applying & Exporting Your Pack
 
-The LCD readout in the top-right corner tells you whether your mix needs an image upload:
-
-* **`✓ All assets ready to apply`:** Every active file already has a hosted URL. Clicking **Apply →** populates TagPro's form and applies your pack in **1 click**.
-* **`⚠ Needs upload`:** You blended tiles inside `tiles.png`, recolored assets, or dropped in a local file. Clicking **☁ Apply** automatically uploads only the modified files to **[Catbox.moe](https://catbox.moe)**, caches their URLs for future instant applies, and submits your profile in **1 click**.
-* **Manual URLs, Clipboard Copy & `.zip` Export:** **Right-Click** (or **`Shift + Click`**) the Apply button anytime to open the **Apply / Export...** deck, where you can toggle individual files, copy PNGs directly to your clipboard, paste custom image URLs, or download `.png` / `.zip` files.
+Handling the actual image files is all done automatically by the Workshop when you save your mix as a preset or apply it to your profile. Purely for informational purposes, there is an LCD readout in the top-right corner which tells you if you've made an edit which hasn't yet been uploaded. This shouldn't be an issue, except it means it's not yet usable in-game. All you have to do is save it as a preset or apply it to use in-game, and URLs will be created and stored. To export, just shift-click, alt-click, or right-click the Apply button and it will let you toggle which files to download or you can copy the links for each one.
 
 ## Presets & Shareable Links (`TPB3:`)
 
