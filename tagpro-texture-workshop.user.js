@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.7
+// @version      2.0.7.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.7',
+        VERSION: '2.0.7.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -3846,13 +3846,15 @@
                     transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
                 }
                 .tp-btn:active:not(:disabled) {
-                    transform: translate(1.5px, 1.5px);
                     box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.85), inset 1px 1px 2px rgba(0, 0, 0, 0.7);
                     border-top-color: #1b1e26;
                     border-left-color: #1b1e26;
                     border-right-color: #555c6e;
                     border-bottom-color: #555c6e;
                     filter: brightness(0.94);
+                }
+                .tp-btn:active:not(:disabled) > * {
+                    transform: translate(1.5px, 1.5px);
                 }
                 .tp-btn:hover:not(:disabled) {
                     filter: brightness(1.12);
@@ -7957,7 +7959,9 @@
                     titleNode.style.color = isStampToggleOn ? '#7ee87e' : '#ffd700';
                 }
                 dialog.style.borderColor = isStampToggleOn ? '#4c8c44' : '#d4af37';
-                dialog.style.cursor = isStampToggleOn ? STAMP_CURSOR_CSS : '';
+                grid.querySelectorAll('.tp-picker-card').forEach(c => {
+                    c.style.cursor = isStampToggleOn ? STAMP_CURSOR_CSS : '';
+                });
                 if (stampToggleBtn) {
                     if (stampToggleLed) stampToggleLed.classList.toggle('is-green', isStampToggleOn);
                     UIHelpers.applyPrimaryToolKeycap(stampToggleBtn, {
@@ -7975,7 +7979,6 @@
                     syncStampToggleUI();
                 });
             }
-            syncStampToggleUI();
 
             const grid = el('div', {}, {
                 display: 'grid',
@@ -7984,6 +7987,7 @@
                 overflowY: 'auto',
                 padding: '4px'
             });
+            syncStampToggleUI();
             const emptyMsg = el('div', { text: 'No matching packs' }, {
                 display: 'none', textAlign: 'center', color: '#888', fontSize: '12px', fontStyle: 'italic', padding: '20px'
             });
@@ -8072,7 +8076,7 @@
                 const card = el('div', {
                     className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
                     'data-pack-idx': String(idx)
-                }, {}, [holder, nameEl]);
+                }, { cursor: isStampToggleOn ? STAMP_CURSOR_CSS : '' }, [holder, nameEl]);
 
                 const launchPackStamp = e => {
                     const rect = card.getBoundingClientRect();
@@ -10800,6 +10804,20 @@
                 e.preventDefault();
                 e.stopPropagation();
                 RecolorBar.setToolMode(false);
+                return;
+            }
+            if (e.target === backdrop) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (RecolorBar.isEditing) {
+                    RecolorBar.cancel();
+                } else {
+                    triggerPowerOff();
+                }
+                return;
+            }
+            if (!e.target.closest('input, textarea')) {
+                e.preventDefault();
             }
         }, true);
         backdrop.addEventListener('dragover', e => e.preventDefault());
@@ -13856,7 +13874,7 @@
         const previewToggleBtn = el('button', {
             type: 'button',
             className: 'tp-btn',
-            title: 'Toggle Live Map Preview'
+            title: 'Toggle Live Map Preview • Right-Click to toggle Clean / Cluttered'
         }, {
             height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
             fontWeight: '600', lineHeight: '1', outline: 'none'
@@ -13970,7 +13988,7 @@
         });
 
         const makeToolbarSep = () => el('div', {}, {
-            width: '1px', height: '18px', backgroundColor: '#343741', flexShrink: '0'
+            width: '1px', height: '18px', backgroundColor: '#343741', margin: '0 -1px', flexShrink: '0'
         });
 
         const historyGroup = el('div', {}, {
@@ -13982,7 +14000,7 @@
         }, [recolorToolBtn, stampToolBtn]);
 
         const viewGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '6px'
+            display: 'flex', alignItems: 'center', gap: '9px'
         }, [bgGroup, inspectToolBtn, previewToggleBtn]);
 
         const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
@@ -14951,6 +14969,19 @@
         tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
 
         previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
+        previewToggleBtn.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isPreviewOpen) syncPreviewVisibility(true);
+            MapPreview.setCluttered(!MapPreview.isCluttered);
+            syncClutterButtons();
+            if (typeof previewToggleBtn.animate === 'function') {
+                previewToggleBtn.animate([
+                    { transform: 'scale(0.95)', filter: 'brightness(1.45)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), 0 0 10px 1px rgba(255, 215, 0, 0.55)' },
+                    { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)' }
+                ], { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            }
+        });
 
         modal.append(leftPane);
 
