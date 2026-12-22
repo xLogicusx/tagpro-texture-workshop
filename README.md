@@ -19,10 +19,10 @@ An in-browser custom texture pack builder for **[TagPro](https://tagpro.koalabea
   * Click the green **Clone** button (or press **`C`**) to pick any texture pack or saved preset as a live reference tray alongside the workshop.
   * **Click or drag** across the grid to stamp individual tiles onto your mix, or **`Shift + Click`** to stamp entire groups (Walls, Flags, Floor Tiles, Portals, Boosts, or Red/Blue Splat halves).
   * Use **`Alt + Click/Drag`** anytime to quick-clone from your last-selected source without re-opening the tray, or **`Shift + C`** / **Right-Click** the Clone button to resume your last source.
-* **Non-Destructive Recolor, Tint & Circle Mask (`[R]` or `Right-Click`):**
+* **Recolor, Tint & Circle Mask (`[R]` or `Right-Click`):**
   * Right-click any tile, group, portal, boost, splat, or vortex (or press **`R`** to arm the Recolor brush) to open the live recolor console.
-  * Adjust **Hue, Saturation, Brightness, Contrast**, and **Colorize / Tint** non-destructively—including independent **Active (frames 1–4)** vs. **Cooldown (frame 5)** frame editing for portals/boosts, **Regular vs. Taken** flags, and **Red vs. Blue** splats.
-  * Enable **Circle Mask** (`14px–20px`, with collision-safe `19px+` bounds enforced on Balls & Mars Ball) to punch square tile backgrounds into clean, feathered circles.
+  * Adjust **Hue, Saturation, Brightness, Contrast**, and **Colorize / Tint**, including independent **Active (frames 1-4)** vs. **Cooldown (frame 5)** frame editing for portals/boosts, **Regular vs. Taken** flags, and **Red vs. Blue** splats.
+  * Enable **Circle Mask** (`14px-20px`, with collision-safe `19px+` bounds enforced on Balls & Mars Ball) to punch square tile backgrounds into clean, feathered circles.
   * If a group already contains mixed individual edits, use the **Keeping edits / Mixed edits** dropdown to protect specific items while recoloring the rest.
 * **Inspect Loupe (`[I]`):** Toggle **Inspect** (`I`) to magnify any tile, group, or extra on hover (scroll wheel to zoom; `Shift + Scroll` for fast zoom) and compare **CURRENT → CLONE** side-by-side while cloning. Active Recolor edits also display a live **BEFORE → AFTER** comparison automatically.
 * **Live Animated Map Preview (`Preview`):** Toggle **Preview** in the top bar (or drag the side grip tab) to test your pack on a live mini-arena with animated portals/boosts, splats, gates, power-ups, **Clean vs. Cluttered** mode (right-click **Preview** as a shortcut), and **draggable balls** with live speed trails and wall/ball collisions. Click, clone, or right-click directly on objects in the preview to edit them.
