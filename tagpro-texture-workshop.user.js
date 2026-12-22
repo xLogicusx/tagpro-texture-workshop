@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8.2
+// @version      2.0.8.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8.2',
+        VERSION: '2.0.8.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -662,13 +662,23 @@
                 const writer = cs.writable.getWriter();
                 writer.write(bytes);
                 writer.close();
-                return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+                const comp = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+                if (comp.length >= bytes.length + 1 || (comp[0] & 0x06) === 0) {
+                    const raw = new Uint8Array(bytes.length + 1);
+                    raw[0] = 0x00;
+                    raw.set(bytes, 1);
+                    return raw;
+                }
+                return comp;
             } catch (_) {
                 return null;
             }
         }
 
         async function inflateBytes(bytes) {
+            if (bytes && bytes.length > 1 && bytes[0] === 0x00) {
+                return bytes.subarray(1);
+            }
             if (typeof DecompressionStream === 'undefined') return null;
             try {
                 const ds = new DecompressionStream('deflate-raw');
@@ -1188,7 +1198,9 @@
                 } else {
                     const serialized = serializeSourceRef(val);
                     if (serialized === '__local_unhosted__') unhostedFiles.push(item.file);
-                    else extraDiffs.push(Array.of(fIdx, intern(serialized)));
+                    else if (!base.slug || base.slug === Config.CUSTOM_SLUG || serialized !== base.slug) {
+                        extraDiffs.push(Array.of(fIdx, intern(serialized)));
+                    }
                 }
             });
 
@@ -9802,6 +9814,11 @@
         let lastInspectPointerY = null;
 
         function positionTooltip(e = null) {
+            if (document.querySelector('[data-tp-submodal="true"]')) {
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                return;
+            }
             if (e && typeof e.clientY === 'number') lastInspectPointerY = e.clientY;
             tooltip.style.left = '0px';
             tooltip.style.top = '0px';
@@ -11544,7 +11561,108 @@
             }
             pointerDownInsideModal = false;
         });
+        let suppressNextContextMenu = false;
+        backdrop.addEventListener('pointerdown', e => {
+            if (e.button !== 2 || !e.shiftKey) return;
+            suppressNextContextMenu = true;
+            setTimeout(() => { suppressNextContextMenu = false; }, 400);
+
+            if (StampMode.isActive) {
+                e.preventDefault();
+                e.stopPropagation();
+                StampMode.exit();
+                return;
+            }
+            if (RecolorBar.isArmed) {
+                e.preventDefault();
+                e.stopPropagation();
+                RecolorBar.setToolMode(false);
+                return;
+            }
+
+            if (e.target === mainCanvas || canvasWrap.contains(e.target)) {
+                e.preventDefault();
+                e.stopPropagation();
+                State.isShiftHeld = true;
+                const active = getActiveSelection();
+                if (!active) return;
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                MapPreview.setExternalHighlight(null);
+                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+
+            const animBox = e.target.closest('.tp-anim-group-box');
+            if (animBox) {
+                e.preventDefault();
+                e.stopPropagation();
+                State.isShiftHeld = true;
+                const group = Config.ANIMATED_GROUPS.find(g => g.id === animBox.dataset.groupId);
+                if (!group) return;
+                const hoveredCard = e.target.closest('.tp-anim-item-box');
+                const targetItem = hoveredCard
+                ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
+                : group.items[0];
+                const rawScope = e.target.closest('.tp-mixer-anim-inactive')
+                ? 'cooldown'
+                : (e.target.closest('.tp-mixer-anim-active') ? 'active' : undefined);
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                RecolorBar.openForTarget({ kind: 'extra', title: targetItem.label, items: [targetItem], initialScope: rawScope }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+
+            const staticBox = e.target.closest('.tp-static-extra-box');
+            if (staticBox) {
+                e.preventDefault();
+                e.stopPropagation();
+                State.isShiftHeld = true;
+                const item = Config.STATIC_EXTRAS.find(it => it.file === staticBox.dataset.file);
+                if (!item) return;
+                let subScope = null;
+                if (item.file === 'splats.png') {
+                    const well = staticBox.querySelector('.tp-specimen-well');
+                    const r = (well || staticBox).getBoundingClientRect();
+                    subScope = (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
+                }
+                const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                MapPreview.setExternalHighlight(null);
+                RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
+                return;
+            }
+
+            if (e.target === MapPreview.canvas) {
+                e.preventDefault();
+                e.stopPropagation();
+                State.isShiftHeld = true;
+                const rect = MapPreview.canvas.getBoundingClientRect();
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                const hit = MapPreview.getHitTarget(px, py, true);
+                if (!hit) return;
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+                if (hit.kind === 'cells') {
+                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                } else if (hit.kind === 'extra') {
+                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                }
+            }
+        }, true);
+
         backdrop.addEventListener('contextmenu', e => {
+            if (suppressNextContextMenu) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
             if (StampMode.isActive) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -11570,8 +11688,7 @@
             if (!e.target.closest('input, textarea')) {
                 e.preventDefault();
             }
-        }, true);
-        backdrop.addEventListener('dragover', e => e.preventDefault());
+        }, true);        backdrop.addEventListener('dragover', e => e.preventDefault());
         backdrop.addEventListener('drop', e => e.preventDefault());
 
         const RecolorBar = (() => {
