@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8.4
+// @version      2.0.8.5
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8.4',
+        VERSION: '2.0.8.5',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -967,9 +967,10 @@
 
         const isImgurUrl = val => typeof val === 'string' && /^https?:\/\/(?:i\.)?imgur\.com\//i.test(val);
 
-        function findImgurUrls() {
+        function findImgurUrls(extraUrl = null) {
             const urls = new Set();
             const collect = val => { if (isImgurUrl(val)) urls.add(val); };
+            collect(extraUrl);
             const base = State.basePack;
             if (base?.slug === Config.CUSTOM_SLUG) collect(base.url);
             Object.values(State.customBaselineExtras || {}).forEach(collect);
@@ -985,7 +986,8 @@
                 return { ok: false, error: 'Auto-upload requires Tampermonkey/Violentmonkey GM_xmlhttpRequest.' };
             }
 
-            const imgurUrls = findImgurUrls();
+            const extraCachedImgur = arguments[1] || null;
+            const imgurUrls = findImgurUrls(extraCachedImgur);
             if (imgurUrls.length === 0) return { ok: true, mirroredCount: 0 };
 
             const urlUpgradeMap = new Map();
@@ -1019,6 +1021,8 @@
 
                 await ImageLoader.loadExternalCORS(hostedUrl);
                 urlUpgradeMap.set(oldUrl, hostedUrl);
+                Storage.removeCachedUrl(oldUrl);
+                await Storage.upgradeMatchingPresetWithUrl(hostedUrl);
             }
 
             const replaceIfUpgraded = val => (urlUpgradeMap.has(val) ? urlUpgradeMap.get(val) : val);
@@ -7733,10 +7737,6 @@
                                 if (e.shiftKey) { triggerCategoryImport(e); return; }
                                 const hadEdits = State.isAnythingModified();
                                 const res = await applyMixShareCode(item.code, null, item.name);
-                                if (res.ok && item.customTilesUrl && !State.isLocalDataUrl(item.customTilesUrl)) {
-                                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                                    Storage.saveCachedUrlForHash(hash, item.customTilesUrl);
-                                }
                                 if (!res.ok) {
                                     statusMsg.style.color = '#ff8080';
                                     statusMsg.style.display = 'block';
@@ -9392,6 +9392,9 @@
             applyExportBtn.dataset.defaultLabel = 'Apply →';
             applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
             syncApplyExportButtonLabel();
+            if (matchedTilesUrl && ShareCodec.findImgurUrls(matchedTilesUrl).length > 0 && !Object.keys(State.recolorDrafts || {}).length && workshopNotice.dataset.isShareBanner !== 'true') {
+                checkAndPromptImgurMirror();
+            }
         }
 
         let isPoweringOff = false;
@@ -9969,7 +9972,7 @@
 
         function checkAndPromptImgurMirror() {
             if (typeof GM_xmlhttpRequest !== 'function') return;
-            const imgurUrls = ShareCodec.findImgurUrls();
+            const imgurUrls = ShareCodec.findImgurUrls(matchedTilesUrl);
             if (!imgurUrls.length) return;
 
             const mirrorBtn = el('button', {
@@ -9983,7 +9986,7 @@
                 mirrorBtn.disabled = true;
                 const res = await ShareCodec.mirrorImgurAssetsToCatbox(msg => {
                     mirrorBtn.textContent = `⏳ ${msg}`;
-                });
+                }, matchedTilesUrl);
                 if (!res.ok) {
                     mirrorBtn.disabled = false;
                     mirrorBtn.textContent = '☁ Retry Mirror';
