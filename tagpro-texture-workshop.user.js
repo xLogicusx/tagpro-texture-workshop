@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.0.1
+// @version      2.1.0.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -26,7 +26,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.0.1',
+        VERSION: '2.1.0.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1676,11 +1676,56 @@
             }
         }
 
-        async function withEmbeddedName(rawCode, nextName = null) {
+        async function withEmbeddedName(rawCode, nextName = null, fallbackCustomUrl = null) {
             const cleaned = (rawCode || '').trim();
             if (!cleaned.startsWith('TPB3:')) return cleaned;
             const decoded = await decode(cleaned);
             if (!decoded.ok) return cleaned;
+
+            if (fallbackCustomUrl && !State.isLocalDataUrl(fallbackCustomUrl) && !decoded.data?.u) {
+                const compressed0 = base64UrlToBytes(cleaned.slice(5));
+                const bytes0 = await inflateBytes(compressed0);
+                if (bytes0 && (bytes0[0] === 4 || bytes0[0] === 5)) {
+                    let pos0 = 1;
+                    if (bytes0[0] === 5) {
+                        const h0 = bytes0[1];
+                        pos0 = 2 + ((h0 & 0x80) ? Math.ceil(((h0 & 0x7f) * 6) / 8) : (h0 & 0x7f));
+                    } else {
+                        pos0 = 3 + (bytes0[1] | (bytes0[2] << 8));
+                    }
+                    const oldStrCount = bytes0[pos0];
+                    if (oldStrCount < 254) {
+                        const shortTok = shortenUrl(fallbackCustomUrl);
+                        const isCb = shortTok.startsWith('cb:');
+                        const payloadStr = isCb ? shortTok.slice(3) : shortTok;
+                        const strBytes = new TextEncoder().encode(payloadStr);
+                        let scan = pos0 + 1;
+                        for (let i = 0; i < oldStrCount; i++) {
+                            const k = bytes0[scan++];
+                            if (k !== 0) {
+                                const sl = bytes0[scan] | (bytes0[scan + 1] << 8);
+                                scan += 2 + sl;
+                            }
+                        }
+                        const newEntry = new Uint8Array(3 + strBytes.length);
+                        newEntry[0] = isCb ? 2 : 1;
+                        newEntry[1] = strBytes.length & 0xff;
+                        newEntry[2] = (strBytes.length >> 8) & 0xff;
+                        newEntry.set(strBytes, 3);
+
+                        const rebuilt = new Uint8Array(bytes0.length + newEntry.length);
+                        rebuilt.set(bytes0.subarray(0, scan), 0);
+                        rebuilt[pos0] = oldStrCount + 1;
+                        rebuilt.set(newEntry, scan);
+                        rebuilt.set(bytes0.subarray(scan), scan + newEntry.length);
+                        rebuilt[scan + newEntry.length + 1] = oldStrCount;
+
+                        const recomp0 = await deflateBytes(rebuilt);
+                        const upgradedCode = 'TPB3:' + bytesToBase64Url(recomp0 || rebuilt);
+                        return withEmbeddedName(upgradedCode, nextName, null);
+                    }
+                }
+            }
 
             const compressed = base64UrlToBytes(cleaned.slice(5));
             const bytes = await inflateBytes(compressed);
@@ -7450,9 +7495,9 @@
                 refreshCurrentShareBox();
             });
 
-            const buildShareUrl = async (code, rawName = null) => {
+            const buildShareUrl = async (code, rawName = null, customTilesUrl = null) => {
                 const targetName = includeNameInLink ? (rawName || '').trim() : '';
-                const finalCode = await ShareCodec.withEmbeddedName(code, targetName);
+                const finalCode = await ShareCodec.withEmbeddedName(code, targetName, customTilesUrl);
                 return window.location.origin + '/textures#tpw=' + finalCode;
             };
 
@@ -8305,12 +8350,27 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1', backgroundColor: '#3a1a1a', borderColor: '#8a3232' });
                             overwriteBtn.addEventListener('click', () => savePresetByName(item.name, false, item.group || 'General'));
 
+                            const persistUpgradedPresetCode = async () => {
+                                if (item.sampleId || !item.customTilesUrl) return item.code;
+                                const upgraded = await ShareCodec.withEmbeddedName(item.code, item.name, item.customTilesUrl);
+                                if (upgraded !== item.code) {
+                                    item.code = upgraded;
+                                    const all = Storage.getPresets();
+                                    if (all[globalIdx]) {
+                                        all[globalIdx].code = upgraded;
+                                        Storage.setPresets(all);
+                                    }
+                                }
+                                return item.code;
+                            };
+
                             const cpBtn = el('button', {
                                 className: 'tp-btn', text: '📋', title: 'Copy share code to clipboard'
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1' });
                             cpBtn.addEventListener('click', async () => {
                                 try {
-                                    const codeToCopy = await ShareCodec.withEmbeddedName(item.code, includeNameInLink ? item.name : '');
+                                    const baseCode = await persistUpgradedPresetCode();
+                                    const codeToCopy = await ShareCodec.withEmbeddedName(baseCode, includeNameInLink ? item.name : '', item.customTilesUrl);
                                     await navigator.clipboard.writeText(codeToCopy);
                                     cpBtn.textContent = '✓';
                                     cpBtn.style.color = '#8ce68c';
@@ -8323,7 +8383,8 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1', color: '#8ecae6' });
                             linkBtn.addEventListener('click', async () => {
                                 try {
-                                    const url = await buildShareUrl(item.code, item.name);
+                                    const baseCode = await persistUpgradedPresetCode();
+                                    const url = await buildShareUrl(baseCode, item.name, item.customTilesUrl);
                                     await navigator.clipboard.writeText(url);
                                     linkBtn.textContent = '✓';
                                     linkBtn.style.color = '#8ce68c';
