@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.0.2
+// @version      2.1.0.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -26,7 +26,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.0.2',
+        VERSION: '2.1.0.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -17667,48 +17667,75 @@
         if (document.getElementById('tp-rpg-mixer-btn')) return;
 
 
+        UIHelpers.injectStyles();
+
         const presetSelect = UIHelpers.el('select', {
             id: 'tp-rpg-preset-quick-select',
             title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
         }, {
             colorScheme: 'dark',
             backgroundColor: 'transparent',
-            color: '#e5e8f0',
+            color: '#e6e9f2',
             border: 'none',
-            borderRadius: '3px 0 0 3px',
-            height: '29px',
+            height: '100%',
             boxSizing: 'border-box',
-            padding: '0 8px',
+            padding: '0 9px',
             fontFamily: 'sans-serif',
             fontSize: '13px',
             fontWeight: '600',
             cursor: 'pointer',
             maxWidth: '195px',
-            outline: 'none'
+            outline: 'none',
+            transition: 'transform 0.06s ease, color 0.12s ease'
         });
 
+        const selectRecessOverlay = UIHelpers.el('div', {}, {
+            position: 'absolute',
+            inset: '0',
+            borderRadius: 'inherit',
+            pointerEvents: 'none',
+            opacity: '0',
+            zIndex: '3',
+            boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22)',
+            transition: 'opacity 0.06s ease'
+        });
+
+        const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: '31px',
+            padding: '0',
+            borderRadius: '4px 0 0 4px',
+            boxSizing: 'border-box',
+            position: 'relative',
+            overflow: 'hidden',
+            zIndex: '1'
+        }, [presetSelect, selectRecessOverlay]);
+
+        const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
+            display: 'inline-block',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        });
         const browsePresetsBtn = UIHelpers.el('button', {
             type: 'button',
-            text: '▦',
+            className: 'tp-btn',
             title: 'Browse & apply presets visually'
         }, {
-            backgroundColor: 'transparent',
             color: '#ffd700',
-            border: 'none',
-            borderLeft: '1px solid rgba(255, 255, 255, 0.12)',
-            borderRadius: '0 3px 3px 0',
-            height: '29px',
+            borderRadius: '0 4px 4px 0',
+            marginLeft: '-1px',
+            height: '31px',
             boxSizing: 'border-box',
-            padding: '0 9px',
-            fontFamily: 'sans-serif',
+            padding: '0 10px',
             fontSize: '13px',
             lineHeight: '1',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            cursor: 'pointer',
-            outline: 'none'
-        });
+            position: 'relative',
+            zIndex: '1'
+        }, [browseIconSpan]);
         browsePresetsBtn.addEventListener('click', () => {
             if (presetSelect.disabled) return;
             Dialogs.openPresetsVisualPickerSubwindow(chosen => quickApplyPresetHeadless(chosen, presetSelect));
@@ -17719,35 +17746,63 @@
             alignItems: 'stretch',
             height: '31px',
             boxSizing: 'border-box',
-            backgroundColor: '#232732',
-            backgroundImage: 'linear-gradient(155deg, #2c313f 0%, #1d2029 100%)',
-            borderTop: '1px solid #687085',
-            borderLeft: '1px solid #565d70',
-            borderRight: '1px solid #15171e',
-            borderBottom: '1px solid #101217',
             borderRadius: '4px',
-            boxShadow: '1px 2px 8px rgba(0,0,0,0.45), inset 1px 1px 0 rgba(255, 255, 255, 0.12)'
-        }, [presetSelect, browsePresetsBtn]);
+            boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)'
+        }, [selectKeycapWrap, browsePresetsBtn]);
 
+        let isQuickAppliedTheme = false;
         const applyQuickGroupTheme = isApplied => {
-            if (isApplied) {
+            isQuickAppliedTheme = Boolean(isApplied);
+            selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
+            browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
+            presetSelect.style.transform = '';
+            browseIconSpan.style.transform = '';
+            if (isQuickAppliedTheme) {
                 presetSelect.style.color = '#8ce68c';
-                quickPresetGroup.style.backgroundColor = '#1b2b20';
-                quickPresetGroup.style.backgroundImage = 'linear-gradient(155deg, #24382a 0%, #16241b 100%)';
-                quickPresetGroup.style.borderTopColor = '#66b560';
-                quickPresetGroup.style.borderLeftColor = '#549c4f';
-                quickPresetGroup.style.borderRightColor = '#142912';
-                quickPresetGroup.style.borderBottomColor = '#0f1f0e';
             } else {
-                presetSelect.style.color = '#e5e8f0';
-                quickPresetGroup.style.backgroundColor = '#232732';
-                quickPresetGroup.style.backgroundImage = 'linear-gradient(155deg, #2c313f 0%, #1d2029 100%)';
-                quickPresetGroup.style.borderTopColor = '#687085';
-                quickPresetGroup.style.borderLeftColor = '#565d70';
-                quickPresetGroup.style.borderRightColor = '#15171e';
-                quickPresetGroup.style.borderBottomColor = '#101217';
+                presetSelect.style.color = '#e6e9f2';
             }
         };
+
+        const setKeycapPressed = (capEl, innerEl, pressed) => {
+            if (presetSelect.disabled) return;
+            capEl.classList.toggle('tp-btn-latched', pressed);
+            capEl.style.zIndex = pressed ? '2' : '1';
+            if (pressed) {
+                capEl.style.backgroundColor = '#181a20';
+                capEl.style.backgroundImage = 'linear-gradient(155deg, #16181e 0%, #22252e 100%)';
+                capEl.style.borderTopColor = '#0c0d11';
+                capEl.style.borderLeftColor = '#0c0d11';
+                capEl.style.borderRightColor = '#687187';
+                capEl.style.borderBottomColor = '#687187';
+                capEl.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16)';
+                innerEl.style.transform = 'translate(1.5px, 1.5px)';
+            } else {
+                capEl.style.backgroundColor = '';
+                capEl.style.backgroundImage = '';
+                capEl.style.borderTopColor = '';
+                capEl.style.borderLeftColor = '';
+                capEl.style.borderRightColor = '';
+                capEl.style.borderBottomColor = '';
+                capEl.style.boxShadow = '';
+                innerEl.style.transform = '';
+            }
+            if (capEl === selectKeycapWrap) {
+                selectRecessOverlay.style.opacity = pressed ? '1' : '0';
+            }
+        };
+
+        presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, presetSelect, true));
+        presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
+        presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
+        presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
+        presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
+
+        browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
+        browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('pointerleave', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
 
         const populateQuickPresets = () => {
             if (presetSelect.disabled) return;
