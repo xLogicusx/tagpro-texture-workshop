@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.0.8.5
+// @version      2.0.9
 // @license      MIT
 // @match        https://tagpro.koalabeast.com/textures*
 // @grant        GM_xmlhttpRequest
@@ -21,7 +21,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.0.8.5',
+        VERSION: '2.0.9',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -6044,8 +6044,10 @@
                         Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
                             await Storage.upgradeMatchingPresetWithUrl(typed);
-                            const loadedImg = await ImageLoader.loadExternalCORS(typed);
-                            if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
+                            if (State.basePack?.slug === Config.CUSTOM_SLUG && !State.isTilesModified()) {
+                                const loadedImg = await ImageLoader.loadExternalCORS(typed);
+                                if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
+                            }
                         }
                     }
                     fieldValues[entry.formLabel] = typed || entry.fallbackUrl || '';
@@ -9453,6 +9455,9 @@
             }
 
             const collapseDelay = hadSideDrawerOpen ? 220 : 130;
+            if (hadSideDrawerOpen) {
+                StampMode.syncLayout(isInspectMode);
+            }
             setTimeout(() => {
                 const asmR = workshopAssembly.getBoundingClientRect();
                 const wireEl = document.getElementById('tp-stamp-wire-svg');
@@ -9972,6 +9977,7 @@
 
         function checkAndPromptImgurMirror() {
             if (typeof GM_xmlhttpRequest !== 'function') return;
+            if (matchedTilesUrl && !ShareCodec.findImgurUrls(matchedTilesUrl).length) return;
             const imgurUrls = ShareCodec.findImgurUrls(matchedTilesUrl);
             if (!imgurUrls.length) return;
 
