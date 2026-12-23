@@ -1,25 +1,3 @@
-Okay, guys, this should probably be my last post about this. I've really been pouring a lot into this thing, and I think it's getting to be pretty polished. You don't need to mess around with uploading your images, just edit some tiles and get back to playing. And if you want to switch it up, hop back into the Workshop, load another preset, go pop balls.
-
-I'm not up for making a whole how-to-use write-up right now *\[scratch that, I've added it down below\]*, but I really hope it's largely self-explanatory. One big thing, though: if you're used to Chalksy's Themer, that's pretty much what Clone mode is (the box-like tool to the right of the Recolor brush).
-
-I'm really curious to hear what you **don't** like about it. I've been hard-focusing on a couple features at a time, trying to fine-tune and edge-case the heck out of 'em, and I've probably missed some of the more-obvious stuff. I'm still not totally happy with the way the Recolor bar pops out, and that took foreeeever. Anyways, it's not 100% done, but it's 100% ready-to-use. For version 2, we're officially out of beta! Thank you to all my early testers. 😉
-
-# Download [Texture Workshop 2.0](https://greasyfork.org/en/scripts/610441-tagpro-texture-workshop)
-
-Enjoy! And Merry Christmas!
-
-Once it's installed, these links should let you use the mixes from my screenshots! (Except for that Clone one. I didn't end up saving it.) *\[I just had to fix a few bugs with links, so please update to* *2.0.8.5* *or newer if these aren't working\]*
-
-[Winter Wonderland](https://tagpro.koalabeast.com/textures#tpw=TPB3:AAWR14i6HwtcKep9rLmhHgIBBAB4bWFzAQoAY2Ftc3BwZGFyawD_AAAHAANM_8sAAQAAACAgAQEcADxvAHEAqba3ZCABASwAEygA5wAA5f8TAQFNAAGu_wQBTgFPAV0BXgAD___fAAEBXwE8PgAsAf_VADQmAQALAAAA)
-
-[Frozen Forest](https://tagpro.koalabeast.com/textures#tpw=TPB3:Fca7SsMAGIbh98ufppCiEbrUQR0ERShOxUFirUsnD0uhiweC6RSrJfUEXoNDwc2l4OAVOHoFboJXIJ28BIdffKan8hg9f67EjY3ft81QIffDbKyIcnB9U14q5jwbjkejPCsLhdxltwOcIBAVk3bnqO_7B8w8FRBP-EaYWk35A_mSCC358UKLrCKltvzEFlOSY3Jpx5J3v6DDC1KbBWZeF1VLXn2Pgi7Sgc336NNBOrRonSukI4t6bCOd_KdPoFOdBWmbpvyL1pqoAX8)
-
-[Violetta](https://tagpro.koalabeast.com/textures#tpw=TPB3:Pcs7bsIwAAbg_7fzoBQGpK6FBTGVMmXLzJQ7WMYEsPIydnoHjlCxcCtuwMQhQCx8-xefrv_ny7394ARKmb_Qd42yjet8r5RIkAWftUdG2NW6Z4rgtK_qkmM4XxobbNduta84RGitK73TppLvNsLG284cytruDz2HMLoJzr0GOICgEELKSMYyidKYqeQ3p5zJ5OuGAo8tgTSZo4Dkkr9cDfI1fljgkS-ITwBP) <<<--- This one's pretty awesome.
-
-[Red and Green](https://tagpro.koalabeast.com/textures#tpw=TPB3:FcQ9CsJAEAbQb2azk9iZWrC21GjUIndZQgiosGQxMT-FjYWd9_AMHkO8g-AVLFZ8xdO355smHwq_59mIYhhTnOqmsmZvXXVsjGFBv3Dr3lGA3uY1lKAr0nwzKEHSdNu2VIKdTfd1qwTtqkhcrgT9oRyWc1CkOOBQISDNokOJAGgwadC_C9Pdj-GnmWZ6-CsjfvnYI8MP) Not from a screenshot, but it's Winter Wonderland with green balls/portals/boosts/splats instead of blue!
-
-*\[Okay I finally remade the readme.\]*
-
 # TagPro Texture Workshop
 
 An in-browser custom texture pack builder for [**TagPro**](https://tagpro.koalabeast.com). No image editors required. Mix and match texture tiles from any pack on the TagPro Texture Packs page or other source files, clone pieces across packs or presets, recolor or tint any tile or sprite non-destructively, preview your pack on a live animated mini-arena, organize presets into groups, share compact mix links, and auto-host & apply your pack in 1 click.
