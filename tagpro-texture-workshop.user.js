@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1
+// @version      2.1.0.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -26,7 +26,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1',
+        VERSION: '2.1.0.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1091,14 +1091,24 @@
                 State.customBaselineExtras[file] = replaceIfUpgraded(State.customBaselineExtras[file]);
             }
             for (const file of Object.keys(State.extraAssignments || {})) {
-                if (!State.recolorMeta[`extra:${file}`]) {
-                    State.extraAssignments[file] = replaceIfUpgraded(State.extraAssignments[file]);
+                const curVal = State.extraAssignments[file];
+                if (urlUpgradeMap.has(curVal)) {
+                    State.extraAssignments[file] = urlUpgradeMap.get(curVal);
+                    if (State.recolorMeta && State.recolorMeta['extra:' + file]) {
+                        State.clearExtraRecolor(file);
+                    }
                 }
             }
             for (const entry of Object.values(State.recolorMeta || {})) {
                 if (entry && urlUpgradeMap.has(entry.source)) {
                     entry.source = urlUpgradeMap.get(entry.source);
                 }
+            }
+
+            const finalTilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+            const finalTilesUrl = finalTilesHash ? Storage.getCachedUrlForHash(finalTilesHash) : null;
+            if (finalTilesUrl) {
+                await Storage.upgradeMatchingPresetWithUrl(finalTilesUrl);
             }
 
             Storage.saveState();
@@ -1191,6 +1201,54 @@
                 for (const entry of Object.values(State.presetBaseline.recolorMeta || {})) {
                     if (entry && urlUpgradeMap.has(entry.source)) {
                         entry.source = urlUpgradeMap.get(entry.source);
+                    }
+                }
+            }
+
+            // Ensure baked composite tiles.png & any recolored local extras are also hosted on Catbox
+            const baseNow = State.basePack;
+            const tilesIsLocal = baseNow?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(baseNow.url);
+            const hasMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            if (State.isTilesModified() || tilesIsLocal || hasMixedCells) {
+                CanvasEngine.rebuildComposite();
+                const compHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const cachedComp = compHash ? Storage.getCachedUrlForHash(compHash) : null;
+                if (compHash && (!cachedComp || isImgurUrl(cachedComp))) {
+                    if (onProgress) onProgress('Hosting tiles.png...');
+                    const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
+                    if (blob) {
+                        const up = await ImageLoader.uploadBlobToHost(blob, 'tiles.png');
+                        if (up.ok) {
+                            if (cachedComp) Storage.removeCachedUrl(cachedComp);
+                            Storage.saveCachedUrlForHash(compHash, up.url);
+                            await Storage.upgradeMatchingPresetWithUrl(up.url, cachedComp);
+                            mirroredCount++;
+                        }
+                    }
+                }
+            }
+
+            const localRecoloredExtras = State.getModifiedLocalExtras();
+            for (const item of localRecoloredExtras) {
+                const dataUrl = State.extraAssignments[item.file];
+                const img = await ImageLoader.loadExternalCORS(dataUrl);
+                if (!img) continue;
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth || img.width;
+                c.height = img.naturalHeight || img.height;
+                c.getContext('2d').drawImage(img, 0, 0);
+                const exHash = await Storage.computeCanvasHash(c);
+                const cachedEx = exHash ? Storage.getCachedUrlForHash(exHash) : null;
+                if (exHash && (!cachedEx || isImgurUrl(cachedEx))) {
+                    if (onProgress) onProgress('Hosting ' + item.file + '...');
+                    const blob = await CanvasEngine.canvasToBlob(c);
+                    if (blob) {
+                        const up = await ImageLoader.uploadBlobToHost(blob, item.file);
+                        if (up.ok) {
+                            if (cachedEx) Storage.removeCachedUrl(cachedEx);
+                            Storage.saveCachedUrlForHash(exHash, up.url);
+                            mirroredCount++;
+                        }
                     }
                 }
             }
@@ -1288,6 +1346,16 @@
                     else {
                         const fIdx = Config.ALL_EXTRA_ITEMS.findIndex(it => it.file === file);
                         if (fIdx >= 0) baseExtras.push(Array.of(fIdx, intern(serialized)));
+                    }
+                }
+            } else if (typeof CanvasEngine !== 'undefined' && CanvasEngine.compositeCanvas) {
+                const tilesIsLocal = base.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+                const hasMixed = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+                if (State.isTilesModified() || tilesIsLocal || hasMixed) {
+                    const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                    const hostedTiles = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+                    if (hostedTiles && !State.isLocalDataUrl(hostedTiles)) {
+                        customUrlIdx = intern(shortenUrl(hostedTiles));
                     }
                 }
             }
@@ -6393,21 +6461,39 @@
                 applyProfileBtn.disabled = true;
                 applyProfileBtn.textContent = 'Applying...';
                 const fieldValues = {};
+                let hostedTilesUrl = null;
+                let anyExtraHosted = false;
 
                 for (const { entry, urlInput } of rowControls) {
                     const typed = urlInput ? ensureProto(urlInput.value) : entry.resolvedUrl;
                     if (typed && entry.hash && !State.isLocalDataUrl(typed)) {
                         Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
-                            await Storage.upgradeMatchingPresetWithUrl(typed);
+                            hostedTilesUrl = typed;
                             if (State.basePack?.slug === Config.CUSTOM_SLUG && !State.isTilesModified()) {
                                 const loadedImg = await ImageLoader.loadExternalCORS(typed);
                                 if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
                             }
+                        } else if (entry.filename in State.extraAssignments) {
+                            State.extraAssignments[entry.filename] = typed;
+                            State.clearExtraRecolor(entry.filename);
+                            anyExtraHosted = true;
                         }
                     }
                     fieldValues[entry.formLabel] = typed || entry.fallbackUrl || '';
                 }
+
+                if (hostedTilesUrl) {
+                    await Storage.upgradeMatchingPresetWithUrl(hostedTilesUrl);
+                } else if (anyExtraHosted && State.presetBaseline?.name) {
+                    const presets = Storage.getPresets();
+                    const p = presets.find(x => !x.sampleId && x.name === State.presetBaseline.name);
+                    if (p) {
+                        p.code = await ShareCodec.encode(p.name);
+                        Storage.setPresets(presets);
+                    }
+                }
+                if (hostedTilesUrl || anyExtraHosted) Storage.saveState();
 
                 if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
@@ -7066,9 +7152,32 @@
                 });
             }
 
+            if (data.u && !State.isLocalDataUrl(data.u)) {
+                CanvasEngine.rebuildComposite();
+                const compHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const isUnbakedCustomBase = data.b === Config.CUSTOM_SLUG && Boolean(data.c || data.rc);
+                if (isUnbakedCustomBase) {
+                    if (compHash && Storage.getCachedUrlForHash(compHash) === data.u) {
+                        Storage.removeCachedUrl(data.u);
+                    }
+                    if (State.basePack?.img) {
+                        const baseC = document.createElement('canvas');
+                        baseC.width = Config.COLS * Config.TILE_SIZE;
+                        baseC.height = Config.ROWS * Config.TILE_SIZE;
+                        baseC.getContext('2d').drawImage(State.basePack.img, 0, 0, baseC.width, baseC.height);
+                        const baseHash = await Storage.computeCanvasHash(baseC);
+                        if (baseHash && baseHash !== compHash) {
+                            Storage.saveCachedUrlForHash(baseHash, data.u);
+                        }
+                    }
+                } else if (compHash) {
+                    Storage.saveCachedUrlForHash(compHash, data.u);
+                }
+            }
+
             if (Array.isArray(data.uh) && data.uh.length > 0) {
                 const sourceLabel = presetName ? 'preset' : 'share code';
-                warnings.push(`Note: Un-uploaded local file(s) (${data.uh.join(', ')}) were not embedded in this ${sourceLabel}.`);
+                warnings.push('Note: Un-uploaded local file(s) (' + data.uh.join(', ') + ') were not embedded in this ' + sourceLabel + '.');
             }
 
             State.presetBaseline = presetName ? {
@@ -10554,6 +10663,8 @@
         });
 
         const triggerApplyOrExport = async (forceManualDialog = false) => {
+            if (RecolorBar.isEditing) await RecolorBar.commit();
+            else if (RecolorBar.isToolMode) RecolorBar.close();
             const entries = await Dialogs.gatherExportableEntries();
             const unhosted = entries.filter(x => x.needsUpload);
 
