@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1.2
+// @version      2.1.1.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1.2',
+        VERSION: '2.1.1.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -5634,15 +5634,25 @@
         }
 
         function createSubDialog({ title, titleColor = '#fff', borderColor = '#555', width = '460px', closeOnBackdrop = true, onClose = null, headerRight = null, floatingWindow = false, minWidth = 360, minHeight = 240, onBoundsChange = null }) {
+            const lockedBodyHere = document.body.style.overflow !== 'hidden';
+            const prevSubBodyOverflow = document.body.style.overflow;
+            if (lockedBodyHere) document.body.style.overflow = 'hidden';
+
             const backdrop = el('div', { 'data-tp-submodal': 'true' }, {
                 position: 'fixed',
                 inset: '0',
                 backgroundColor: 'rgba(0, 0, 0, 0.74)',
+                overscrollBehavior: 'contain',
                 zIndex: '10001',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
             });
+            backdrop.addEventListener('wheel', e => {
+                if (!e.target.closest('[data-tp-submodal="true"] > div > div')) {
+                    e.preventDefault();
+                }
+            }, { passive: false });
 
             const dialog = el('div', {}, {
                 backgroundColor: '#16181f',
@@ -5825,6 +5835,9 @@
             function close(reason = 'dismiss') {
                 if (!backdrop.isConnected) return;
                 backdrop.remove();
+                if (lockedBodyHere && !document.querySelector('[data-tp-submodal="true"], #tp-mixer-backdrop')) {
+                    document.body.style.overflow = prevSubBodyOverflow;
+                }
                 if (onClose) onClose(reason);
             }
 
@@ -7129,9 +7142,10 @@
 
                 if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
-                const appliedPresetName = (!Object.values(Dialogs.getResetCategoryStatus()).some(Boolean) && State.presetBaseline?.name)
-                ? State.presetBaseline.name
-                : (!State.isAnythingModified() && State.basePack?.slug !== Config.CUSTOM_SLUG ? State.basePack.name : '');
+                const isMod = State.isAnythingModified();
+                const appliedPresetName = State.presetBaseline?.name
+                ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
                 try {
                     if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
                     else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
@@ -9807,6 +9821,9 @@
                 const texDoc = await ImageLoader.getTexturesDoc();
                 State.packs = ImageLoader.discoverPacksFromPage(texDoc);
             }
+            if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                await Storage.loadSavedStateOrDefault();
+            }
 
             const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter presets...' }, { width: '170px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
@@ -9836,6 +9853,165 @@
             const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
 
             const groupSections = [];
+
+            if (State.packs.length) {
+                const topCards = [];
+                const profileUrls = await ProfileSync.getProfileCustomUrls();
+                const profTilesUrl = profileUrls.Tiles || '/textures/classic/tiles.png';
+                const profPortalUrl = profileUrls.Portal || '/images/portal.png';
+                const profBoostUrl = profileUrls.Speedpad || '/images/speedpad.png';
+
+                // 1. Active In-Game (TagPro Profile) — non-clickable display
+                const profSlugMatch = profTilesUrl.match(/\/textures\/([^/]+)\//i)?.[1]?.toLowerCase();
+                const profMatchedPack = profSlugMatch ? State.packs.find(p => p.slug === profSlugMatch) : null;
+                const profMatchedPreset = list.find(p => p.customTilesUrl && p.customTilesUrl === profTilesUrl);
+                const profLabel = profMatchedPreset?.name || profMatchedPack?.name || (profileUrls.Tiles ? 'Custom Profile Pack' : 'Classic (Default)');
+
+                const profHolder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                });
+                const profBadge = el('div', { text: 'ACTIVE IN-GAME' }, {
+                    fontSize: '9px', fontWeight: '800', letterSpacing: '0.6px', color: '#8ce68c',
+                    backgroundColor: '#162b1a', border: '1px solid #3c6e44', borderRadius: '3px', padding: '1px 6px'
+                });
+                const profNameEl = el('div', { text: profLabel }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: '#8ce68c'
+                });
+                const profCard = el('div', {
+                    className: 'tp-picker-card',
+                    title: 'Currently active in your TagPro profile (what you will use in-game if you do not switch)'
+                }, {
+                    cursor: 'default',
+                    borderStyle: 'dashed',
+                    borderColor: '#487850',
+                    backgroundColor: '#131f16',
+                    transform: 'none',
+                    boxShadow: 'none'
+                }, [profBadge, profHolder, profNameEl]);
+
+                Promise.all([
+                    ImageLoader.loadExternalCORS(profTilesUrl),
+                    ImageLoader.loadExternalCORS(profPortalUrl),
+                    ImageLoader.loadExternalCORS(profBoostUrl)
+                ]).then(([tImg, pImg, bImg]) => {
+                    if (!tImg) return;
+                    const T = Config.TILE_SIZE;
+                    const c = document.createElement('canvas');
+                    c.width = 5 * T;
+                    c.height = 3 * T;
+                    const ctx = c.getContext('2d');
+                    ctx.imageSmoothingEnabled = false;
+                    for (let r = 0; r < 3; r++) {
+                        for (let col = 0; col < 5; col++) ctx.drawImage(tImg, 13 * T, 4 * T, T, T, col * T, r * T, T, T);
+                    }
+                    [[0, 0, 1, 0], [1, 0, 2, 0], [0, 1, 0, 8], [1, 1, 0, 7], [0, 2, 5, 10], [1, 2, 6, 10]].forEach(([dx, dy, sx, sy]) => {
+                        ctx.drawImage(tImg, sx * T, sy * T, T, T, dx * T, dy * T, T, T);
+                    });
+                    ctx.drawImage(tImg, 14 * T, 0 * T, T, T, 2 * T, 0 * T, T, T);
+                    ctx.drawImage(tImg, 15 * T, 0 * T, T, T, 3 * T, 0 * T, T, T);
+                    ctx.drawImage(tImg, 12 * T, 0 * T, T, T, 4 * T, 0 * T, T, T);
+                    ctx.drawImage(tImg, 14 * T, 1 * T, T, T, 2 * T, 1 * T, T, T);
+                    ctx.drawImage(tImg, 15 * T, 1 * T, T, T, 3 * T, 1 * T, T, T);
+                    ctx.drawImage(tImg, 12 * T, 4 * T, T, T, 4 * T, 1 * T, T, T);
+                    if (bImg) ctx.drawImage(bImg, 0, 0, T, T, 1 * T, 2 * T, T, T);
+                    if (pImg) ctx.drawImage(pImg, 0, 0, T, T, 2 * T, 2 * T, T, T);
+                    ctx.drawImage(tImg, 14 * T, 3 * T, T, T, 3 * T, 2 * T, T, T);
+                    ctx.drawImage(tImg, 14 * T, 5 * T, T, T, 4 * T, 2 * T, T, T);
+                    Object.assign(c.style, {
+                        display: 'block', width: '170px', height: '102px',
+                        border: '1px solid #3a3a3a', borderRadius: '4px', imageRendering: 'pixelated'
+                    });
+                    profHolder.appendChild(c);
+                });
+
+                topCards.push({ el: profCard, nameLower: `active in-game profile ${profLabel.toLowerCase()}` });
+
+                // 2. Current Workshop Mix — clickable if different from Active In-Game Profile!
+                const currentCode = await ShareCodec.encode();
+                const isModified = State.isAnythingModified();
+                const currentTitle = State.presetBaseline?.name
+                ? (isModified ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                : (isModified ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Workshop Mix'));
+
+                CanvasEngine.rebuildComposite();
+                const wsEntries = await gatherExportableEntries();
+                const wsTilesEntry = wsEntries.find(e => e.filename === 'tiles.png');
+                const wsTilesUrl = wsTilesEntry?.resolvedUrl || wsTilesEntry?.fallbackUrl || '';
+                const differsFromProfile = Boolean(
+                    wsTilesEntry?.needsUpload
+                    || (wsTilesUrl && wsTilesUrl !== profTilesUrl)
+                    || wsEntries.some(e => e.filename !== 'tiles.png' && (e.needsUpload || (e.resolvedUrl || '') !== (profileUrls[e.formLabel] || '')))
+                );
+                if (!differsFromProfile && profLabel === 'Custom Profile Pack' && currentTitle) {
+                    profNameEl.textContent = currentTitle;
+                }
+
+                const curHolder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                });
+                const curBadge = el('div', {
+                    text: differsFromProfile ? 'WORKSHOP • CLICK TO APPLY' : 'WORKSHOP (MATCHES PROFILE)'
+                }, {
+                    fontSize: '9px', fontWeight: '800', letterSpacing: '0.5px',
+                    color: differsFromProfile ? '#80f6ff' : '#9aa2b8',
+                    backgroundColor: differsFromProfile ? '#132830' : '#1e212a',
+                    border: `1px solid ${differsFromProfile ? '#2b6777' : '#3a3e4a'}`,
+                    borderRadius: '3px', padding: '1px 6px'
+                });
+                const curNameEl = el('div', { text: currentTitle }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center',
+                    color: differsFromProfile ? '#80f6ff' : '#bbb'
+                });
+                const curCard = el('div', {
+                    className: 'tp-picker-card',
+                    title: differsFromProfile
+                    ? `Click to apply "${currentTitle}" from Texture Workshop to your TagPro profile`
+                        : 'Workshop mix already matches your active TagPro profile'
+                }, differsFromProfile ? {
+                    borderColor: '#4ea8b8',
+                    backgroundColor: '#132229'
+                } : {
+                    cursor: 'default',
+                    borderStyle: 'dashed',
+                    borderColor: '#3c404c',
+                    backgroundColor: '#171920',
+                    transform: 'none',
+                    boxShadow: 'none'
+                }, [curBadge, curHolder, curNameEl]);
+
+                if (differsFromProfile) {
+                    curCard.addEventListener('click', async () => {
+                        close('select');
+                        await onSelectPreset({ name: currentTitle, code: currentCode });
+                    });
+                }
+
+                renderPresetMiniPreview(currentCode, State.basePack?.url).then(canvasEl => {
+                    if (!differsFromProfile) {
+                        canvasEl.style.filter = 'grayscale(0.85) brightness(0.62)';
+                        canvasEl.style.opacity = '0.75';
+                    }
+                    curHolder.appendChild(canvasEl);
+                });
+
+                topCards.push({ el: curCard, nameLower: `workshop current ${currentTitle.toLowerCase()}` });
+
+                const topGrid = el('div', {}, {
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                    gap: '10px'
+                }, topCards.map(x => x.el));
+
+                const topHeader = el('div', { text: 'Current Status' }, {
+                    fontSize: '11.5px', fontWeight: '700', color: '#80f6ff',
+                    borderBottom: '1px solid #2e323d', paddingBottom: '4px', marginBottom: '6px'
+                });
+
+                const topSection = el('div', {}, { display: 'flex', flexDirection: 'column' }, [topHeader, topGrid]);
+                scrollBody.appendChild(topSection);
+                groupSections.push({ sectionWrap: topSection, cards: topCards });
+            }
+
             observer = new IntersectionObserver(entries => {
                 entries.forEach(entry => {
                     if (!entry.isIntersecting) return;
@@ -10384,7 +10560,29 @@
             }
         }
 
-        return { importFromProfile, submitFieldValues, detectActiveProfilePresetName };
+        async function getProfileCustomUrls() {
+            const texDoc = await ImageLoader.getTexturesDoc();
+            const appRoot = texDoc.querySelector('#root, main') || texDoc.body;
+            const availTab = Array.from(appRoot.querySelectorAll('a, button, div, span, li'))
+            .filter(node => !node.closest('#tp-mixer-backdrop, #tp-rpg-launcher-cluster') && node.textContent.trim() === 'Available Packs')
+            .pop();
+            const wasOnAvailable = texDoc !== document || Boolean(appRoot.querySelector('img[src*="/tiles.png"]'));
+
+            const { labelToInput } = await openAndMapCustomInputs();
+            const urls = {};
+            for (const [label, inp] of Object.entries(labelToInput)) {
+                const v = (inp?.value || '').trim();
+                if (v) urls[label] = v;
+            }
+
+            if (wasOnAvailable && availTab) {
+                availTab.click();
+                await new Promise(r => setTimeout(r, 80));
+            }
+            return urls;
+        }
+
+        return { importFromProfile, submitFieldValues, detectActiveProfilePresetName, getProfileCustomUrls };
     })();
 
     // =========================================================================
@@ -11363,9 +11561,10 @@
                 fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
             }
             await ProfileSync.submitFieldValues(fieldValues);
-            const appliedPresetName = (!Object.values(Dialogs.getResetCategoryStatus()).some(Boolean) && State.presetBaseline?.name)
-            ? State.presetBaseline.name
-            : (!State.isAnythingModified() && State.basePack?.slug !== Config.CUSTOM_SLUG ? State.basePack.name : '');
+            const isMod = State.isAnythingModified();
+            const appliedPresetName = State.presetBaseline?.name
+            ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+            : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
             try {
                 if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
                 else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
@@ -18981,7 +19180,27 @@
         const warmUpTexturesBridge = async () => {
             const texDoc = await ImageLoader.getTexturesDoc();
             if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-            const activeName = await ProfileSync.detectActiveProfilePresetName();
+            let activeName = await ProfileSync.detectActiveProfilePresetName();
+            if (!activeName) {
+                const profileUrls = await ProfileSync.getProfileCustomUrls();
+                if (profileUrls.Tiles) {
+                    if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                        await Storage.loadSavedStateOrDefault();
+                    }
+                    CanvasEngine.rebuildComposite();
+                    const wsEntries = await Dialogs.gatherExportableEntries();
+                    const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
+                    const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
+                    if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
+                        const isMod = State.isAnythingModified();
+                        activeName = State.presetBaseline?.name
+                            ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                        : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                    } else {
+                        try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
+                    }
+                }
+            }
             if (!activeName) return;
             try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
             presetSelect.dataset.activePresetName = activeName;
