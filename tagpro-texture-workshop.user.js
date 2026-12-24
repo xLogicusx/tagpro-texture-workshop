@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1.4
+// @version      2.1.1.5
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1.4',
+        VERSION: '2.1.1.5',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -670,6 +670,274 @@
             return texturesFramePromise;
         }
 
+        const STUDIO_WALL_RLE = '1:15,13,1,26,2,26,2,26,2,26,1,13,2b,12,2,24,4,24,4,24,4,24,2,12,2d,11,3,22,6,22,6,22,6,22,3,11,2f,10,4,20,8,20,8,20,8,20,4,10,2h,z,5,1y,a,1y,a,1y,a,1y,5,z,2j,y,6,1w,c,1w,c,1w,c,1w,6,y,2l,x,7,1u,e,1u,e,1u,e,1u,7,x,2n,w,8,1s,g,1s,g,1s,g,1s,8,w,2p,v,9,1q,i,1q,i,1q,i,1q,9,v,2r,u,a,1o,k,1o,k,1o,k,1o,a,u,2t,t,b,1m,m,1m,m,1m,m,1m,b,t,2v,s,c,1k,o,1k,o,1k,o,1k,c,s,2x,r,d,1i,q,1i,q,1i,q,1i,d,r,2z,q,e,1g,s,1g,s,1g,s,1g,e,q,31,p,f,1e,u,1e,u,1e,u,1e,f,p,33,o,g,1c,w,1c,w,1c,w,1c,g,o,35,n,h,1a,y,1a,y,1a,y,1a,h,n,37,m,i,18,10,18,10,18,10,18,i,m,39,l,j,16,12,16,12,16,12,16,j,l,3b,k,k,14,14,14,14,14,14,14,k,k,3d,j,l,12,16,12,16,12,16,12,l,j,3f,i,m,10,18,10,18,10,18,10,m,i,3h,h,n,y,1a,y,1a,y,1a,y,n,h,3j,g,o,w,1c,w,1c,w,1c,w,o,g,3l,f,p,u,1e,u,1e,u,1e,u,p,f,3n,e,q,s,1g,s,1g,s,1g,s,q,e,3p,d,r,q,1i,q,1i,q,1i,q,r,d,3r,c,s,o,1k,o,1k,o,1k,o,s,c,3t,b,t,m,1m,m,1m,m,1m,m,t,b,3v,a,u,k,1o,k,1o,k,1o,k,u,a,3x,9,v,i,1q,i,1q,i,1q,i,v,9,3z,8,w,g,1s,g,1s,g,1s,g,w,8,41,7,x,e,1u,e,1u,e,1u,e,x,7,43,6,y,c,1w,c,1w,c,1w,c,y,6,45,5,z,a,1y,a,1y,a,1y,a,z,5,47,4,10,8,20,8,20,8,20,8,10,4,49,3,11,6,22,6,22,6,22,6,11,3,4b,2,12,4,24,4,24,4,24,4,12,2,4d,1,13,2,26,2,26,2,26,2,13,1,fj,13,b6,25,5l,2,5l,23,5l,4,5l,21,5l,6,5l,1z,5l,8,5l,1x,5l,a,5l,1v,5l,c,5l,1t,5l,e,5l,1r,5l,g,5l,1p,5l,i,5l,1n,5l,k,5l,1l,5l,m,5l,1j,5l,o,5l,1h,5l,q,5l,1f,5l,s,5l,1d,5l,u,5l,1b,5l,w,5l,19,5l,y,5l,17,5l,10,5l,15,5l,12,5l,13,5l,14,5l,11,5l,16,5l,z,5l,18,5l,x,5l,1a,5l,v,5l,1c,5l,t,5l,1e,5l,r,5l,1g,5l,p,5l,1i,5l,n,5l,1k,5l,l,5l,1m,5l,j,5l,1o,5l,h,5l,1q,5l,f,5l,1s,5l,d,5l,1u,5l,b,5l,1w,5l,9,5l,1y,5l,7,5l,20,5l,5,5l,22,5l,3,5l,24,5l,1,5l,26,b6,26,5l,1,5l,24,5l,3,5l,22,5l,5,5l,20,5l,7,5l,1y,5l,9,5l,1w,5l,b,5l,1u,5l,d,5l,1s,5l,f,5l,1q,5l,h,5l,1o,5l,j,5l,1m,5l,l,5l,1k,5l,n,5l,1i,5l,p,5l,1g,5l,r,5l,1e,5l,t,5l,1c,5l,v,5l,1a,5l,x,5l,18,5l,z,5l,16,5l,11,5l,14,5l,13,5l,12,5l,15,5l,10,5l,17,5l,y,5l,19,5l,w,5l,1b,5l,u,5l,1d,5l,s,5l,1f,5l,q,5l,1h,5l,o,5l,1j,5l,m,5l,1l,5l,k,5l,1n,5l,i,5l,1p,5l,g,5l,1r,5l,e,5l,1t,5l,c,5l,1v,5l,a,5l,1x,5l,8,5l,1z,5l,6,5l,21,5l,4,5l,23,5l,2,5l,25,b6,26,2a,13,4g,13,2a,25,2c,12,4g,12,2c,23,2e,11,4g,11,2e,21,2g,10,4g,10,2g,1z,2i,z,4g,z,2i,1x,2k,y,4g,y,2k,1v,2m,x,4g,x,2m,1t,2o,w,4g,w,2o,1r,2q,v,4g,v,2q,1p,2s,u,4g,u,2s,1n,2u,t,4g,t,2u,1l,2w,s,4g,s,2w,1j,2y,r,4g,r,2y,1h,30,q,4g,q,30,1f,32,p,4g,p,32,1d,34,o,4g,o,34,1b,36,n,4g,n,36,19,38,m,4g,m,38,17,3a,l,4g,l,3a,15,3c,k,4g,k,3c,13,3e,j,4g,j,3e,11,3g,i,4g,i,3g,z,3i,h,4g,h,3i,x,3k,g,4g,g,3k,v,3m,f,4g,f,3m,t,3o,e,4g,e,3o,r,3q,d,4g,d,3q,p,3s,c,4g,c,3s,n,3u,b,4g,b,3u,l,3w,a,4g,a,3w,j,3y,9,4g,9,3y,h,40,8,4g,8,40,f,42,7,4g,7,42,d,44,6,4g,6,44,b,46,5,4g,5,46,9,48,4,4g,4,48,7,4a,3,4g,3,4a,5,4c,2,4g,2,4c,3,4e,1,4g,1,4e,1,v4,1,4e,1,8w,2,4c,2,8w,3,4a,3,8w,4,48,4,8w,5,46,5,8w,6,44,6,8w,7,42,7,8w,8,40,8,8w,9,3y,9,8w,a,3w,a,8w,b,3u,b,8w,c,3s,c,8w,d,3q,d,8w,e,3o,e,8w,f,3m,f,8w,g,3k,g,8w,h,3i,h,8w,i,3g,i,8w,j,3e,j,8w,k,3c,k,8w,l,3a,l,8w,m,38,m,8w,n,36,n,8w,o,34,o,8w,p,32,p,8w,q,30,q,8w,r,2y,r,8w,s,2w,s,8w,t,2u,t,8w,u,2s,u,8w,v,2q,v,8w,w,2o,w,8w,x,2m,x,8w,y,2k,y,8w,z,2i,z,8w,10,2g,10,8w,11,2e,11,8w,12,2c,12,8w,13,2a,13,iw,1,26,1,13,2,4e,2,13,1,26,1,28,2,24,2,12,4,4c,4,12,2,24,2,28,3,22,3,11,6,4a,6,11,3,22,3,28,4,20,4,10,8,48,8,10,4,20,4,28,5,1y,5,z,a,46,a,z,5,1y,5,28,6,1w,6,y,c,44,c,y,6,1w,6,28,7,1u,7,x,e,42,e,x,7,1u,7,28,8,1s,8,w,g,40,g,w,8,1s,8,28,9,1q,9,v,i,3y,i,v,9,1q,9,28,a,1o,a,u,k,3w,k,u,a,1o,a,28,b,1m,b,t,m,3u,m,t,b,1m,b,28,c,1k,c,s,o,3s,o,s,c,1k,c,28,d,1i,d,r,q,3q,q,r,d,1i,d,28,e,1g,e,q,s,3o,s,q,e,1g,e,28,f,1e,f,p,u,3m,u,p,f,1e,f,28,g,1c,g,o,w,3k,w,o,g,1c,g,28,h,1a,h,n,y,3i,y,n,h,1a,h,28,i,18,i,m,10,3g,10,m,i,18,i,28,j,16,j,l,12,3e,12,l,j,16,j,28,k,14,k,k,14,3c,14,k,k,14,k,28,l,12,l,j,16,3a,16,j,l,12,l,28,m,10,m,i,18,38,18,i,m,10,m,28,n,y,n,h,1a,36,1a,h,n,y,n,28,o,w,o,g,1c,34,1c,g,o,w,o,28,p,u,p,f,1e,32,1e,f,p,u,p,28,q,s,q,e,1g,30,1g,e,q,s,q,28,r,q,r,d,1i,2y,1i,d,r,q,r,28,s,o,s,c,1k,2w,1k,c,s,o,s,28,t,m,t,b,1m,2u,1m,b,t,m,t,28,u,k,u,a,1o,2s,1o,a,u,k,u,28,v,i,v,9,1q,2q,1q,9,v,i,v,28,w,g,w,8,1s,2o,1s,8,w,g,w,28,x,e,x,7,1u,2m,1u,7,x,e,x,28,y,c,y,6,1w,2k,1w,6,y,c,y,28,z,a,z,5,1y,2i,1y,5,z,a,z,28,10,8,10,4,20,2g,20,4,10,8,10,28,11,6,11,3,22,2e,22,3,11,6,11,28,12,4,12,2,24,2c,24,2,12,4,12,28,13,2,13,1,26,2a,26,1,13,2,13,4h,26,2a,26,4g,2,29,24,2c,24,29,2,25,4,29,22,2e,22,29,4,23,6,29,20,2g,20,29,6,21,8,29,1y,2i,1y,29,8,1z,a,29,1w,2k,1w,29,a,1x,c,29,1u,2m,1u,29,c,1v,e,29,1s,2o,1s,29,e,1t,g,29,1q,2q,1q,29,g,1r,i,29,1o,2s,1o,29,i,1p,k,29,1m,2u,1m,29,k,1n,m,29,1k,2w,1k,29,m,1l,o,29,1i,2y,1i,29,o,1j,q,29,1g,30,1g,29,q,1h,s,29,1e,32,1e,29,s,1f,u,29,1c,34,1c,29,u,1d,w,29,1a,36,1a,29,w,1b,y,29,18,38,18,29,y,19,10,29,16,3a,16,29,10,17,12,29,14,3c,14,29,12,15,14,29,12,3e,12,29,14,13,16,29,10,3g,10,29,16,11,18,29,y,3i,y,29,18,z,1a,29,w,3k,w,29,1a,x,1c,29,u,3m,u,29,1c,v,1e,29,s,3o,s,29,1e,t,1g,29,q,3q,q,29,1g,r,1i,29,o,3s,o,29,1i,p,1k,29,m,3u,m,29,1k,n,1m,29,k,3w,k,29,1m,l,1o,29,i,3y,i,29,1o,j,1q,29,g,40,g,29,1q,h,1s,29,e,42,e,29,1s,f,1u,29,c,44,c,29,1u,d,1w,29,a,46,a,29,1w,b,1y,29,8,48,8,29,1y,9,20,29,6,4a,6,29,20,7,22,29,4,4c,4,29,22,5,24,29,2,4e,2,29,24,3,26,8y,26,4i,13,28,13,8z,12,13,2,13,12,91,11,12,4,12,11,93,10,11,6,11,10,95,z,10,8,10,z,97,y,z,a,z,y,99,x,y,c,y,x,9b,w,x,e,x,w,9d,v,w,g,w,v,9f,u,v,i,v,u,9h,t,u,k,u,t,9j,s,t,m,t,s,9l,r,s,o,s,r,9n,q,r,q,r,q,9p,p,q,s,q,p,9r,o,p,u,p,o,9t,n,o,w,o,n,9v,m,n,y,n,m,9x,l,m,10,m,l,9z,k,l,12,l,k,a1,j,k,14,k,j,a3,i,j,16,j,i,a5,h,i,18,i,h,a7,g,h,1a,h,g,a9,f,g,1c,g,f,ab,e,f,1e,f,e,ad,d,e,1g,e,d,af,c,d,1i,d,c,ah,b,c,1k,c,b,aj,a,b,1m,b,a,al,9,a,1o,a,9,an,8,9,1q,9,8,ap,7,8,1s,8,7,ar,6,7,1u,7,6,at,5,6,1w,6,5,av,4,5,1y,5,4,ax,3,4,20,4,3,az,2,3,22,3,2,b1,1,2,24,2,1,b4,26,5l,13,15,14,28,13,2,13,28,14,15,25,16,15,27,12,4,12,27,15,16,23,17,16,26,11,6,11,26,16,17,21,18,17,25,10,8,10,25,17,18,1z,19,18,24,z,a,z,24,18,19,1x,1a,19,23,y,c,y,23,19,1a,1v,1b,1a,22,x,e,x,22,1a,1b,1t,1c,1b,21,w,g,w,21,1b,1c,1r,1d,1c,20,v,i,v,20,1c,1d,1p,1e,1d,1z,u,k,u,1z,1d,1e,1n,1f,1e,1y,t,m,t,1y,1e,1f,1l,1g,1f,1x,s,o,s,1x,1f,1g,1j,1h,1g,1w,r,q,r,1w,1g,1h,1h,1i,1h,1v,q,s,q,1v,1h,1i,1f,1j,1i,1u,p,u,p,1u,1i,1j,1d,1k,1j,1t,o,w,o,1t,1j,1k,1b,1l,1k,1s,n,y,n,1s,1k,1l,19,1m,1l,1r,m,10,m,1r,1l,1m,17,1n,1m,1q,l,12,l,1q,1m,1n,15,1o,1n,1p,k,14,k,1p,1n,1o,13,1p,1o,1o,j,16,j,1o,1o,1p,11,1q,1p,1n,i,18,i,1n,1p,1q,z,1r,1q,1m,h,1a,h,1m,1q,1r,x,1s,1r,1l,g,1c,g,1l,1r,1s,v,1t,1s,1k,f,1e,f,1k,1s,1t,t,1u,1t,1j,e,1g,e,1j,1t,1u,r,1v,1u,1i,d,1i,d,1i,1u,1v,p,1w,1v,1h,c,1k,c,1h,1v,1w,n,1x,1w,1g,b,1m,b,1g,1w,1x,l,1y,1x,1f,a,1o,a,1f,1x,1y,j,1z,1y,1e,9,1q,9,1e,1y,1z,h,20,1z,1d,8,1s,8,1d,1z,20,f,21,20,1c,7,1u,7,1c,20,21,d,22,21,1b,6,1w,6,1b,21,22,b,23,22,1a,5,1y,5,1a,22,23,9,24,23,19,4,20,4,19,23,24,7,25,24,18,3,22,3,18,24,25,5,26,25,17,2,24,2,17,25,26,3,27,26,16,1,26,1,16,26,27,1,28,27,4i,27,4h,27,4g,27,29,1,29,26,4g,26,29,3,29,25,4g,25,29,5,29,24,4g,24,29,7,29,23,4g,23,29,9,29,22,4g,22,29,b,29,21,4g,21,29,d,29,20,4g,20,29,f,29,1z,4g,1z,29,h,29,1y,4g,1y,29,j,29,1x,4g,1x,29,l,29,1w,4g,1w,29,n,29,1v,4g,1v,29,p,29,1u,4g,1u,29,r,29,1t,4g,1t,29,t,29,1s,4g,1s,29,v,29,1r,4g,1r,29,x,29,1q,4g,1q,29,z,29,1p,4g,1p,29,11,29,1o,4g,1o,29,13,29,1n,4g,1n,29,15,29,1m,4g,1m,29,17,29,1l,4g,1l,29,19,29,1k,4g,1k,29,1b,29,1j,4g,1j,29,1d,29,1i,4g,1i,29,1f,29,1h,4g,1h,29,1h,29,1g,4g,1g,29,1j,29,1f,4g,1f,29,1l,29,1e,4g,1e,29,1n,29,1d,4g,1d,29,1p,29,1c,4g,1c,29,1r,29,1b,4g,1b,29,1t,29,1a,4g,1a,29,1v,29,19,4g,19,29,1x,29,18,4g,18,29,1z,29,17,4g,17,29,21,29,16,4g,16,29,23,29,15,4g,15,29,25,29,14,4g,14,29,27,b4,29,4f,1,26,1,4f,2b,4e,2,24,2,4e,2d,4d,3,22,3,4d,2f,4c,4,20,4,4c,2h,4b,5,1y,5,4b,2j,4a,6,1w,6,4a,2l,49,7,1u,7,49,2n,48,8,1s,8,48,2p,47,9,1q,9,47,2r,46,a,1o,a,46,2t,45,b,1m,b,45,2v,44,c,1k,c,44,2x,43,d,1i,d,43,2z,42,e,1g,e,42,31,41,f,1e,f,41,33,40,g,1c,g,40,35,3z,h,1a,h,3z,37,3y,i,18,i,3y,39,3x,j,16,j,3x,3b,3w,k,14,k,3w,3d,3v,l,12,l,3v,3f,3u,m,10,m,3u,3h,3t,n,y,n,3t,3j,3s,o,w,o,3s,3l,3r,p,u,p,3r,3n,3q,q,s,q,3q,3p,3p,r,q,r,3p,3r,3o,s,o,s,3o,3t,3n,t,m,t,3n,3v,3m,u,k,u,3m,3x,3l,v,i,v,3l,3z,3k,w,g,w,3k,41,3j,x,e,x,3j,43,3i,y,c,y,3i,45,3h,z,a,z,3h,47,3g,10,8,10,3g,49,3f,11,6,11,3f,4b,3e,12,4,12,3e,4d,3d,13,2,13,3d,27';
+        let studioAlphaMaskCache = null;
+
+        function getStudioWallAlphaMask(W, H) {
+            if (studioAlphaMaskCache) return studioAlphaMaskCache;
+            const mask = new Uint8Array(W * H);
+            const [firstBitStr, runsStr] = STUDIO_WALL_RLE.split(':');
+            let bit = firstBitStr === '1' ? 255 : 0;
+            let pos = 0;
+            for (const tok of (runsStr || '').split(',')) {
+                const len = parseInt(tok, 36) || 0;
+                if (bit) mask.fill(255, pos, Math.min(mask.length, pos + len));
+                pos += len;
+                bit = bit ? 0 : 255;
+            }
+            studioAlphaMaskCache = mask;
+            return mask;
+        }
+
+        const studioPackCache = new Map();
+
+        function renderStudioWallsFromRle(ctx, variant) {
+            const T = Config.TILE_SIZE;
+            const W = 12 * T;
+            const H = Config.ROWS * T;
+            const isBevel = variant === 'bevel';
+            const isNeon = variant === 'neon';
+            const srcAlpha = getStudioWallAlphaMask(W, H);
+
+            const outC = document.createElement('canvas');
+            outC.width = W;
+            outC.height = H;
+            const oCtx = outC.getContext('2d');
+            const outImg = oCtx.createImageData(W, H);
+            const dst = outImg.data;
+
+            const alphaAt = (x, y) => {
+                if (x < 0 || y < 0 || x >= W || y >= H) return 255;
+                return srcAlpha[y * W + x];
+            };
+
+            for (let y = 0; y < H; y++) {
+                for (let x = 0; x < W; x++) {
+                    const a = srcAlpha[y * W + x];
+                    if (a < 16) continue;
+                    const idx = (y * W + x) * 4;
+
+                    let r = 223, g = 56, b = 60;
+
+                    if (isNeon) {
+                        const isRim = alphaAt(x - 2, y) < 128 || alphaAt(x + 2, y) < 128
+                        || alphaAt(x, y - 2) < 128 || alphaAt(x, y + 2) < 128
+                        || alphaAt(x - 2, y - 2) < 128 || alphaAt(x + 2, y + 2) < 128;
+                        if (isRim) { r = 255; g = 66; b = 70; }
+                        else { r = 24; g = 27; b = 34; }
+                    } else if (isBevel) {
+                        const topOpen = alphaAt(x, y - 2) < 128 || alphaAt(x, y - 3) < 128;
+                        const leftOpen = alphaAt(x - 2, y) < 128 || alphaAt(x - 3, y) < 128;
+                        const botOpen = alphaAt(x, y + 2) < 128 || alphaAt(x, y + 3) < 128;
+                        const rightOpen = alphaAt(x + 2, y) < 128 || alphaAt(x + 3, y) < 128;
+
+                        if (topOpen || leftOpen) { r = 255; g = 132; b = 135; }
+                        else if (botOpen || rightOpen) { r = 122; g = 20; b = 24; }
+                        else { r = 217; g = 52; b = 56; }
+                    } else {
+                        const nearEdge = alphaAt(x - 1, y) < 128 || alphaAt(x + 1, y) < 128
+                        || alphaAt(x, y - 1) < 128 || alphaAt(x, y + 1) < 128;
+                        if (nearEdge) { r = 245; g = 88; b = 92; }
+                    }
+
+                    dst[idx] = r;
+                    dst[idx + 1] = g;
+                    dst[idx + 2] = b;
+                    dst[idx + 3] = a;
+                }
+            }
+
+            oCtx.putImageData(outImg, 0, 0);
+            ctx.clearRect(0, 0, W, H);
+            ctx.drawImage(outC, 0, 0);
+        }
+
+
+        function buildProceduralStudioPack(variant) {
+            if (studioPackCache.has(variant)) return studioPackCache.get(variant);
+
+            const T = Config.TILE_SIZE;
+            const c = document.createElement('canvas');
+            c.width = Config.COLS * T;
+            c.height = Config.ROWS * T;
+            const ctx = c.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+
+            const isBevel = variant === 'bevel';
+            const isNeon = variant === 'neon';
+
+            renderStudioWallsFromRle(ctx, variant);
+
+            const drawFloorCell = (gx, gy, baseCol, gridCol, accentCol = null) => {
+                const x = gx * T, y = gy * T;
+                ctx.fillStyle = baseCol;
+                ctx.fillRect(x, y, T, T);
+                ctx.strokeStyle = gridCol;
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x + 0.5, y + 0.5, T - 1, T - 1);
+                if (accentCol) {
+                    ctx.fillStyle = accentCol;
+                    ctx.beginPath();
+                    ctx.moveTo(x + T / 2, y + 8);
+                    ctx.lineTo(x + T - 8, y + T / 2);
+                    ctx.lineTo(x + T / 2, y + T - 8);
+                    ctx.lineTo(x + 8, y + T / 2);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            };
+            drawFloorCell(13, 4, isNeon ? '#12141a' : '#242832', 'rgba(255,255,255,0.06)');
+            drawFloorCell(14, 4, '#4a1b1f', 'rgba(255,95,95,0.18)');
+            drawFloorCell(15, 4, '#1b2c4a', 'rgba(95,165,255,0.18)');
+            drawFloorCell(13, 5, '#3a351c', 'rgba(255,225,110,0.2)', 'rgba(255,225,110,0.22)');
+            drawFloorCell(14, 5, '#6e1e24', 'rgba(255,110,110,0.25)');
+            drawFloorCell(15, 5, '#1e386e', 'rgba(110,175,255,0.25)');
+            const shadeCircle = (cx, cy, r, baseHex, hiHex, loHex) => {
+                if (isBevel) {
+                    const g = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.1, cx, cy, r);
+                    g.addColorStop(0, hiHex);
+                    g.addColorStop(0.55, baseHex);
+                    g.addColorStop(1, loHex);
+                    ctx.fillStyle = g;
+                } else {
+                    ctx.fillStyle = baseHex;
+                }
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.fill();
+            };
+
+            shadeCircle(14 * T + 20, 20, 18.5, '#e03c3e', '#ff8a8c', '#7a1418');
+            ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+            shadeCircle(15 * T + 20, 20, 18.5, '#3478e0', '#8ab8ff', '#14327a');
+            ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+            const spCx = 12 * T + 20, spCy = 20;
+            ctx.fillStyle = '#c4cad6';
+            ctx.beginPath();
+            for (let i = 0; i < 16; i++) {
+                const rad = i % 2 === 0 ? 17 : 8;
+                const ang = (i * Math.PI) / 8;
+                const sx = spCx + Math.cos(ang) * rad, sy = spCy + Math.sin(ang) * rad;
+                if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath(); ctx.fill();
+            shadeCircle(spCx, spCy, 7, '#586070', '#8c96a8', '#222630');
+            shadeCircle(13 * T + 20, 20, 14, '#181b22', '#4a5266', '#050608');
+            ctx.strokeStyle = '#ff4246'; ctx.lineWidth = 2; ctx.stroke();
+
+            shadeCircle(12 * T + 20, 1 * T + 20, 15, '#e03c3e', '#ff8a8c', '#6e1114');
+            ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.stroke();
+            shadeCircle(12 * T + 20, 2 * T + 20, 14, '#3a404d', '#586070', '#1e2229');
+
+            const drawFlag = (gx, gy, col, taken = false) => {
+                const x = gx * T, y = gy * T;
+                ctx.globalAlpha = taken ? 0.35 : 0.85;
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.arc(x + 20, y + 20, 15, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.globalAlpha = taken ? 0.45 : 1;
+                ctx.fillStyle = '#d8dee9';
+                ctx.fillRect(x + 13, y + 9, 2.5, 22);
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.moveTo(x + 15.5, y + 10);
+                ctx.lineTo(x + 30, y + 15.5);
+                ctx.lineTo(x + 15.5, y + 21);
+                ctx.closePath();
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            };
+            drawFlag(13, 1, '#f2c94c', false); drawFlag(13, 2, '#f2c94c', true);
+            drawFlag(14, 1, '#e03c3e', false); drawFlag(14, 2, '#e03c3e', true);
+            drawFlag(15, 1, '#3478e0', false); drawFlag(15, 2, '#3478e0', true);
+
+            [[12, 'rgba(160,170,190,0.28)'], [13, 'rgba(60,210,100,0.62)'], [14, 'rgba(235,65,70,0.62)'], [15, 'rgba(60,130,240,0.62)']].forEach(([gx, col]) => {
+                ctx.fillStyle = col;
+                ctx.fillRect(gx * T + 2, 3 * T + 2, T - 4, T - 4);
+                ctx.strokeStyle = col.replace(/[\d.]+\)$/, '0.95)');
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(gx * T + 2.5, 3 * T + 2.5, T - 5, T - 5);
+            });
+
+            [['#4ea8de', 4], ['#f2c94c', 5], ['#52d669', 6], ['#ff7b54', 7]].forEach(([col, gy]) => {
+                shadeCircle(12 * T + 20, gy * T + 20, 14, col, '#ffffff', '#1a1e26');
+            });
+            shadeCircle(12 * T + 20, 8 * T + 20, 13, '#2d323d', '#484f61', '#16181f');
+            shadeCircle(13 * T + 20, 6 * T + 20, 10, '#e03c3e', '#ff8a8c', '#751215');
+
+            [[14, 6, '#f2c94c'], [14, 7, '#e03c3e'], [14, 8, '#3478e0']].forEach(([gx, gy, col]) => {
+                shadeCircle(gx * T + 20, gy * T + 20, 13, col, '#ffffff', '#1a1e26');
+                ctx.globalAlpha = 0.42;
+                shadeCircle((gx + 1) * T + 20, gy * T + 20, 13, col, '#ffffff', '#1a1e26');
+                ctx.globalAlpha = 1;
+            });
+            shadeCircle(13 * T, 10 * T, 38, '#e03c3e', '#ff9496', '#6e1114');
+
+            const makeAnimSheet = drawFrameFn => {
+                const ac = document.createElement('canvas');
+                ac.width = 5 * T;
+                ac.height = T;
+                const actx = ac.getContext('2d');
+                for (let f = 0; f < 5; f++) {
+                    actx.save();
+                    actx.translate(f * T + 20, 20);
+                    drawFrameFn(actx, f, f === 4);
+                    actx.restore();
+                }
+                const aImg = new Image();
+                aImg.src = ac.toDataURL('image/png');
+                return aImg;
+            };
+
+            const makeBoostExtra = col => makeAnimSheet((actx, f, isCd) => {
+                actx.strokeStyle = isCd ? '#4a5266' : col;
+                actx.lineWidth = 2.5;
+                actx.beginPath();
+                actx.arc(0, 0, isCd ? 9 : (11 + (f % 2) * 2), 0, Math.PI * 2);
+                actx.stroke();
+                if (!isCd) {
+                    actx.fillStyle = col;
+                    actx.beginPath();
+                    actx.arc(0, 0, 4 + (f % 3), 0, Math.PI * 2);
+                    actx.fill();
+                }
+            });
+
+            const makePortalExtra = col => makeAnimSheet((actx, f, isCd) => {
+                actx.strokeStyle = isCd ? '#4a5266' : col;
+                actx.lineWidth = 3;
+                actx.beginPath();
+                actx.arc(0, 0, 15, (f * Math.PI) / 2, (f * Math.PI) / 2 + Math.PI * 1.45);
+                actx.stroke();
+            });
+
+            const tilesImg = new Image();
+            tilesImg.src = c.toDataURL('image/png');
+            const titles = { flat: 'Studio Flat (Recolor Base)', bevel: 'Studio Bevel (Shaded Base)', neon: 'Studio Neon Rim (Dark Core)' };
+            const packObj = {
+                name: titles[variant] || 'Studio Base',
+                slug: `studio_${variant}`,
+                url: tilesImg.src,
+                img: tilesImg,
+                extras: {
+                    'speedpad.png': makeBoostExtra('#f2c94c'),
+                    'speedpadred.png': makeBoostExtra('#e03c3e'),
+                    'speedpadblue.png': makeBoostExtra('#3478e0'),
+                    'portal.png': makePortalExtra('#52d669'),
+                    'portalred.png': makePortalExtra('#e03c3e'),
+                    'portalblue.png': makePortalExtra('#3478e0'),
+                    'splats.png': null,
+                    'gravitywell.png': null
+                }
+            };
+            studioPackCache.set(variant, packObj);
+            return packObj;
+        }
+
         function discoverPacksFromPage(targetDoc = document) {
             const found = new Map();
             const appRoot = targetDoc.querySelector('#root, main') || targetDoc.body;
@@ -702,6 +970,11 @@
                     }
                     card = card.parentElement;
                 }
+            });
+
+            ['flat', 'bevel', 'neon'].forEach(variant => {
+                const sp = buildProceduralStudioPack(variant);
+                if (!found.has(sp.slug)) found.set(sp.slug, sp);
             });
 
             return Array.from(found.values());
@@ -4692,6 +4965,7 @@
 
         return {
             canvas,
+            _wallQuads: WALL_QUADS,
             get isAnimating() { return isAnimating; },
             setAnimating(val) {
                 isAnimating = Boolean(val);
