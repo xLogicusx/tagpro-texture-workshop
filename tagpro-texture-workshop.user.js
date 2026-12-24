@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.0.4
+// @version      2.1.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -12,6 +12,10 @@
 // @grant        GM_xmlhttpRequest
 // @connect      catbox.moe
 // @connect      files.catbox.moe
+// @connect      imgur.com
+// @connect      api.imgur.com
+// @connect      freeimage.host
+// @connect      iili.io
 // @downloadURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.user.js
 // @updateURL https://update.greasyfork.org/scripts/610441/TagPro%20Texture%20Workshop.meta.js
 // ==/UserScript==
@@ -26,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.0.4',
+        VERSION: '2.1.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -52,7 +56,37 @@
                 sampleId: 'violetta',
                 name: 'Violetta',
                 group: 'Samples',
-                code: 'PASTE_YOUR_VIOLETTA_TPB3_CODE_HERE'
+                code: 'TPB3:PcuxEcIgGAbQ74ck5DwtvLNVG1u1yhbZgUNEwyUBBNzBETwbt3IDK4fQzte_8va6P54fV9McUupryn6Udgw-ZilZhSbFxl2owGlQmQRSULEfDM0QotE2We-OKvY0QXI2mBiU7vm_TXGI1uvODPbcZVANRowxzgte8qoQJQlOS1rRmlWLN1p8jwSIaoMWnLa0oz2AHw'
+            },
+            {
+                sampleId: 'cybergrid',
+                name: 'Cyber Grid',
+                group: 'Samples',
+                code: 'TPB3:FcmxDcIwEEDRf_bZQRE0jEDNAuxATR85RIqCwylBIAoWYA0WYAdaGoZgjiBe-8L99b6t7fkogiywYZ_asT32dTV0LnKpN2frRUn52klJqvJo9k9RmkN1QvBOwDtU5hrxBCIFpWRhu8NIfKeVmz7N0gmziIo69aoaFH4'
+            },
+            {
+                sampleId: 'cybergriddark',
+                name: 'Cyber Grid (dark)',
+                group: 'Samples',
+                code: 'TPB3:Fci7DcIwFAXQ-z4OEiIgGuqUUDIDBQ2sgGScIJyv49BkAmZioMwRlOpIx-wv47OI2TX6PDvmNlYnQylCLJwffNcuwwm6cx_LntYYWh-KGKyrSOGaceFV2w8IwkIbSqkRhsAoQ7Fi7H74okYAAbg98IbDNB8Y07xlonsCJWUVUTEC_AE'
+            },
+            {
+                sampleId: 'sunsetcoral',
+                name: 'Sunset Coral',
+                group: 'Samples',
+                code: 'TPB3:Y-253L1tPjeP5u6ZLIxcDMn5RYk5OZnpGSVMbAyWpjkFWVmMzAxGJtmMrBA5BkYGJiZmBhZGHkZeZjYGZgZWBjYGdgYuxlwmBpk4hhyGF1lOHowMDAwhCQxfNjZLJZ6sCpdgYmTgYGNgZmRmYmZmYmFiZWJgAAA'
+            },
+            {
+                sampleId: 'mintfrost',
+                name: 'Mint Frost',
+                group: 'Samples',
+                code: 'TPB3:AAWKzYi6gMGmrQsEAQsAY2Ftc3BwbGlnaHQCBgA5eGVqbjkBBABjbXlrAQQAZmxhdAABAAICAgAEAQwDBgADAAUABgAHAAoBbQIAHGAAbgAu2KdEAQAAAFRiAI7w2BhhLaiOGAIBAAgDAAMBAwIDAAA'
+            },
+            {
+                sampleId: 'royalvelvet',
+                name: 'Royal Velvet',
+                group: 'Samples',
+                code: 'TPB3:BcE9CsIwGAbg98tPK8VOgoM49wAiCJ5BHEScHAwx1ZD-hKQVF2-gR_Ag3sFzuLs7-Dzyvlm2xeFW_F4JjVD3UVcm6t6fgjpa03SRJSgvZ7fQlMMHo220bXNUwZFAWamOOGZzRxliY70JXmkHAmccgoaUcwaORAhIpMioZpjuEOBWnzUB2O7xfHzH6lq-J4wwSCFJMsmFEFIkDPgD'
             }
         ],
         CUSTOM_SLUG: '__custom_import__',
@@ -376,10 +410,10 @@
 
             const isData = typeof url === 'string' && url.startsWith('data:');
             const isSameOrigin = typeof url === 'string' && (url.startsWith('/') || url.startsWith(window.location.origin));
-            const isCatbox = typeof url === 'string' && /^https:\/\/files\.catbox\.moe\//i.test(url);
+            const isDirectHost = typeof url === 'string' && /^https:\/\/(?:files\.catbox\.moe|(?:[a-z0-9-]+\.)?qu\.ax)\//i.test(url);
 
             const p = new Promise(async resolve => {
-                if (isCatbox && typeof GM_xmlhttpRequest === 'function') {
+                if (isDirectHost && typeof GM_xmlhttpRequest === 'function') {
                     const gmImg = await fetchImageViaGM(url);
                     if (gmImg) {
                         resolve(gmImg);
@@ -655,35 +689,202 @@
             return Array.from(found.values());
         }
 
-        function uploadBlobToHost(blob, filename) {
+        async function uploadBlobToHost(blob, filename, onStatus = null, onUpgrade = null) {
             if (typeof GM_xmlhttpRequest !== 'function') {
-                return Promise.resolve({ ok: false, error: 'Auto-upload requires Tampermonkey/Violentmonkey GM_xmlhttpRequest.' });
+                return { ok: false, error: 'Auto-upload requires Tampermonkey/Violentmonkey GM_xmlhttpRequest.' };
             }
             if (!blob) {
-                return Promise.resolve({ ok: false, error: `Could not read image data for ${filename}.` });
+                return { ok: false, error: 'Could not read image data for ' + filename + '.' };
             }
 
-            return new Promise(resolve => {
+            const kb = Math.max(1, Math.round(blob.size / 1024));
+            const fileObj = new File([blob], filename, { type: 'image/png' });
+            const startTs = Date.now();
+            let hedgeActive = false;
+            let primarySettled = false;
+
+            const tickTimer = setInterval(() => {
+                if (primarySettled || !onStatus) return;
+                const sec = Math.floor((Date.now() - startTs) / 1000);
+                if (sec < 1) return;
+                if (hedgeActive) {
+                    onStatus('Catbox slow — racing backup hosts for ' + filename + ' (' + kb + ' KB) • ' + sec + 's...');
+                } else {
+                    const phaseTag = sec >= 4 ? ' — Catbox processing...' : '...';
+                    onStatus('Uploading ' + filename + ' (' + kb + ' KB) • ' + sec + 's' + phaseTag);
+                }
+            }, 1000);
+
+            const catboxPromise = new Promise(resolve => {
                 const form = new FormData();
                 form.append('reqtype', 'fileupload');
-                form.append('fileToUpload', blob, filename);
+                form.append('fileToUpload', fileObj, filename);
 
                 GM_xmlhttpRequest({
                     method: 'POST',
-                    url: 'https://catbox.moe/user/api.php',
+                    url: ['https:/', 'catbox.moe', 'user', 'api.php'].join('/'),
                     data: form,
-                    timeout: 25000,
+                    timeout: 35000,
                     onload: res => {
                         const url = String(res.responseText || '').trim();
                         if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.png$/i.test(url)) {
-                            resolve({ ok: true, url });
+                            resolve({ ok: true, host: 'catbox', url });
                         } else {
-                            resolve({ ok: false, error: `Host returned unexpected response (HTTP ${res.status}).` });
+                            resolve({ ok: false, error: 'Catbox HTTP ' + res.status + (url ? ': ' + url.slice(0, 80) : '') });
                         }
                     },
-                    onerror: () => resolve({ ok: false, error: 'Network error reaching Catbox.moe.' }),
-                    ontimeout: () => resolve({ ok: false, error: 'Upload timed out after 25s.' })
+                    onerror: err => resolve({ ok: false, error: 'Catbox network error' + (err?.status ? ' (' + err.status + ')' : '') }),
+                    ontimeout: () => resolve({ ok: false, error: 'Catbox timed out (35s)' })
                 });
+            });
+
+            const startBackupRace = () => {
+                hedgeActive = true;
+                if (onStatus && !primarySettled) {
+                    onStatus('Catbox slow — racing backup hosts for ' + filename + ' (' + kb + ' KB)...');
+                }
+
+                const imgurReq = new Promise(resolve => {
+                    const form = new FormData();
+                    form.append('image', fileObj, filename);
+                    form.append('type', 'file');
+
+                    GM_xmlhttpRequest({
+                        method: 'POST',
+                        url: ['https:/', 'api.imgur.com', '3', 'image'].join('/'),
+                        headers: { Authorization: 'Client-ID 546c25a59c58ad7' },
+                        data: form,
+                        timeout: 14000,
+                        onload: res => {
+                            try {
+                                const json = JSON.parse(String(res.responseText || '{}'));
+                                const link = String(json?.data?.link || '').replace(/^http:\/\//i, ['https:/', ''].join('/'));
+                                if (json?.success && /^https:\/\/i\.imgur\.com\/.+\.png$/i.test(link)) {
+                                    resolve({ ok: true, host: 'imgur', url: link });
+                                    return;
+                                }
+                            } catch (_) {}
+                            resolve({ ok: false, error: 'Imgur HTTP ' + res.status });
+                        },
+                        onerror: () => resolve({ ok: false, error: 'Imgur network error' }),
+                        ontimeout: () => resolve({ ok: false, error: 'Imgur timed out' })
+                    });
+                });
+
+                const freeimageReq = (async () => {
+                    const bytes = new Uint8Array(await blob.arrayBuffer());
+                    let bin = '';
+                    const chunk = 0x8000;
+                    for (let i = 0; i < bytes.length; i += chunk) {
+                        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                    }
+                    const b64 = btoa(bin);
+                    return new Promise(resolve => {
+                        const form = new FormData();
+                        form.append('key', '6d207e02198a847aa98d0a2a901485a5');
+                        form.append('action', 'upload');
+                        form.append('source', b64);
+                        form.append('format', 'json');
+
+                        GM_xmlhttpRequest({
+                            method: 'POST',
+                            url: ['https:/', 'freeimage.host', 'api', '1', 'upload'].join('/'),
+                            data: form,
+                            timeout: 14000,
+                            onload: res => {
+                                try {
+                                    const json = JSON.parse(String(res.responseText || '{}'));
+                                    const link = String(json?.image?.url || '').replace(/^http:\/\//i, ['https:/', ''].join('/'));
+                                    if (json?.status_code === 200 && /^https:\/\/.+\.(?:png|webp)$/i.test(link)) {
+                                        resolve({ ok: true, host: 'freeimage', url: link });
+                                        return;
+                                    }
+                                } catch (_) {}
+                                resolve({ ok: false, error: 'Freeimage HTTP ' + res.status });
+                            },
+                            onerror: () => resolve({ ok: false, error: 'Freeimage network error' }),
+                            ontimeout: () => resolve({ ok: false, error: 'Freeimage timed out' })
+                        });
+                    });
+                })();
+
+                return new Promise(resolve => {
+                    let settled = false;
+                    const errs = [];
+                    const checkDone = res => {
+                        if (settled) return;
+                        if (res.ok) {
+                            settled = true;
+                            resolve(res);
+                            return;
+                        }
+                        errs.push(res.error);
+                        if (errs.length >= 2) {
+                            settled = true;
+                            resolve({ ok: false, error: errs.join(' | ') });
+                        }
+                    };
+                    imgurReq.then(checkDone);
+                    freeimageReq.then(checkDone);
+                });
+            };
+
+            return new Promise(resolve => {
+                let backupStarted = false;
+                let catboxDone = false;
+                let backupDone = false;
+                let catboxErr = '';
+                let backupErr = '';
+
+                const finishPrimary = res => {
+                    if (primarySettled) return;
+                    primarySettled = true;
+                    clearInterval(tickTimer);
+                    clearTimeout(hedgeTimer);
+                    clearTimeout(hardCapTimer);
+                    if (res.ok) console.info(`[Texture Workshop] Hosted ${filename} via ${res.host}:`, res.url);
+                    resolve(res);
+                };
+
+                const hardCapTimer = setTimeout(() => {
+                    finishPrimary({ ok: false, error: 'Upload timed out after 36s.' });
+                }, 36000);
+
+                catboxPromise.then(res => {
+                    catboxDone = true;
+                    if (res.ok) {
+                        if (!primarySettled) {
+                            finishPrimary(res);
+                        } else if (typeof onUpgrade === 'function') {
+                            onUpgrade(res.url);
+                        }
+                    } else {
+                        catboxErr = res.error;
+                        if (!backupStarted) {
+                            launchBackup();
+                        } else if (backupDone) {
+                            finishPrimary({ ok: false, error: catboxErr + ' | ' + backupErr });
+                        }
+                    }
+                });
+
+                const launchBackup = () => {
+                    if (backupStarted || primarySettled) return;
+                    backupStarted = true;
+                    startBackupRace().then(res => {
+                        backupDone = true;
+                        if (res.ok) {
+                            finishPrimary(res);
+                        } else {
+                            backupErr = res.error;
+                            if (catboxDone) {
+                                finishPrimary({ ok: false, error: (catboxErr ? catboxErr + ' | ' : '') + backupErr });
+                            }
+                        }
+                    });
+                };
+
+                const hedgeTimer = setTimeout(launchBackup, 5000);
             });
         }
 
@@ -694,16 +895,31 @@
     // 5. SHARE CODEC (Binary TPB3 + Legacy TPB2 Decoder)
     // =========================================================================
     const ShareCodec = (() => {
-        const CATBOX_PREFIX = 'https://files.catbox.moe/';
+        const HOST_PREFIXES = [
+            { tag: 'cb:', prefix: ['https:/', 'files.catbox.moe', ''].join('/') },
+            { tag: 'im:', prefix: ['https:/', 'https://imgur.com', ''].join('/') },
+            { tag: 'fi:', prefix: ['https:/', 'iili.io', ''].join('/') }
+        ];
         const shortenUrl = u => {
-            if (typeof u !== 'string' || !u.startsWith(CATBOX_PREFIX)) return u;
-            const file = u.slice(CATBOX_PREFIX.length);
-            return 'cb:' + (file.endsWith('.png') ? file.slice(0, -4) : file);
+            if (typeof u !== 'string') return u;
+            const clean = u.trim();
+            for (const { tag, prefix } of HOST_PREFIXES) {
+                if (clean.startsWith(prefix)) {
+                    const file = clean.slice(prefix.length);
+                    return tag + (file.endsWith('.png') ? file.slice(0, -4) : file);
+                }
+            }
+            return clean;
         };
         const expandUrl = u => {
-            if (typeof u !== 'string' || !u.startsWith('cb:')) return u;
-            const file = u.slice(3);
-            return CATBOX_PREFIX + (file.includes('.') ? file : file + '.png');
+            if (typeof u !== 'string') return u;
+            for (const { tag, prefix } of HOST_PREFIXES) {
+                if (u.startsWith(tag)) {
+                    const file = u.slice(tag.length);
+                    return prefix + (file.includes('.') ? file : file + '.png');
+                }
+            }
+            return u;
         };
 
         function bytesToBase64Url(bytes) {
@@ -1422,15 +1638,18 @@
             w.u8(5);
             w.packedName(presetName);
             w.u8(strTable.length);
+            const urlKindMap = { 'cb:': 2, 'im:': 4, 'fi:': 6 };
+            const extraUrlKindMap = { 'cb:': 3, 'im:': 5, 'fi:': 7 };
+            const pfxLen = Config.CUSTOM_EXTRA_PREFIX.length;
             for (const s of strTable) {
                 if (s === null) {
                     w.u8(0);
-                } else if (typeof s === 'string' && s.startsWith('cb:')) {
-                    w.u8(2);
+                } else if (typeof s === 'string' && urlKindMap[s.slice(0, 3)]) {
+                    w.u8(urlKindMap[s.slice(0, 3)]);
                     w.str(s.slice(3));
-                } else if (typeof s === 'string' && s.startsWith(`${Config.CUSTOM_EXTRA_PREFIX}cb:`)) {
-                    w.u8(3);
-                    w.str(s.slice(Config.CUSTOM_EXTRA_PREFIX.length + 3));
+                } else if (typeof s === 'string' && s.startsWith(Config.CUSTOM_EXTRA_PREFIX) && extraUrlKindMap[s.slice(pfxLen, pfxLen + 3)]) {
+                    w.u8(extraUrlKindMap[s.slice(pfxLen, pfxLen + 3)]);
+                    w.str(s.slice(pfxLen + 3));
                 } else {
                     w.u8(1);
                     w.str(s);
@@ -1506,11 +1725,13 @@
                     const embeddedName = binVer === 5 ? decodeNameFromReader(r) : r.str();
                     const strCount = r.u8();
                     const strTable = new Array();
+                    const kindToTag = { 2: 'cb:', 4: 'im:', 6: 'fi:' };
+                    const kindToExtraTag = { 3: 'cb:', 5: 'im:', 7: 'fi:' };
                     for (let i = 0; i < strCount; i++) {
                         const kind = r.u8();
                         if (kind === 0) strTable.push(null);
-                        else if (kind === 2) strTable.push(`cb:${r.str()}`);
-                        else if (kind === 3) strTable.push(`${Config.CUSTOM_EXTRA_PREFIX}cb:${r.str()}`);
+                        else if (kindToTag[kind]) strTable.push(kindToTag[kind] + r.str());
+                        else if (kindToExtraTag[kind]) strTable.push(Config.CUSTOM_EXTRA_PREFIX + kindToExtraTag[kind] + r.str());
                         else strTable.push(r.str());
                     }
 
@@ -1696,8 +1917,9 @@
                     const oldStrCount = bytes0[pos0];
                     if (oldStrCount < 254) {
                         const shortTok = shortenUrl(fallbackCustomUrl);
-                        const isCb = shortTok.startsWith('cb:');
-                        const payloadStr = isCb ? shortTok.slice(3) : shortTok;
+                        const tokKindMap = { 'cb:': 2, 'im:': 4, 'fi:': 6 };
+                        const tokKind = tokKindMap[shortTok.slice(0, 3)] || 1;
+                        const payloadStr = tokKind > 1 ? shortTok.slice(3) : shortTok;
                         const strBytes = new TextEncoder().encode(payloadStr);
                         let scan = pos0 + 1;
                         for (let i = 0; i < oldStrCount; i++) {
@@ -1708,7 +1930,7 @@
                             }
                         }
                         const newEntry = new Uint8Array(3 + strBytes.length);
-                        newEntry[0] = isCb ? 2 : 1;
+                        newEntry[0] = tokKind;
                         newEntry[1] = strBytes.length & 0xff;
                         newEntry[2] = (strBytes.length >> 8) & 0xff;
                         newEntry.set(strBytes, 3);
@@ -2135,13 +2357,22 @@
                     }
                 }
 
-                // Append any newly added sample presets not yet in storage
-                const existingIds = new Set(list.map(p => p.sampleId).filter(Boolean));
-                for (const def of sampleDefs) {
-                    if (!existingIds.has(def.sampleId)) {
-                        list.push({ ...def, group: Config.SAMPLE_GROUP_NAME || 'Samples' });
+                // Sync & order sample presets to match Config.SAMPLE_PRESETS while preserving user presets
+                const existingById = new Map(list.filter(p => p.sampleId).map(p => [p.sampleId, p]));
+                const userPresets = list.filter(p => !p.sampleId);
+                const orderedSamples = sampleDefs.map(def => {
+                    const existing = existingById.get(def.sampleId);
+                    if (!existing) {
                         changed = true;
+                        return { ...def, group: Config.SAMPLE_GROUP_NAME || 'Samples' };
                     }
+                    return existing;
+                });
+                const rebuilt = [...userPresets, ...orderedSamples];
+                if (rebuilt.length !== list.length || rebuilt.some((item, idx) => item !== list[idx])) {
+                    list.length = 0;
+                    list.push(...rebuilt);
+                    changed = true;
                 }
 
                 presetsCache = list;
@@ -2280,11 +2511,16 @@
             let changed = false;
 
             for (const p of presets) {
+                if (p.sampleId) continue;
+                let presetTouched = false;
+
                 if (replacedOldUrl && p.customTilesUrl === replacedOldUrl) {
                     p.customTilesUrl = url;
                     delete p.noCustomUrl;
+                    presetTouched = true;
                     changed = true;
                 }
+
                 const barePresetCode = await ShareCodec.withEmbeddedName(p.code, '');
                 const nameMatches = activePresetName && p.name === activePresetName;
                 if (barePresetCode === bareCurrentCode || nameMatches) {
@@ -2296,6 +2532,12 @@
                     }
                     if (p.code !== namedCode) {
                         p.code = namedCode;
+                        changed = true;
+                    }
+                } else if (presetTouched && p.code) {
+                    const upgradedCode = await ShareCodec.withEmbeddedName(p.code, p.name, url);
+                    if (upgradedCode && upgradedCode !== p.code) {
+                        p.code = upgradedCode;
                         changed = true;
                     }
                 }
@@ -2330,7 +2572,10 @@
                         presetsUpdated = true;
                     }
                 }
-                if (!url || State.isLocalDataUrl(url) || ShareCodec.isImgurUrl(url) || existingUrls.has(url)) continue;
+                if (!url || State.isLocalDataUrl(url)) continue;
+
+                const isCatbox = /^https:\/\/files\.catbox\.moe\//i.test(url);
+                if (isCatbox && existingUrls.has(url)) continue;
 
                 const img = await ImageLoader.loadExternalCORS(url);
                 if (!img) continue;
@@ -2343,16 +2588,124 @@
                 tempCtx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
                 tempCtx.drawImage(img, 0, 0, tempCanvas.width, tempCanvas.height);
                 const hash = await computeCanvasHash(tempCanvas);
-                if (hash) {
+
+                if (isCatbox) {
+                    if (hash) {
+                        saveCachedUrlForHash(hash, url);
+                        existingUrls.add(url);
+                    }
+                    continue;
+                }
+
+                // Non-Catbox URL (Imgur / iili.io): check if Catbox URL is already cached for this hash, or quietly try upgrading once every 12h
+                const cachedForHash = hash ? getCachedUrlForHash(hash) : null;
+                if (cachedForHash && /^https:\/\/files\.catbox\.moe\//i.test(cachedForHash)) {
+                    p.customTilesUrl = cachedForHash;
+                    delete p.noCustomUrl;
+                    if (p.code) p.code = await ShareCodec.withEmbeddedName(p.code, p.name, cachedForHash);
+                    presetsUpdated = true;
+                    continue;
+                }
+
+                if (hash && !existingUrls.has(url)) {
                     saveCachedUrlForHash(hash, url);
                     existingUrls.add(url);
+                }
+
+                if (typeof GM_xmlhttpRequest === 'function' && !seedUrlCacheFromPresets._triedBgUpgrade) {
+                    const cooldownKey = 'tp_rpg_catbox_retry_ts_' + url.slice(-16);
+                    let lastTry = 0;
+                    try { lastTry = Number(localStorage.getItem(cooldownKey)) || 0; } catch (_) {}
+                    if (Date.now() - lastTry > 12 * 60 * 60 * 1000) {
+                        seedUrlCacheFromPresets._triedBgUpgrade = true;
+                        try { localStorage.setItem(cooldownKey, String(Date.now())); } catch (_) {}
+                        const blob = await CanvasEngine.canvasToBlob(tempCanvas);
+                        if (blob) {
+                            const form = new FormData();
+                            form.append('reqtype', 'fileupload');
+                            form.append('fileToUpload', new File([blob], 'tiles.png', { type: 'image/png' }), 'tiles.png');
+                            GM_xmlhttpRequest({
+                                method: 'POST',
+                                url: ['https:/', 'catbox.moe', 'user', 'api.php'].join('/'),
+                                data: form,
+                                timeout: 25000,
+                                onload: async res => {
+                                    const cbUrl = String(res.responseText || '').trim();
+                                    if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.png$/i.test(cbUrl)) {
+                                        await applyBackgroundCatboxUpgrade({ filename: 'tiles.png', resolvedUrl: url, hash }, cbUrl, { resubmitProfile: false });
+                                        try { localStorage.removeItem(cooldownKey); } catch (_) {}
+                                    }
+                                }
+                            });
+                        }
+                    }
                 }
             }
 
             if (presetsUpdated) setPresets(presets);
         }
 
-        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, isSamplesHidden, setSamplesHidden, isSamplePresetShadowed, getPresetGroups, setPresetGroups, getPresetBins, setPresetBins, computeCanvasHash, getCachedUrlForHash, removeCachedUrl, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, seedUrlCacheFromPresets };
+        async function applyBackgroundCatboxUpgrade(targetEntry, catboxUrl, { resubmitProfile = false } = {}) {
+            if (!catboxUrl || !targetEntry) return;
+            const oldUrl = targetEntry.resolvedUrl;
+            targetEntry.resolvedUrl = catboxUrl;
+            if (oldUrl && oldUrl !== catboxUrl) removeCachedUrl(oldUrl);
+            if (targetEntry.hash) saveCachedUrlForHash(targetEntry.hash, catboxUrl);
+
+            let stateChanged = false;
+            if (targetEntry.filename === 'tiles.png') {
+                if (State.basePack?.slug === Config.CUSTOM_SLUG && (State.basePack.url === oldUrl || State.isLocalDataUrl(State.basePack.url))) {
+                    State.basePack.url = catboxUrl;
+                    stateChanged = true;
+                }
+                await upgradeMatchingPresetWithUrl(catboxUrl, oldUrl);
+            } else if (targetEntry.filename) {
+                if (targetEntry.filename in State.extraAssignments && (State.extraAssignments[targetEntry.filename] === oldUrl || State.isLocalDataUrl(State.extraAssignments[targetEntry.filename]))) {
+                    State.extraAssignments[targetEntry.filename] = catboxUrl;
+                    State.clearExtraRecolor(targetEntry.filename);
+                    stateChanged = true;
+                }
+                if (targetEntry.filename in State.customBaselineExtras && State.customBaselineExtras[targetEntry.filename] === oldUrl) {
+                    State.customBaselineExtras[targetEntry.filename] = catboxUrl;
+                    stateChanged = true;
+                }
+            }
+
+            if (oldUrl) {
+                for (const meta of Object.values(State.recolorMeta || {})) {
+                    if (meta && meta.source === oldUrl) {
+                        meta.source = catboxUrl;
+                        stateChanged = true;
+                    }
+                }
+                if (State.presetBaseline) {
+                    for (const [k, v] of Object.entries(State.presetBaseline.extras || {})) {
+                        if (v === oldUrl) {
+                            State.presetBaseline.extras[k] = catboxUrl;
+                            stateChanged = true;
+                        }
+                    }
+                    for (const meta of Object.values(State.presetBaseline.recolorMeta || {})) {
+                        if (meta && meta.source === oldUrl) {
+                            meta.source = catboxUrl;
+                            stateChanged = true;
+                        }
+                    }
+                }
+            }
+            if (stateChanged) saveState();
+            window.dispatchEvent(new CustomEvent('tp-workshop-url-upgraded', { detail: { filename: targetEntry.filename, url: catboxUrl, oldUrl } }));
+
+            console.info(`[Texture Workshop] Upgraded ${targetEntry.filename} to Catbox:`, catboxUrl);
+
+            if (resubmitProfile && targetEntry.formLabel && !/^\/game(?:$|[/?#])/.test(window.location.pathname)) {
+                try {
+                    await ProfileSync.submitFieldValues({ [targetEntry.formLabel]: catboxUrl });
+                } catch (_) {}
+            }
+        }
+
+        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, isSamplesHidden, setSamplesHidden, isSamplePresetShadowed, getPresetGroups, setPresetGroups, getPresetBins, setPresetBins, computeCanvasHash, getCachedUrlForHash, removeCachedUrl, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, applyBackgroundCatboxUpgrade, seedUrlCacheFromPresets };
     })();
 
     // =========================================================================
@@ -2711,14 +3064,168 @@
             return canvas;
         }
 
-        function canvasToBlob(canvas) {
-            return new Promise(resolve => {
+        const pngCrcTable = (() => {
+            const t = new Uint32Array(256);
+            for (let i = 0; i < 256; i++) {
+                let c = i;
+                for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+                t[i] = c;
+            }
+            return t;
+        })();
+
+        function makePngChunk(typeStr, dataBytes) {
+            const len = dataBytes.length;
+            const out = new Uint8Array(12 + len);
+            const dv = new DataView(out.buffer);
+            dv.setUint32(0, len, false);
+            for (let i = 0; i < 4; i++) out[4 + i] = typeStr.charCodeAt(i);
+            out.set(dataBytes, 8);
+            let crc = 0xffffffff;
+            for (let i = 4; i < 8 + len; i++) {
+                crc = pngCrcTable[(crc ^ out[i]) & 0xff] ^ (crc >>> 8);
+            }
+            dv.setUint32(8 + len, (crc ^ 0xffffffff) >>> 0, false);
+            return out;
+        }
+
+        async function zlibCompress(rawBytes) {
+            if (typeof CompressionStream === 'undefined') return null;
+            try {
+                const cs = new CompressionStream('deflate');
+                const w = cs.writable.getWriter();
+                w.write(rawBytes);
+                w.close();
+                return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+            } catch (_) {
+                return null;
+            }
+        }
+
+        async function canvasToBlob(canvas) {
+            const fallbackBlob = () => new Promise(resolve => {
                 try {
                     canvas.toBlob(blob => resolve(blob), 'image/png');
                 } catch (_) {
                     resolve(null);
                 }
             });
+
+            if (typeof CompressionStream === 'undefined' || !canvas?.width || !canvas?.height) {
+                return fallbackBlob();
+            }
+
+            try {
+                const w = canvas.width;
+                const h = canvas.height;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const rgba = ctx.getImageData(0, 0, w, h).data;
+                const pxCount = w * h;
+
+                // Scan for <= 256 unique RGBA colors for lossless 8-bit indexed PNG (PLTE + tRNS)
+                const paletteMap = new Map();
+                const paletteCols = [];
+                const indexed = new Uint8Array(pxCount);
+                let canIndex = true;
+
+                for (let i = 0, p = 0; i < pxCount; i++, p += 4) {
+                    const a = rgba[p + 3];
+                    const key = a === 0 ? 0 : (((rgba[p] << 24) | (rgba[p + 1] << 16) | (rgba[p + 2] << 8) | a) >>> 0);
+                    let idx = paletteMap.get(key);
+                    if (idx === undefined) {
+                        if (paletteCols.length >= 256) {
+                            canIndex = false;
+                            break;
+                        }
+                        idx = paletteCols.length;
+                        paletteMap.set(key, idx);
+                        paletteCols.push(a === 0 ? [0, 0, 0, 0] : [rgba[p], rgba[p + 1], rgba[p + 2], a]);
+                    }
+                    indexed[i] = idx;
+                }
+
+                const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+                if (canIndex && paletteCols.length > 0) {
+                    const stride = 1 + w;
+                    const scanlines = new Uint8Array(h * stride);
+                    for (let y = 0; y < h; y++) {
+                        scanlines[y * stride] = 0;
+                        scanlines.set(indexed.subarray(y * w, (y + 1) * w), y * stride + 1);
+                    }
+                    const idatData = await zlibCompress(scanlines);
+                    if (idatData) {
+                        const ihdr = new Uint8Array(13);
+                        const idv = new DataView(ihdr.buffer);
+                        idv.setUint32(0, w, false);
+                        idv.setUint32(4, h, false);
+                        ihdr[8] = 8; // 8-bit depth
+                        ihdr[9] = 3; // indexed-color
+                        const plte = new Uint8Array(paletteCols.length * 3);
+                        const trns = new Uint8Array(paletteCols.length);
+                        let hasAlpha = false;
+                        paletteCols.forEach(([r, g, b, a], idx) => {
+                            plte[idx * 3] = r;
+                            plte[idx * 3 + 1] = g;
+                            plte[idx * 3 + 2] = b;
+                            trns[idx] = a;
+                            if (a < 255) hasAlpha = true;
+                        });
+                        const chunks = [
+                            sig,
+                            makePngChunk('IHDR', ihdr),
+                            makePngChunk('PLTE', plte),
+                            ...(hasAlpha ? [makePngChunk('tRNS', trns)] : []),
+                            makePngChunk('IDAT', idatData),
+                            makePngChunk('IEND', new Uint8Array(0))
+                        ];
+                        return new Blob(chunks, { type: 'image/png' });
+                    }
+                }
+
+                // Truecolor RGBA with Paeth predictor filter (filter=4) + full deflate compression
+                const rowBytes = w * 4;
+                const stride = 1 + rowBytes;
+                const scanlines = new Uint8Array(h * stride);
+                for (let y = 0; y < h; y++) {
+                    const rowOff = y * stride;
+                    const srcOff = y * rowBytes;
+                    const prevOff = (y - 1) * rowBytes;
+                    scanlines[rowOff] = 4; // Paeth filter
+                    for (let x = 0; x < rowBytes; x++) {
+                        const raw = rgba[srcOff + x];
+                        const a = x >= 4 ? rgba[srcOff + x - 4] : 0;
+                        const b = y > 0 ? rgba[prevOff + x] : 0;
+                        const c = (y > 0 && x >= 4) ? rgba[prevOff + x - 4] : 0;
+                        const p = a + b - c;
+                        const pa = p >= a ? p - a : a - p;
+                        const pb = p >= b ? p - b : b - p;
+                        const pc = p >= c ? p - c : c - p;
+                        const pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+                        scanlines[rowOff + 1 + x] = (raw - pr) & 0xff;
+                    }
+                }
+                const idatData = await zlibCompress(scanlines);
+                if (idatData) {
+                    const ihdr = new Uint8Array(13);
+                    const idv = new DataView(ihdr.buffer);
+                    idv.setUint32(0, w, false);
+                    idv.setUint32(4, h, false);
+                    ihdr[8] = 8;
+                    ihdr[9] = 6; // RGBA
+                    const chunks = [
+                        sig,
+                        makePngChunk('IHDR', ihdr),
+                        makePngChunk('IDAT', idatData),
+                        makePngChunk('IEND', new Uint8Array(0))
+                    ];
+                    const optBlob = new Blob(chunks, { type: 'image/png' });
+                    const nativeBlob = await fallbackBlob();
+                    return (nativeBlob && nativeBlob.size < optBlob.size) ? nativeBlob : optBlob;
+                }
+            } catch (_) {}
+
+            return fallbackBlob();
         }
 
         function imageToBlob(img) {
@@ -4576,10 +5083,22 @@
                 .tp-btn:focus, .tp-btn:focus-visible {
                     outline: none;
                 }
-                .tp-btn:hover:not(:disabled) {
+                .tp-btn:hover:not(:disabled):not(.tp-btn-latched) {
                     filter: brightness(1.12);
                     border-top-color: #8890a6;
                     border-left-color: #777f94;
+                }
+                .tp-btn.tp-btn-latched {
+                    background-color: #161920;
+                    background-image: linear-gradient(155deg, #13161c 0%, #1f242e 100%);
+                    border-top-color: #0b0d11;
+                    border-left-color: #0b0d11;
+                    border-right-color: #626b80;
+                    border-bottom-color: #626b80;
+                    box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.2), 1px 1px 0 rgba(255, 255, 255, 0.14);
+                }
+                .tp-btn.tp-btn-latched:hover:not(:disabled) {
+                    filter: brightness(1.1);
                 }
                 .tp-btn:active:not(:disabled),
                 .tp-btn:hover:active:not(:disabled) {
@@ -5048,7 +5567,7 @@
             document.head.appendChild(style);
             if (!window.__tpBtnInnerDelegated) {
                 window.__tpBtnInnerDelegated = true;
-                document.addEventListener('pointerdown', e => {
+                document.addEventListener('pointerover', e => {
                     const btn = e.target?.closest?.('button.tp-btn');
                     if (!btn || btn.disabled) return;
                     if (!btn.querySelector(':scope > .tp-btn-inner')) {
@@ -5757,7 +6276,14 @@
             const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             const tilesNeedsHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             const tilesHash = tilesNeedsHost ? await Storage.computeCanvasHash(CanvasEngine.compositeCanvas) : null;
-            const cachedTilesUrl = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+            let cachedTilesUrl = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+            if (!cachedTilesUrl && tilesNeedsHost && State.presetBaseline?.name && !Dialogs.getResetCategoryStatus().walls && !Dialogs.getResetCategoryStatus().elements) {
+                const matchedPreset = Storage.getPresets().find(p => !p.sampleId && p.name === State.presetBaseline.name && p.customTilesUrl && !State.isLocalDataUrl(p.customTilesUrl));
+                if (matchedPreset) {
+                    cachedTilesUrl = matchedPreset.customTilesUrl;
+                    if (tilesHash) Storage.saveCachedUrlForHash(tilesHash, cachedTilesUrl);
+                }
+            }
             const defaultTilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
             ? basePack.url
             : `/textures/${basePack.slug === Config.CUSTOM_SLUG ? 'classic' : basePack.slug}/tiles.png`;
@@ -5772,7 +6298,7 @@
                 hash: tilesHash,
                 resolvedUrl: cachedTilesUrl || (tilesNeedsHost ? '' : defaultTilesUrl),
                 fallbackUrl: defaultTilesUrl,
-                getBlob: () => CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas),
+                getBlob: (() => { let p = null; return () => p || (p = CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas)); })(),
                 getCanvas: async () => CanvasEngine.compositeCanvas
             }];
 
@@ -6590,6 +7116,18 @@
                 selModLink.disabled = true;
                 rowControls.forEach(x => { if (x.urlInput) x.urlInput.disabled = true; });
 
+                const makeStatusHandler = (idx, targetInput) => statusTxt => {
+                    if (uploadAborted) return;
+                    targetInput.placeholder = statusTxt;
+                    const secMatch = statusTxt.match(/(\d+s(?:\s*\(retry\))?)/);
+                    if (secMatch) {
+                        const isQueue = statusTxt.includes('Catbox processing');
+                        applyProfileBtn.textContent = (isQueue ? '⏳ Catbox processing ' : '⏳ Uploading ') + (idx + 1) + '/' + toUpload.length + ' (' + secMatch[1] + ')...';
+                    } else if (statusTxt.startsWith('Catbox queue busy')) {
+                        applyProfileBtn.textContent = '⏳ Retrying ' + (idx + 1) + '/' + toUpload.length + '...';
+                    }
+                };
+
                 for (let i = 0; i < toUpload.length; i++) {
                     if (uploadAborted) return;
                     const { entry, urlInput, thumbBox } = toUpload[i];
@@ -6599,7 +7137,12 @@
 
                     const blob = await entry.getBlob();
                     if (uploadAborted) return;
-                    const res = await ImageLoader.uploadBlobToHost(blob, entry.filename);
+                    const res = await ImageLoader.uploadBlobToHost(
+                        blob,
+                        entry.filename,
+                        makeStatusHandler(i, urlInput),
+                        catboxUrl => Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true })
+                    );
                     if (uploadAborted) return;
                     if (!res.ok) {
                         setUrlBoxesVisible(true);
@@ -10085,10 +10628,7 @@
             setBaseMenuOpen(false);
             return ProfileSync.importFromProfile({
                 upsertCustomTilesPack,
-                onSynced: async () => {
-                    await syncAllUI(true);
-                    checkAndPromptImgurMirror();
-                }
+                onSynced: () => syncAllUI(true)
             });
         };
 
@@ -10360,6 +10900,16 @@
                 const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 if (seq !== hashCheckSeq) return;
                 matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+                if (!matchedTilesUrl && State.presetBaseline?.name) {
+                    const rs = Dialogs.getResetCategoryStatus();
+                    if (!rs.walls && !rs.elements) {
+                        const matchedPreset = Storage.getPresets().find(p => !p.sampleId && p.name === State.presetBaseline.name && p.customTilesUrl && !State.isLocalDataUrl(p.customTilesUrl));
+                        if (matchedPreset) {
+                            matchedTilesUrl = matchedPreset.customTilesUrl;
+                            if (hash) Storage.saveCachedUrlForHash(hash, matchedTilesUrl);
+                        }
+                    }
+                }
                 if (matchedTilesUrl) {
                     await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
                 } else {
@@ -10414,9 +10964,6 @@
             applyExportBtn.dataset.defaultLabel = 'Apply →';
             applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
             syncApplyExportButtonLabel();
-            if (matchedTilesUrl && ShareCodec.findImgurUrls(matchedTilesUrl).length > 0 && !Object.keys(State.recolorDrafts || {}).length && workshopNotice.dataset.isShareBanner !== 'true') {
-                checkAndPromptImgurMirror();
-            }
         }
 
         let isPoweringOff = false;
@@ -10729,10 +11276,7 @@
         presetsBtn.addEventListener('click', async () => {
             if (RecolorBar.isEditing) await RecolorBar.commit();
             else if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openPresetsDialog(async () => {
-                await syncAllUI(true);
-                checkAndPromptImgurMirror();
-            }, showWorkshopNotice, StampMode.enter);
+            Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter);
         });
         let isApplyBtnHovered = false;
         const syncApplyExportButtonLabel = () => {
@@ -10996,43 +11540,6 @@
         Storage.setOnQuotaExceeded(() => {
             showWorkshopNotice('Browser storage limit reached—new edits work in this session, but save a Preset / Share Code or Apply before refreshing.');
         });
-
-        function checkAndPromptImgurMirror() {
-            if (typeof GM_xmlhttpRequest !== 'function') return;
-            if (matchedTilesUrl && !ShareCodec.findImgurUrls(matchedTilesUrl).length) return;
-
-            const imgurUrls = ShareCodec.findImgurUrls(matchedTilesUrl);
-            if (!imgurUrls.length) return;
-
-            const mirrorBtn = el('button', {
-                type: 'button',
-                className: 'tp-btn tp-btn-primary',
-                text: '☁ Mirror to Catbox'
-            }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
-
-            mirrorBtn.addEventListener('click', async e => {
-                e.stopPropagation();
-                mirrorBtn.disabled = true;
-                const res = await ShareCodec.mirrorImgurAssetsToCatbox(msg => {
-                    mirrorBtn.textContent = `⏳ ${msg}`;
-                }, matchedTilesUrl);
-                if (!res.ok) {
-                    mirrorBtn.disabled = false;
-                    mirrorBtn.textContent = '☁ Retry Mirror';
-                    showWorkshopNotice(`Could not mirror Imgur link: ${res.error}`, mirrorBtn, 0);
-                    return;
-                }
-                await syncAllUI(true);
-                showWorkshopNotice(`✓ Mirrored ${imgurUrls.length} Imgur link${imgurUrls.length === 1 ? '' : 's'} to permanent Catbox URLs.`, null, 4500);
-            });
-
-            const countLabel = imgurUrls.length === 1 ? '1 Imgur URL' : `${imgurUrls.length} Imgur URLs`;
-            showWorkshopNotice(
-                `This mix uses ${countLabel} (Imgur links can expire and make longer sharecodes).`,
-                mirrorBtn,
-                0
-            );
-        }
 
         function triggerTargetSavePulse({ cells = null, files = null }) {
             if (StampMode.isActive) return;
@@ -13547,15 +14054,20 @@
                 scheduleLivePreview();
             }, resetTintSection);
 
-            const tintPicker = el('input', { type: 'color', value: state.tintColor, title: 'Pick tint color • Right-click to reset' }, {
-                width: '22px', height: '20px', padding: '0', border: 'none', background: 'none', cursor: 'pointer', display: 'block'
+            const tintSwatchFill = el('div', {}, {
+                width: '22px', height: '20px', borderRadius: '2px',
+                backgroundColor: state.tintColor, cursor: 'pointer', display: 'block'
             });
             const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
                 padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
                 borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
                 borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
-                boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0'
-            }, [tintPicker]);
+                boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0', cursor: 'pointer'
+            }, [tintSwatchFill]);
+            const tintPicker = {
+                get value() { return state.tintColor; },
+                set value(v) { tintSwatchFill.style.backgroundColor = v; }
+            };
             tintSwatchWell.addEventListener('contextmenu', resetTintSection);
 
             const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
@@ -13566,8 +14078,100 @@
                 scheduleLivePreview();
             }, resetTintStrengthOnly);
 
-            tintPicker.addEventListener('input', () => {
-                state.tintColor = tintPicker.value;
+            const hexToHsv = hex => {
+                const clean = String(hex || '#8c96a8').replace('#', '').padEnd(6, '0');
+                const r = (parseInt(clean.slice(0, 2), 16) || 0) / 255;
+                const g = (parseInt(clean.slice(2, 4), 16) || 0) / 255;
+                const b = (parseInt(clean.slice(4, 6), 16) || 0) / 255;
+                const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+                let h = 0;
+                if (d > 0) {
+                    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+                    else if (max === g) h = ((b - r) / d + 2) * 60;
+                    else h = ((r - g) / d + 4) * 60;
+                }
+                return { h, s: max === 0 ? 0 : d / max, v: max };
+            };
+            const hsvToHex = (h, s, v) => {
+                const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+                let r = 0, g = 0, b = 0;
+                if (h < 60) { r = c; g = x; }
+                else if (h < 120) { r = x; g = c; }
+                else if (h < 180) { g = c; b = x; }
+                else if (h < 240) { g = x; b = c; }
+                else if (h < 300) { r = x; b = c; }
+                else { r = c; b = x; }
+                const toByte = n => Math.round((n + m) * 255).toString(16).padStart(2, '0');
+                return '#' + toByte(r) + toByte(g) + toByte(b);
+            };
+
+            const tintPopover = el('div', { 'data-tp-popover': 'true' }, {
+                display: 'none',
+                position: 'fixed',
+                backgroundColor: '#12161d',
+                border: '1px solid #00e5ff',
+                borderRadius: '6px',
+                padding: '8px 10px',
+                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
+                zIndex: '10007',
+                flexDirection: 'column',
+                gap: '7px',
+                width: '228px'
+            });
+            document.body.appendChild(tintPopover);
+
+            let tintHsv = { h: 186, s: 1, v: 1 };
+            const tintSvThumb = el('div', {}, {
+                position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
+                border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
+                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '100%', top: '0%'
+            });
+            const tintSvSquare = el('div', {}, {
+                position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
+                backgroundColor: 'hsl(186, 100%, 50%)',
+                backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
+                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
+            }, [tintSvThumb]);
+
+            const tintHueThumb = el('div', {}, {
+                position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
+                backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '51.6%'
+            });
+            const tintHueStrip = el('div', {}, {
+                position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
+                background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
+                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
+            }, [tintHueThumb]);
+
+            const tintPopPreview = el('div', {}, {
+                width: '22px', height: '20px', borderRadius: '3px', backgroundColor: state.tintColor,
+                border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
+            });
+            const tintHexInput = el('input', { type: 'text', className: 'tp-input', value: state.tintColor.toUpperCase(), maxLength: 7 }, {
+                width: '74px', padding: '2px 6px', fontSize: '11px',
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
+            });
+            const tintEyeBtn = typeof window.EyeDropper === 'function' ? el('button', {
+                type: 'button', className: 'tp-btn', text: '💉', title: 'Sample tint color from screen'
+            }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
+            const tintPopResetBtn = el('button', {
+                type: 'button', className: 'tp-btn', text: 'Reset', title: 'Reset tint color'
+            }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
+
+            const syncTintPopoverVisuals = hex => {
+                tintSvSquare.style.backgroundColor = `hsl(${Math.round(tintHsv.h)}, 100%, 50%)`;
+                tintSvThumb.style.left = `${(tintHsv.s * 100).toFixed(1)}%`;
+                tintSvThumb.style.top = `${((1 - tintHsv.v) * 100).toFixed(1)}%`;
+                tintHueThumb.style.left = `${((tintHsv.h / 360) * 100).toFixed(1)}%`;
+                tintPopPreview.style.backgroundColor = hex;
+                tintSwatchFill.style.backgroundColor = hex;
+                if (document.activeElement !== tintHexInput) tintHexInput.value = hex.toUpperCase();
+            };
+
+            const applyTintHex = hex => {
+                state.tintColor = hex;
+                syncTintPopoverVisuals(hex);
                 if (!state.tintEnabled) {
                     state.tintEnabled = true;
                     if (state.tintStrength === 0) state.tintStrength = 60;
@@ -13575,6 +14179,109 @@
                 tintToggle.sync(state.tintEnabled);
                 tintFader.sync(state.tintEnabled);
                 scheduleLivePreview();
+            };
+
+            const bindTintPad = (padEl, onMove) => {
+                let dragging = false;
+                padEl.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault(); e.stopPropagation();
+                    dragging = true;
+                    padEl.setPointerCapture(e.pointerId);
+                    onMove(e);
+                });
+                padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
+                const stop = e => {
+                    if (!dragging) return;
+                    if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
+                    dragging = false;
+                };
+                padEl.addEventListener('pointerup', stop);
+                padEl.addEventListener('pointercancel', stop);
+            };
+
+            bindTintPad(tintSvSquare, e => {
+                const r = tintSvSquare.getBoundingClientRect();
+                tintHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+                tintHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+                applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
+            });
+            bindTintPad(tintHueStrip, e => {
+                const r = tintHueStrip.getBoundingClientRect();
+                tintHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
+                applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
+            });
+
+            tintHexInput.addEventListener('change', () => {
+                let raw = tintHexInput.value.trim();
+                if (!raw.startsWith('#')) raw = '#' + raw;
+                if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+                    tintHsv = hexToHsv(raw);
+                    applyTintHex(raw);
+                } else {
+                    tintHexInput.value = state.tintColor.toUpperCase();
+                }
+            });
+            if (tintEyeBtn) {
+                tintEyeBtn.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    try {
+                        const res = await new window.EyeDropper().open();
+                        if (res?.sRGBHex) {
+                            tintHsv = hexToHsv(res.sRGBHex);
+                            applyTintHex(res.sRGBHex);
+                        }
+                    } catch (_) {}
+                });
+            }
+            tintPopResetBtn.addEventListener('click', e => {
+                tintHsv = hexToHsv(DEFAULT_PARAMS.tintColor);
+                resetTintSection(e);
+                syncTintPopoverVisuals(DEFAULT_PARAMS.tintColor);
+            });
+
+            tintPopover.append(
+                el('div', {}, {
+                    display: 'flex', alignItems: 'center', gap: '6px',
+                    borderBottom: '1px solid #2b3240', paddingBottom: '4px'
+                }, [
+                    el('span', { text: 'TINT COLOR' }, { fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#80f6ff' }),
+                    tintPopResetBtn
+                ]),
+                tintSvSquare,
+                tintHueStrip,
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                    tintPopPreview,
+                    tintHexInput,
+                    tintEyeBtn
+                ])
+            );
+
+            const closeTintPopover = () => { tintPopover.style.display = 'none'; };
+            const onDocClickCloseTint = e => {
+                if (tintPopover.style.display !== 'none' && !tintPopover.contains(e.target) && !tintSwatchWell.contains(e.target)) {
+                    closeTintPopover();
+                }
+            };
+            document.addEventListener('pointerdown', onDocClickCloseTint, true);
+
+            tintSwatchWell.addEventListener('click', e => {
+                e.stopPropagation();
+                if (tintPopover.style.display !== 'none') {
+                    closeTintPopover();
+                    return;
+                }
+                closeSightlinePopover();
+                tintHsv = hexToHsv(state.tintColor);
+                syncTintPopoverVisuals(state.tintColor);
+                tintPopover.style.display = 'flex';
+                const r = tintSwatchWell.getBoundingClientRect();
+                const popW = tintPopover.offsetWidth || 228;
+                const popH = tintPopover.offsetHeight || 168;
+                const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
+                const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
+                tintPopover.style.left = `${Math.round(left)}px`;
+                tintPopover.style.top = `${Math.round(top)}px`;
             });
 
             const resetMaskSection = e => {
@@ -14449,6 +15156,7 @@
                 refreshAnimHighlights();
                 loadParams(DEFAULT_PARAMS);
                 closeMixedPopover();
+                closeTintPopover();
                 closeSightlinePopover();
                 saveToast.style.opacity = '0';
                 saveToast.style.display = 'none';
@@ -14512,13 +15220,40 @@
             });
             document.body.appendChild(sightlinePopover);
 
-            const closeSightlinePopover = () => { sightlinePopover.style.display = 'none'; };
+            const patternSubPopover = el('div', { 'data-tp-popover': 'true' }, {
+                display: 'none',
+                position: 'fixed',
+                backgroundColor: '#12161d',
+                border: '1px solid #ffd166',
+                borderRadius: '6px',
+                padding: '8px 10px',
+                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
+                zIndex: '10007',
+                flexDirection: 'column',
+                gap: '7px',
+                width: '240px'
+            });
+            document.body.appendChild(patternSubPopover);
+
+            const closePatternSubPopover = () => {
+                patternSubPopover.style.display = 'none';
+                patternSubPopover.dataset.openPattern = '';
+                syncSightlineUI();
+            };
+
+            const closeSightlinePopover = () => {
+                closePatternSubPopover();
+                sightlinePopover.style.display = 'none';
+            };
             const onDocClickCloseSightline = e => {
-                if (sightlinePopover.style.display !== 'none' && !sightlinePopover.contains(e.target) && !sightlineBtn.contains(e.target)) {
+                if (patternSubPopover.style.display !== 'none' && !patternSubPopover.contains(e.target) && !e.target.closest?.('[data-pat-swatch]')) {
+                    closePatternSubPopover();
+                }
+                if (sightlinePopover.style.display !== 'none' && !sightlinePopover.contains(e.target) && !patternSubPopover.contains(e.target) && !sightlineBtn.contains(e.target)) {
                     closeSightlinePopover();
                 }
             };
-            document.addEventListener('click', onDocClickCloseSightline);
+            document.addEventListener('pointerdown', onDocClickCloseSightline, true);
 
             const LINKED_PATTERN_IDS = ['grid', 'cross', 'diag', 'dots'];
             let isOverlayColorLinked = true;
@@ -14527,42 +15262,206 @@
             const syncSightlineUI = () => {
                 const mask = CanvasEngine.parseOverlayMask(state.overlayMode);
                 const active = mask > 0;
+                const cyanRecessShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 0 0 14px rgba(0, 229, 255, 0.36), inset -1px -1px 0 rgba(128, 246, 255, 0.28), 0 0 8px rgba(0, 229, 255, 0.24)';
+                const applyCyanLatchStyle = (targetBtn, isLit, extraRing = '') => {
+                    targetBtn.style.borderTopColor = isLit ? '#090d11' : '';
+                    targetBtn.style.borderLeftColor = isLit ? '#090d11' : '';
+                    targetBtn.style.borderRightColor = isLit ? '#4ea8b8' : '';
+                    targetBtn.style.borderBottomColor = isLit ? '#4ea8b8' : '';
+                    targetBtn.style.color = isLit ? '#9af8ff' : '#cbd5e1';
+                    targetBtn.style.backgroundColor = isLit ? '#102730' : '';
+                    targetBtn.style.backgroundImage = isLit ? 'linear-gradient(155deg, #0d2028 0%, #163642 100%)' : '';
+                    targetBtn.style.textShadow = isLit ? '0 0 8px rgba(0, 229, 255, 0.55)' : '';
+                    targetBtn.style.boxShadow = extraRing
+                        ? (isLit ? `${cyanRecessShadow}, ${extraRing}` : extraRing)
+                    : (isLit ? cyanRecessShadow : '');
+                };
+
                 sightlineBtn.classList.toggle('tp-btn-latched', active);
                 sightlineLed.classList.toggle('is-cyan', active);
-                sightlineBtn.style.borderColor = active ? '#00e5ff' : '';
-                sightlineBtn.style.color = active ? '#80f6ff' : '#cbd5e1';
-                sightlineBtn.style.backgroundColor = active ? '#132830' : '';
+                applyCyanLatchStyle(sightlineBtn, active);
 
                 const activePats = OVERLAY_PATTERNS.filter(p => mask & p.bit);
                 sightlineLbl.textContent = activePats.length === 1
-                    ? `${activePats[0].label} ▾`
-                    : (activePats.length > 1 ? `Sightlines (${activePats.length}) ▾` : 'Sightlines ▾');
+                    ? (activePats[0].label + ' ▾')
+                : (activePats.length > 1 ? ('Sightlines (' + activePats.length + ') ▾') : 'Sightlines ▾');
 
                 ovLinkBtn.classList.toggle('tp-btn-latched', isOverlayColorLinked);
                 ovLinkLed.classList.toggle('is-cyan', isOverlayColorLinked);
-                ovLinkBtn.style.color = isOverlayColorLinked ? '#80f6ff' : '#cbd5e1';
-                ovLinkBtn.style.backgroundColor = isOverlayColorLinked ? '#132830' : '';
+                applyCyanLatchStyle(ovLinkBtn, isOverlayColorLinked);
 
                 ovOutlineBtn.classList.toggle('tp-btn-latched', Boolean(state.overlayOutline));
                 ovOutlineLed.classList.toggle('is-cyan', Boolean(state.overlayOutline));
-                ovOutlineBtn.style.color = state.overlayOutline ? '#80f6ff' : '#cbd5e1';
-                ovOutlineBtn.style.backgroundColor = state.overlayOutline ? '#132830' : '';
-                ovThickFader.sync(active);
-                ovAlphaFader.sync(active);
-                const showFocusRing = active && (!isOverlayColorLinked || focusedOverlayId === 'deg30');
-                ovModeBtns.forEach(({ id, bit, btn, led, swatch, picker }) => {
+                applyCyanLatchStyle(ovOutlineBtn, Boolean(state.overlayOutline));
+
+                if (typeof syncSubPopoverFields === 'function') syncSubPopoverFields();
+
+                const openPatId = patternSubPopover.dataset.openPattern || '';
+                ovModeBtns.forEach(({ id, bit, btn, led, swatch }) => {
                     const isOn = Boolean(mask & bit);
-                    const isFocused = showFocusRing && focusedOverlayId === id;
+                    const isSubOpen = openPatId === id;
                     const col = (state.overlayColors && state.overlayColors[id]) || DEFAULT_OVERLAY_COLORS[id] || '#8c96a8';
                     swatch.style.backgroundColor = col;
-                    picker.value = col;
                     btn.classList.toggle('tp-btn-latched', isOn);
                     led.classList.toggle('is-cyan', isOn);
-                    btn.style.borderColor = isFocused ? '#ffd166' : '';
-                    btn.style.boxShadow = isFocused ? '0 0 0 1px #ffd166' : '';
-                    btn.style.color = isOn ? '#80f6ff' : '#cbd5e1';
-                    btn.style.backgroundColor = isOn ? '#132830' : '';
+                    applyCyanLatchStyle(btn, isOn, isSubOpen ? '0 0 0 1px #ffd166' : '');
+                    if (isSubOpen) btn.style.borderColor = '#ffd166';
                 });
+            };
+
+            const subTitleEl = el('span', { text: 'Pattern' }, {
+                fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#ffd166'
+            });
+            const subLinkedNote = el('span', { text: 'Linked' }, {
+                fontSize: '9.5px', fontWeight: '700', color: '#80f6ff',
+                backgroundColor: '#132830', border: '1px solid #2b6777', borderRadius: '3px', padding: '0 5px'
+            });
+            let pickerHsv = { h: 218, s: 0.17, v: 0.66 };
+            const svThumb = el('div', {}, {
+                position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
+                border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
+                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '17%', top: '34%'
+            });
+            const svSquare = el('div', {}, {
+                position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
+                backgroundColor: 'hsl(218, 100%, 50%)',
+                backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
+                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
+            }, [svThumb]);
+
+            const hueThumb = el('div', {}, {
+                position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
+                backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '60%'
+            });
+            const hueStrip = el('div', {}, {
+                position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
+                background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
+                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
+            }, [hueThumb]);
+
+            const subColorPreview = el('div', {}, {
+                width: '22px', height: '20px', borderRadius: '3px', backgroundColor: '#8c96a8',
+                border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
+            });
+            const subHexInput = el('input', { type: 'text', className: 'tp-input', value: '#8C96A8', maxLength: 7 }, {
+                width: '74px', padding: '2px 6px', fontSize: '11px',
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
+            });
+            const eyeDropBtn = typeof window.EyeDropper === 'function' ? el('button', {
+                type: 'button', className: 'tp-btn', text: '💉', title: 'Sample color from screen'
+            }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
+            const subResetBtn = el('button', {
+                type: 'button', className: 'tp-btn', text: 'Reset',
+                title: 'Reset this pattern color, width, and alpha to defaults'
+            }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
+
+            const applyPatternProp = (patId, propKey, val) => {
+                const targets = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(patId)) ? LINKED_PATTERN_IDS : [patId];
+                for (const tid of targets) {
+                    if (propKey === 'color') state.overlayColors[tid] = val;
+                    else if (propKey === 'width') state.overlayWidths[tid] = val;
+                    else if (propKey === 'alpha') state.overlayAlphas[tid] = val;
+                }
+                if (propKey === 'color') state.overlayColor = val;
+                else if (propKey === 'width') state.overlayThickness = val;
+                else if (propKey === 'alpha') state.overlayAlpha = val;
+
+                const patObj = OVERLAY_PATTERNS.find(p => p.id === patId);
+                if (patObj) {
+                    const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
+                    if (!(curMask & patObj.bit)) state.overlayMode = maskToOverlayMode(curMask | patObj.bit);
+                }
+                syncSightlineUI();
+                scheduleLivePreview();
+            };
+
+            const updateInlinePickerVisuals = hex => {
+                svSquare.style.backgroundColor = `hsl(${Math.round(pickerHsv.h)}, 100%, 50%)`;
+                svThumb.style.left = `${(pickerHsv.s * 100).toFixed(1)}%`;
+                svThumb.style.top = `${((1 - pickerHsv.v) * 100).toFixed(1)}%`;
+                hueThumb.style.left = `${((pickerHsv.h / 360) * 100).toFixed(1)}%`;
+                subColorPreview.style.backgroundColor = hex;
+                if (document.activeElement !== subHexInput) subHexInput.value = hex.toUpperCase();
+            };
+
+            const commitInlineHsv = () => {
+                const hex = hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v);
+                updateInlinePickerVisuals(hex);
+                applyPatternProp(focusedOverlayId, 'color', hex);
+            };
+
+            const bindDragPad = (padEl, onMove) => {
+                let dragging = false;
+                padEl.addEventListener('pointerdown', e => {
+                    if (e.button !== 0) return;
+                    e.preventDefault(); e.stopPropagation();
+                    dragging = true;
+                    padEl.setPointerCapture(e.pointerId);
+                    onMove(e);
+                });
+                padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
+                const stop = e => {
+                    if (!dragging) return;
+                    if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
+                    dragging = false;
+                };
+                padEl.addEventListener('pointerup', stop);
+                padEl.addEventListener('pointercancel', stop);
+            };
+
+            bindDragPad(svSquare, e => {
+                const r = svSquare.getBoundingClientRect();
+                pickerHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+                pickerHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+                commitInlineHsv();
+            });
+            bindDragPad(hueStrip, e => {
+                const r = hueStrip.getBoundingClientRect();
+                pickerHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
+                commitInlineHsv();
+            });
+
+            subHexInput.addEventListener('change', () => {
+                let raw = subHexInput.value.trim();
+                if (!raw.startsWith('#')) raw = '#' + raw;
+                if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+                    pickerHsv = hexToHsv(raw);
+                    commitInlineHsv();
+                } else {
+                    const cur = (state.overlayColors && state.overlayColors[focusedOverlayId]) || '#8c96a8';
+                    subHexInput.value = cur.toUpperCase();
+                }
+            });
+            if (eyeDropBtn) {
+                eyeDropBtn.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    try {
+                        const res = await new window.EyeDropper().open();
+                        if (res?.sRGBHex) {
+                            pickerHsv = hexToHsv(res.sRGBHex);
+                            commitInlineHsv();
+                        }
+                    } catch (_) {}
+                });
+            }
+
+            const openPatternSubPopover = (patObj, anchorEl) => {
+                if (patternSubPopover.style.display !== 'none' && patternSubPopover.dataset.openPattern === patObj.id) {
+                    closePatternSubPopover();
+                    return;
+                }
+                focusedOverlayId = patObj.id;
+                patternSubPopover.dataset.openPattern = patObj.id;
+                patternSubPopover.style.display = 'flex';
+                syncSightlineUI();
+                const r = anchorEl.getBoundingClientRect();
+                const popW = patternSubPopover.offsetWidth || 240;
+                const popH = patternSubPopover.offsetHeight || 132;
+                const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
+                const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
+                patternSubPopover.style.left = Math.round(left) + 'px';
+                patternSubPopover.style.top = Math.round(top) + 'px';
             };
 
             const ovModeGrid = el('div', {}, {
@@ -14570,57 +15469,43 @@
             });
             const ovModeBtns = OVERLAY_PATTERNS.map(m => {
                 const led = el('span', { className: 'tp-led-dot' });
-                const picker = el('input', { type: 'color', value: DEFAULT_OVERLAY_COLORS[m.id] }, {
-                    position: 'absolute', inset: '0', opacity: '0', width: '100%', height: '100%', cursor: 'pointer', padding: '0', border: 'none'
+                const swatch = el('span', {
+                    'data-pat-swatch': m.id,
+                    title: 'Click to customize ' + m.label + ' color, width & alpha'
+                }, {
+                    display: 'inline-block', width: '13px', height: '13px',
+                    borderRadius: '2px', border: '1px solid rgba(255,255,255,0.65)',
+                    backgroundColor: DEFAULT_OVERLAY_COLORS[m.id], flexShrink: '0',
+                    boxShadow: '0 1px 2px rgba(0,0,0,0.85)', cursor: 'pointer'
                 });
-                const swatch = el('span', { title: `Pick ${m.label} color` }, {
-                    position: 'relative', display: 'inline-block', width: '11px', height: '11px',
-                    borderRadius: '2px', border: '1px solid rgba(255,255,255,0.55)',
-                    backgroundColor: DEFAULT_OVERLAY_COLORS[m.id], flexShrink: '0', overflow: 'hidden',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.85)'
-                }, [picker]);
+
+                const innerRow = el('span', { className: 'tp-btn-inner' }, {
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between',
+                    width: '100%', gap: '4px', pointerEvents: 'auto'
+                }, [
+                    el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: '0', pointerEvents: 'none' }, [led, el('span', { text: m.label })]),
+                    swatch
+                ]);
 
                 const b = el('button', {
                     type: 'button',
                     className: 'tp-btn',
-                    title: `Click to toggle ${m.label} • Click color box (or right-click) to pick color`
+                    title: 'Click to toggle ' + m.label + ' • Click swatch (or right-click) for Color / Width / Alpha'
                 }, {
-                    padding: '4px 6px', fontSize: '10.5px', fontWeight: '700',
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px'
-                }, [
-                    el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: '0' }, [led, el('span', { text: m.label })]),
-                    swatch
-                ]);
+                    padding: '4px 6px', fontSize: '10.5px', fontWeight: '700', width: '100%'
+                }, [innerRow]);
 
-                swatch.addEventListener('click', e => e.stopPropagation());
-                picker.addEventListener('click', e => e.stopPropagation());
-                picker.addEventListener('input', () => {
-                    focusedOverlayId = m.id;
-                    if (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(m.id)) {
-                        for (const lid of LINKED_PATTERN_IDS) state.overlayColors[lid] = picker.value;
-                    } else {
-                        state.overlayColors[m.id] = picker.value;
-                    }
-                    state.overlayColor = picker.value;
-                    const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
-                    if (!(curMask & m.bit)) state.overlayMode = maskToOverlayMode(curMask | m.bit);
-                    syncSightlineUI();
-                    scheduleLivePreview();
+                swatch.addEventListener('pointerdown', e => e.stopPropagation());
+                swatch.addEventListener('click', e => {
+                    e.stopPropagation();
+                    openPatternSubPopover(m, b);
                 });
 
                 b.addEventListener('click', () => {
                     const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
-                    const isAlreadyOn = Boolean(curMask & m.bit);
-                    const needsFocusSwitch = (!isOverlayColorLinked || m.id === 'deg30' || focusedOverlayId === 'deg30') && focusedOverlayId !== m.id;
-                    if (isAlreadyOn && needsFocusSwitch) {
-                        focusedOverlayId = m.id;
-                        syncSightlineUI();
-                        return;
-                    }
                     const nextMask = curMask ^ m.bit;
-                    if (nextMask & m.bit) {
-                        focusedOverlayId = m.id;
-                    } else if (nextMask > 0) {
+                    if (nextMask & m.bit) focusedOverlayId = m.id;
+                    else if (nextMask > 0) {
                         const nextActive = OVERLAY_PATTERNS.find(p => nextMask & p.bit);
                         if (nextActive) focusedOverlayId = nextActive.id;
                     }
@@ -14631,11 +15516,11 @@
                 b.addEventListener('contextmenu', e => {
                     e.preventDefault();
                     e.stopPropagation();
-                    picker.click();
+                    openPatternSubPopover(m, b);
                 });
 
                 ovModeGrid.appendChild(b);
-                return { id: m.id, bit: m.bit, btn: b, led, swatch, picker };
+                return { id: m.id, bit: m.bit, btn: b, led, swatch };
             });
 
             const ovLinkLed = el('span', { className: 'tp-led-dot is-cyan' });
@@ -14680,31 +15565,59 @@
             });
 
             const ovThickFader = makeFader(0.5, 3, 0.5, 'px', () => state.overlayWidths[focusedOverlayId] ?? state.overlayThickness, v => {
-                if (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(focusedOverlayId)) {
-                    for (const lid of LINKED_PATTERN_IDS) state.overlayWidths[lid] = v;
-                } else {
-                    state.overlayWidths[focusedOverlayId] = v;
-                }
-                state.overlayThickness = v;
-                if (!CanvasEngine.parseOverlayMask(state.overlayMode)) state.overlayMode = focusedOverlayId;
-                syncSightlineUI();
-                scheduleLivePreview();
+                applyPatternProp(focusedOverlayId, 'width', v);
             });
-            ovThickFader.track.style.minWidth = '42px';
-            ovThickFader.valSpan.style.width = '38px';
+            ovThickFader.track.style.minWidth = '60px';
+            ovThickFader.valSpan.style.width = '40px';
 
             const ovAlphaFader = makeFader(5, 100, 1, '%', () => state.overlayAlphas[focusedOverlayId] ?? state.overlayAlpha, v => {
-                if (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(focusedOverlayId)) {
-                    for (const lid of LINKED_PATTERN_IDS) state.overlayAlphas[lid] = v;
-                } else {
-                    state.overlayAlphas[focusedOverlayId] = v;
-                }
-                state.overlayAlpha = v;
-                if (!CanvasEngine.parseOverlayMask(state.overlayMode)) state.overlayMode = focusedOverlayId;
-                syncSightlineUI();
-                scheduleLivePreview();
+                applyPatternProp(focusedOverlayId, 'alpha', v);
             });
-            ovAlphaFader.valSpan.style.width = '38px';
+            ovAlphaFader.track.style.minWidth = '60px';
+            ovAlphaFader.valSpan.style.width = '40px';
+
+            subResetBtn.addEventListener('click', () => {
+                applyPatternProp(focusedOverlayId, 'color', DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8');
+                applyPatternProp(focusedOverlayId, 'width', 1);
+                applyPatternProp(focusedOverlayId, 'alpha', 38);
+            });
+
+            function syncSubPopoverFields() {
+                const focusedObj = OVERLAY_PATTERNS.find(p => p.id === focusedOverlayId);
+                subTitleEl.textContent = (focusedObj?.label || 'Pattern') + ' Settings';
+                subLinkedNote.style.display = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(focusedOverlayId)) ? 'inline-block' : 'none';
+                const fCol = (state.overlayColors && state.overlayColors[focusedOverlayId]) || DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8';
+                if (hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v).toLowerCase() !== fCol.toLowerCase()) {
+                    pickerHsv = hexToHsv(fCol);
+                }
+                updateInlinePickerVisuals(fCol);
+                ovThickFader.sync(true);
+                ovAlphaFader.sync(true);
+            }
+
+            patternSubPopover.append(
+                el('div', {}, {
+                    display: 'flex', alignItems: 'center', gap: '6px',
+                    borderBottom: '1px solid #2b3240', paddingBottom: '4px'
+                }, [subTitleEl, subLinkedNote, subResetBtn]),
+                svSquare,
+                hueStrip,
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                    subColorPreview,
+                    subHexInput,
+                    eyeDropBtn
+                ]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
+                    el('span', { text: 'Width:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
+                    ovThickFader.track,
+                    ovThickFader.valSpan
+                ]),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
+                    el('span', { text: 'Alpha:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
+                    ovAlphaFader.track,
+                    ovAlphaFader.valSpan
+                ])
+            );
 
             sightlinePopover.append(
                 el('div', {}, {
@@ -14716,19 +15629,7 @@
                     }),
                     el('div', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px' }, [ovLinkBtn, ovOutlineBtn])
                 ]),
-                ovModeGrid,
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', width: '122px', flexShrink: '0' }, [
-                        el('span', { text: 'W:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700' }),
-                        ovThickFader.track,
-                        ovThickFader.valSpan
-                    ]),
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flex: '1', minWidth: '0' }, [
-                        el('span', { text: 'Alpha:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700' }),
-                        ovAlphaFader.track,
-                        ovAlphaFader.valSpan
-                    ])
-                ])
+                ovModeGrid
             );
             sightlineBtn.addEventListener('click', e => {
                 e.stopPropagation();
@@ -14826,11 +15727,15 @@
                 destroy() {
                     closeMixedPopover();
                     mixedPopover.remove();
+                    closeTintPopover();
+                    tintPopover.remove();
+                    document.removeEventListener('pointerdown', onDocClickCloseTint, true);
                     closeSightlinePopover();
+                    patternSubPopover.remove();
                     sightlinePopover.remove();
                     if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
                     document.removeEventListener('click', onDocClickCloseMixed);
-                    document.removeEventListener('click', onDocClickCloseSightline);
+                    document.removeEventListener('pointerdown', onDocClickCloseSightline, true);
                     window.removeEventListener('beforeunload', onBeforeUnloadFlush);
                 }
             };
@@ -17515,8 +18420,6 @@
                     shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
                 }
             }
-        } else if (!Object.keys(State.recolorDrafts || {}).length) {
-            checkAndPromptImgurMirror();
         }
         syncUndoRedoButtons();
         workshopAssembly.style.visibility = 'visible';
@@ -17642,7 +18545,18 @@
                     const entry = unhosted[i];
                     setStatus(`☁ Hosting ${i + 1}/${unhosted.length}...`);
                     const blob = await entry.getBlob();
-                    const up = await ImageLoader.uploadBlobToHost(blob, entry.filename);
+                    const up = await ImageLoader.uploadBlobToHost(blob, entry.filename, null, async catboxUrl => {
+                        await Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true });
+                        if (entry.filename === 'tiles.png') {
+                            const allPresets = Storage.getPresets();
+                            const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
+                            if (targetPreset && targetPreset.customTilesUrl !== catboxUrl) {
+                                targetPreset.customTilesUrl = catboxUrl;
+                                delete targetPreset.noCustomUrl;
+                                Storage.setPresets(allPresets);
+                            }
+                        }
+                    });
                     if (!up.ok) {
                         setStatus('⚠️ Upload failed');
                         setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 2000);
@@ -17843,6 +18757,8 @@
         browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
         browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
 
+        let showMinimizedInQuickSelect = false;
+
         const populateQuickPresets = () => {
             if (presetSelect.disabled) return;
             const list = Storage.getPresets();
@@ -17858,22 +18774,30 @@
 
             const renderedIndices = new Set();
             let visibleCount = 0;
+            let minimizedGroupCount = 0;
+            let totalEligibleCount = 0;
 
             meta.order.forEach(groupName => {
                 if (groupName === sampleGroupName && samplesHidden) return;
-                if (meta.collapsed?.[groupName]) {
-                    list.forEach((p, idx) => {
-                        if ((p.group || 'General') === groupName) renderedIndices.add(idx);
-                    });
-                    return;
-                }
                 const items = list
                 .map((item, idx) => ({ item, idx }))
                 .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
                 if (!items.length) return;
+                totalEligibleCount += items.length;
+
+                const isCollapsed = Boolean(meta.collapsed?.[groupName]);
+                if (isCollapsed) {
+                    minimizedGroupCount++;
+                    if (!showMinimizedInQuickSelect) {
+                        items.forEach(({ idx }) => renderedIndices.add(idx));
+                        return;
+                    }
+                }
+
                 const isFav = groupName === 'Favorites';
+                const groupLabel = (isFav ? '★ Favorites' : groupName) + (isCollapsed ? ' (minimized)' : '');
                 const optGroup = UIHelpers.el('optgroup', {
-                    label: isFav ? '★ Favorites' : groupName
+                    label: groupLabel
                 }, {
                     backgroundColor: '#16181f',
                     color: isFav ? '#ffd700' : '#9aa2b8',
@@ -17893,13 +18817,29 @@
                 if (renderedIndices.has(idx)) return;
                 if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
                 if (isSampleShadowed(item)) return;
+                totalEligibleCount++;
                 visibleCount++;
                 presetSelect.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
                     backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
                 }));
             });
 
-            quickPresetGroup.style.display = visibleCount > 0 ? 'inline-flex' : 'none';
+            if (minimizedGroupCount > 0) {
+                const toggleText = showMinimizedInQuickSelect
+                ? '▾ Hide minimized groups'
+                : `▸ Show minimized groups (${minimizedGroupCount})`;
+                presetSelect.appendChild(UIHelpers.el('option', {
+                    value: '__toggle_minimized__',
+                    text: toggleText
+                }, {
+                    backgroundColor: '#16181f',
+                    color: '#8ecae6',
+                    fontStyle: 'italic',
+                    fontWeight: '600'
+                }));
+            }
+
+            quickPresetGroup.style.display = (visibleCount > 0 || totalEligibleCount > 0) ? 'inline-flex' : 'none';
         };
 
         const getIdleLabel = () => presetSelect.dataset.activePresetName
@@ -17952,6 +18892,18 @@
         presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
         presetSelect.addEventListener('focus', syncQuickSelectLabel);
         presetSelect.addEventListener('change', async () => {
+            if (presetSelect.value === '__toggle_minimized__') {
+                showMinimizedInQuickSelect = !showMinimizedInQuickSelect;
+                presetSelect.value = '';
+                syncQuickSelectLabel();
+                requestAnimationFrame(() => {
+                    try {
+                        if (typeof presetSelect.showPicker === 'function') presetSelect.showPicker();
+                        else presetSelect.focus();
+                    } catch (_) { presetSelect.focus(); }
+                });
+                return;
+            }
             const idx = Number(presetSelect.value);
             const list = Storage.getPresets();
             const chosen = Number.isInteger(idx) ? list[idx] : null;
