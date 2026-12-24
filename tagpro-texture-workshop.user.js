@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.0.3
+// @version      2.1.0.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -26,7 +26,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.0.3',
+        VERSION: '2.1.0.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -4526,7 +4526,7 @@
                 }
                 #tp-mixer-backdrop, #tp-mixer-backdrop *,
                 [data-tp-submodal="true"], [data-tp-submodal="true"] *,
-                #tp-rpg-mixer-btn {
+                #tp-rpg-launcher-cluster, #tp-rpg-launcher-cluster * {
                     user-select: none;
                     -webkit-user-select: none;
                 }
@@ -4567,26 +4567,43 @@
                     padding: 5px 10px;
                     font-size: 12px;
                     cursor: pointer;
+                    outline: none;
                     font-family: sans-serif;
                     text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.1);
                     box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.1);
                     transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
                 }
-                .tp-btn:active:not(:disabled) {
-                    box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.85), inset 1px 1px 2px rgba(0, 0, 0, 0.7);
-                    border-top-color: #1b1e26;
-                    border-left-color: #1b1e26;
-                    border-right-color: #555c6e;
-                    border-bottom-color: #555c6e;
-                    filter: brightness(0.94);
-                }
-                .tp-btn:active:not(:disabled) > * {
-                    transform: translate(1.5px, 1.5px);
+                .tp-btn:focus, .tp-btn:focus-visible {
+                    outline: none;
                 }
                 .tp-btn:hover:not(:disabled) {
                     filter: brightness(1.12);
                     border-top-color: #8890a6;
                     border-left-color: #777f94;
+                }
+                .tp-btn:active:not(:disabled),
+                .tp-btn:hover:active:not(:disabled) {
+                    background-color: #181a20;
+                    background-image: linear-gradient(155deg, #16181e 0%, #22252e 100%);
+                    border-top-color: #0c0d11;
+                    border-left-color: #0c0d11;
+                    border-right-color: #687187;
+                    border-bottom-color: #687187;
+                    box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16);
+                    filter: none;
+                    transform: none;
+                }
+                .tp-btn > .tp-btn-inner {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: inherit;
+                    transition: transform 0.06s ease;
+                    pointer-events: none;
+                }
+                .tp-btn:active:not(:disabled) > *:not(.tp-no-shift),
+                .tp-btn.tp-btn-latched > *:not(.tp-no-shift) {
+                    transform: translate(1.5px, 1.5px);
                 }
                 .tp-btn:disabled { opacity: 0.42; cursor: not-allowed; }
                 .tp-btn-primary {
@@ -5029,6 +5046,19 @@
 
             `;
             document.head.appendChild(style);
+            if (!window.__tpBtnInnerDelegated) {
+                window.__tpBtnInnerDelegated = true;
+                document.addEventListener('pointerdown', e => {
+                    const btn = e.target?.closest?.('button.tp-btn');
+                    if (!btn || btn.disabled) return;
+                    if (!btn.querySelector(':scope > .tp-btn-inner')) {
+                        const wrap = document.createElement('span');
+                        wrap.className = 'tp-btn-inner';
+                        while (btn.firstChild) wrap.appendChild(btn.firstChild);
+                        btn.appendChild(wrap);
+                    }
+                }, true);
+            }
         }
 
         function el(tag, props = {}, styles = {}, children = []) {
@@ -17669,48 +17699,62 @@
 
         UIHelpers.injectStyles();
 
+        const selectLabelText = UIHelpers.el('span', { text: '⚡ Apply Preset...' }, {
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap'
+        });
+        const selectChevron = UIHelpers.el('span', { text: '▾' }, {
+            fontSize: '11px',
+            opacity: '0.85',
+            flexShrink: '0'
+        });
+        const selectInnerRow = UIHelpers.el('span', {}, {
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            width: '100%',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        }, [selectLabelText, selectChevron]);
+
         const presetSelect = UIHelpers.el('select', {
             id: 'tp-rpg-preset-quick-select',
+            className: 'tp-no-shift',
             title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
         }, {
             colorScheme: 'dark',
-            backgroundColor: 'transparent',
-            color: '#e6e9f2',
+            position: 'absolute',
+            inset: '-1px',
+            width: 'calc(100% + 2px)',
+            height: 'calc(100% + 2px)',
+            opacity: '0',
+            margin: '0',
+            padding: '0',
             border: 'none',
-            height: '100%',
-            boxSizing: 'border-box',
-            padding: '0 9px',
             fontFamily: 'sans-serif',
             fontSize: '13px',
-            fontWeight: '600',
             cursor: 'pointer',
-            maxWidth: '195px',
-            outline: 'none',
-            transition: 'transform 0.06s ease, color 0.12s ease'
-        });
-
-        const selectRecessOverlay = UIHelpers.el('div', {}, {
-            position: 'absolute',
-            inset: '0',
-            borderRadius: 'inherit',
-            pointerEvents: 'none',
-            opacity: '0',
-            zIndex: '3',
-            boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22)',
-            transition: 'opacity 0.06s ease'
+            zIndex: '4'
         });
 
         const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
             display: 'inline-flex',
             alignItems: 'center',
             height: '31px',
-            padding: '0',
+            minWidth: '136px',
+            maxWidth: '195px',
+            padding: '0 10px',
             borderRadius: '4px 0 0 4px',
             boxSizing: 'border-box',
+            fontFamily: 'sans-serif',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#e6e9f2',
             position: 'relative',
-            overflow: 'hidden',
             zIndex: '1'
-        }, [presetSelect, selectRecessOverlay]);
+        }, [selectInnerRow, presetSelect]);
 
         const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
             display: 'inline-block',
@@ -17755,13 +17799,11 @@
             isQuickAppliedTheme = Boolean(isApplied);
             selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
             browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
-            presetSelect.style.transform = '';
+            selectInnerRow.style.transform = '';
             browseIconSpan.style.transform = '';
-            if (isQuickAppliedTheme) {
-                presetSelect.style.color = '#8ce68c';
-            } else {
-                presetSelect.style.color = '#e6e9f2';
-            }
+            const labelColor = isQuickAppliedTheme ? '#8ce68c' : '#e6e9f2';
+            selectLabelText.style.color = labelColor;
+            selectChevron.style.color = labelColor;
         };
 
         const setKeycapPressed = (capEl, innerEl, pressed) => {
@@ -17787,16 +17829,13 @@
                 capEl.style.boxShadow = '';
                 innerEl.style.transform = '';
             }
-            if (capEl === selectKeycapWrap) {
-                selectRecessOverlay.style.opacity = pressed ? '1' : '0';
-            }
         };
 
-        presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, presetSelect, true));
-        presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
-        presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
-        presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
-        presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, presetSelect, false));
+        presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, true));
+        presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
 
         browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
         browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
@@ -17870,9 +17909,16 @@
         const origPopulate = populateQuickPresets;
         const syncQuickSelectLabel = () => {
             origPopulate();
+            const lbl = getIdleLabel();
             const firstOpt = presetSelect.querySelector('option[value=""]');
-            if (firstOpt) firstOpt.textContent = getIdleLabel();
+            if (firstOpt) firstOpt.textContent = lbl;
+            selectLabelText.textContent = lbl;
         };
+        const labelObserver = new MutationObserver(() => {
+            const firstOpt = presetSelect.querySelector('option[value=""]');
+            if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
+        });
+        labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
 
         try {
             const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
@@ -17913,7 +17959,12 @@
             if (chosen) await quickApplyPresetHeadless(chosen, presetSelect);
         });
 
-        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn', text: 'Texture Workshop' }, {
+        const mixerBtnLabel = UIHelpers.el('span', { text: 'Texture Workshop' }, {
+            display: 'inline-block',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        });
+        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn' }, {
             backgroundColor: '#2d5a27',
             backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
             color: '#f0f0f0',
@@ -17927,18 +17978,31 @@
             fontSize: '14px',
             fontWeight: '600',
             cursor: 'pointer',
+            outline: 'none',
             textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
             boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
-            transition: 'transform 0.06s ease, box-shadow 0.08s ease, filter 0.1s ease',
+            transition: 'box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease',
             whiteSpace: 'nowrap'
-        });
+        }, [mixerBtnLabel]);
         btn.addEventListener('pointerdown', () => {
-            btn.style.transform = 'translate(1.5px, 1.5px)';
-            btn.style.boxShadow = 'inset 2px 2px 5px rgba(0, 0, 0, 0.85)';
+            btn.style.backgroundColor = '#1e3d1a';
+            btn.style.backgroundImage = 'linear-gradient(155deg, #1b3817 0%, #274f22 100%)';
+            btn.style.borderTopColor = '#11210e';
+            btn.style.borderLeftColor = '#11210e';
+            btn.style.borderRightColor = '#6cb862';
+            btn.style.borderBottomColor = '#6cb862';
+            btn.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.8), inset -1px -1px 0 rgba(255, 255, 255, 0.18), 1px 1px 0 rgba(255, 255, 255, 0.14)';
+            mixerBtnLabel.style.transform = 'translate(1.5px, 1.5px)';
         });
         const resetLauncherBtn = () => {
-            btn.style.transform = '';
+            btn.style.backgroundColor = '#2d5a27';
+            btn.style.backgroundImage = 'linear-gradient(155deg, #397032 0%, #244a1f 100%)';
+            btn.style.borderTopColor = '#6cb862';
+            btn.style.borderLeftColor = '#5ba352';
+            btn.style.borderRightColor = '#1a3616';
+            btn.style.borderBottomColor = '#142911';
             btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
+            mixerBtnLabel.style.transform = '';
         };
         btn.addEventListener('pointerup', resetLauncherBtn);
         btn.addEventListener('pointerleave', resetLauncherBtn);
