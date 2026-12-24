@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1
+// @version      2.1.1.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1',
+        VERSION: '2.1.1.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1112,8 +1112,10 @@
                             this.u8(parseInt(hex.slice(4, 6), 16) || 0);
                             const patAlpha = (p.overlayAlphas && p.overlayAlphas[pat.id] !== undefined) ? Number(p.overlayAlphas[pat.id]) : (p.overlayAlpha !== undefined ? Number(p.overlayAlpha) : 38);
                             const patWidth = (p.overlayWidths && p.overlayWidths[pat.id] !== undefined) ? Number(p.overlayWidths[pat.id]) : (Number(p.overlayThickness) || 1);
-                            this.u8(patAlpha);
+                            const patDash = (p.overlayDashes && p.overlayDashes[pat.id] !== undefined) ? Number(p.overlayDashes[pat.id]) : 0;
+                            this.u8((patAlpha & 0x7f) | (patDash > 0 ? 0x80 : 0));
                             this.u8(Math.round(patWidth * 2));
+                            if (patDash > 0) this.u8(patDash);
                         }
                     }
                 },
@@ -1169,6 +1171,7 @@
                         const cols = {};
                         const alphas = {};
                         const widths = {};
+                        const dashes = {};
                         const readHex = () => '#' + [this.u8(), this.u8(), this.u8()].map(v => v.toString(16).padStart(2, '0')).join('');
                         if (flags & 0x40) {
                             for (const pat of patDefs) {
@@ -1176,8 +1179,10 @@
                                     parts.push(pat.id);
                                     cols[pat.id] = readHex();
                                     if (hasPerPatMetrics) {
-                                        alphas[pat.id] = this.u8();
+                                        const rawA = this.u8();
+                                        alphas[pat.id] = rawA & 0x7f;
                                         widths[pat.id] = this.u8() / 2;
+                                        dashes[pat.id] = (rawA & 0x80) ? this.u8() : 0;
                                     }
                                 }
                             }
@@ -1194,6 +1199,7 @@
                         if (hasPerPatMetrics) {
                             out.oas = alphas;
                             out.ows = widths;
+                            out.ods = dashes;
                             out.oa = Object.values(alphas)[0] ?? 38;
                             out.ot = Object.values(widths)[0] ?? 1;
                         } else {
@@ -2885,7 +2891,7 @@
             return mask;
         }
 
-        function applyTileOverlay(targetCtx, width, height, { mode = 'none', color = '#ffffff', colors = null, alphas = null, widths = null, alpha = 28, thickness = 1, outline = false } = {}) {
+        function applyTileOverlay(targetCtx, width, height, { mode = 'none', color = '#ffffff', colors = null, alphas = null, widths = null, dashes = null, alpha = 28, thickness = 1, outline = false } = {}) {
             const mask = parseOverlayMask(mode);
             if (!mask) return;
             const T = Config.TILE_SIZE;
@@ -2897,12 +2903,22 @@
             const getCol = id => (colors && colors[id]) || fallbackCol;
             const getAlpha = id => (alphas && alphas[id] !== undefined) ? Math.min(1, Math.max(0, Number(alphas[id]) / 100)) : fallbackAlpha;
             const getLw = id => (widths && widths[id] !== undefined) ? Math.max(0.5, Math.min(4, Number(widths[id]) || 1)) : fallbackLw;
+            const getDashPattern = (id, lw) => {
+                const dVal = Number(dashes?.[id]) || 0; // 0 = solid, 1..100 = sparse..dense dots
+                if (dVal <= 0) return [];
+                const dotLen = Math.max(1, lw);
+                const gapLen = Math.max(1.5, Math.round((12 - (dVal / 100) * 10) * 2) / 2);
+                return [dotLen, gapLen];
+            };
 
             const strokePass = (id, traceFn, tx, ty) => {
                 const a = getAlpha(id);
                 if (a <= 0) return;
                 const lw = getLw(id);
                 const strokeCol = getCol(id);
+                const dashArr = getDashPattern(id, lw);
+                targetCtx.setLineDash(dashArr);
+                targetCtx.lineDashOffset = 0;
                 if (outline) {
                     targetCtx.beginPath();
                     traceFn(targetCtx, tx, ty, lw);
@@ -2917,6 +2933,23 @@
                 targetCtx.globalAlpha = a;
                 targetCtx.lineWidth = lw;
                 targetCtx.stroke();
+                targetCtx.setLineDash([]);
+            };
+
+            // Seamless multi-tile ~30°/60° (2:1 & 1:2 lattice) sightlines — aligns pixel-for-pixel across every tile seam
+            const traceContinuous30 = (ctx, x, y) => {
+                // +26.57° (1x + 2y = k·T)
+                ctx.moveTo(x, y + mid); ctx.lineTo(x + T, y);
+                ctx.moveTo(x, y + T); ctx.lineTo(x + T, y + mid);
+                // -26.57° (1x - 2y = k·T)
+                ctx.moveTo(x, y); ctx.lineTo(x + T, y + mid);
+                ctx.moveTo(x, y + mid); ctx.lineTo(x + T, y + T);
+                // +63.43° (2x + 1y = k·T)
+                ctx.moveTo(x + mid, y); ctx.lineTo(x, y + T);
+                ctx.moveTo(x + T, y); ctx.lineTo(x + mid, y + T);
+                // -63.43° (2x - 1y = k·T)
+                ctx.moveTo(x, y); ctx.lineTo(x + mid, y + T);
+                ctx.moveTo(x + mid, y); ctx.lineTo(x + T, y + T);
             };
 
             targetCtx.save();
@@ -2949,13 +2982,7 @@
                         }, tx, ty);
                     }
                     if (mask & 16) {
-                        strokePass('deg30', (ctx, x, y) => {
-                            const d = mid * 0.57735;
-                            ctx.moveTo(x, y + mid - d); ctx.lineTo(x + T, y + mid + d);
-                            ctx.moveTo(x, y + mid + d); ctx.lineTo(x + T, y + mid - d);
-                            ctx.moveTo(x + mid - d, y); ctx.lineTo(x + mid + d, y + T);
-                            ctx.moveTo(x + mid + d, y); ctx.lineTo(x + mid - d, y + T);
-                        }, tx, ty);
+                        strokePass('deg30', traceContinuous30, tx, ty);
                     }
                     if (mask & 8) {
                         const a = getAlpha('dots');
@@ -3341,6 +3368,7 @@
                             alpha: params.overlayAlpha !== undefined ? Number(params.overlayAlpha) : 28,
                             alphas: params.overlayAlphas || null,
                             widths: params.overlayWidths || null,
+                            dashes: params.overlayDashes || null,
                             thickness: params.overlayThickness !== undefined ? Number(params.overlayThickness) : 1,
                             outline: Boolean(params.overlayOutline)
                         });
@@ -7484,6 +7512,7 @@
                 overlayAlpha: p.oa !== undefined ? Number(p.oa) : 28,
                 overlayAlphas: p.oas ? { ...p.oas } : null,
                 overlayWidths: p.ows ? { ...p.ows } : null,
+                overlayDashes: p.ods ? { ...p.ods } : null,
                 overlayThickness: p.ot !== undefined ? Number(p.ot) : 1
             });
 
@@ -7682,6 +7711,7 @@
                 overlayAlpha: p.oa !== undefined ? Number(p.oa) : 28,
                 overlayAlphas: p.oas ? { ...p.oas } : null,
                 overlayWidths: p.ows ? { ...p.ows } : null,
+                overlayDashes: p.ods ? { ...p.ods } : null,
                 overlayThickness: p.ot !== undefined ? Number(p.ot) : 1
             });
 
@@ -9672,6 +9702,7 @@
                     overlayAlpha: p.oa !== undefined ? Number(p.oa) : 38,
                     overlayAlphas: p.oas ? { ...p.oas } : null,
                     overlayWidths: p.ows ? { ...p.ows } : null,
+                    overlayDashes: p.ods ? { ...p.ods } : null,
                     overlayThickness: p.ot !== undefined ? Number(p.ot) : 1
                 });
                 const resolveSrc = tok => {
@@ -13260,6 +13291,7 @@
             const DEFAULT_OVERLAY_COLORS = { grid: '#8c96a8', cross: '#8c96a8', diag: '#8c96a8', deg30: '#4ea8de', dots: '#8c96a8' };
             const DEFAULT_OVERLAY_ALPHAS = { grid: 38, cross: 38, diag: 38, deg30: 38, dots: 38 };
             const DEFAULT_OVERLAY_WIDTHS = { grid: 1, cross: 1, diag: 1, deg30: 1, dots: 1 };
+            const DEFAULT_OVERLAY_DASHES = { grid: 0, cross: 0, diag: 0, deg30: 0, dots: 0 };
             const DEFAULT_PARAMS = {
                 hue: 0, sat: 100, bright: 100, contrast: 100,
                 tintEnabled: false, tintColor: '#00e5ff', tintStrength: 0,
@@ -13268,6 +13300,7 @@
                 overlayColors: { ...DEFAULT_OVERLAY_COLORS },
                 overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
                 overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
+                overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
                 overlayAlpha: 38, overlayThickness: 1
             };
             const state = {
@@ -13275,6 +13308,7 @@
                 overlayColors: { ...DEFAULT_OVERLAY_COLORS },
                 overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
                 overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
+                overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
                 frameScope: 'all'
             };
             const isDefaultParams = (p = state) =>
@@ -13294,6 +13328,7 @@
                 && JSON.stringify(a.overlayColors || {}) === JSON.stringify(b.overlayColors || {})
                 && JSON.stringify(a.overlayAlphas || {}) === JSON.stringify(b.overlayAlphas || {})
                 && JSON.stringify(a.overlayWidths || {}) === JSON.stringify(b.overlayWidths || {})
+                && JSON.stringify(a.overlayDashes || {}) === JSON.stringify(b.overlayDashes || {})
                 && a.overlayAlpha === b.overlayAlpha
                 && a.overlayThickness === b.overlayThickness
             ));
@@ -13305,6 +13340,7 @@
                 overlayColors: { ...DEFAULT_OVERLAY_COLORS, ...(p.overlayColors || {}) },
                 overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS, ...(p.overlayAlphas || {}) },
                 overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS, ...(p.overlayWidths || {}) },
+                overlayDashes: { ...DEFAULT_OVERLAY_DASHES, ...(p.overlayDashes || {}) },
                 overlayAlpha: p.overlayAlpha, overlayThickness: p.overlayThickness
             });
             const toFilterOpts = p => ({
@@ -14427,6 +14463,7 @@
                 state.overlayColors = { ...DEFAULT_OVERLAY_COLORS, ...(params.overlayColors || {}) };
                 state.overlayAlphas = { ...DEFAULT_OVERLAY_ALPHAS, ...(params.overlayAlphas || {}) };
                 state.overlayWidths = { ...DEFAULT_OVERLAY_WIDTHS, ...(params.overlayWidths || {}) };
+                state.overlayDashes = { ...DEFAULT_OVERLAY_DASHES, ...(params.overlayDashes || {}) };
                 if (!params.overlayColors && params.overlayColor) {
                     for (const k of Object.keys(state.overlayColors)) state.overlayColors[k] = params.overlayColor;
                 }
@@ -14535,6 +14572,7 @@
                             alpha: state.overlayAlpha,
                             alphas: state.overlayAlphas || null,
                             widths: state.overlayWidths || null,
+                            dashes: state.overlayDashes || null,
                             thickness: state.overlayThickness,
                             outline: state.overlayOutline
                         });
@@ -14700,6 +14738,7 @@
                                 alpha: state.overlayAlpha,
                                 alphas: state.overlayAlphas || null,
                                 widths: state.overlayWidths || null,
+                                dashes: state.overlayDashes || null,
                                 thickness: state.overlayThickness,
                                 outline: state.overlayOutline
                             });
@@ -15362,6 +15401,7 @@
                     if (propKey === 'color') state.overlayColors[tid] = val;
                     else if (propKey === 'width') state.overlayWidths[tid] = val;
                     else if (propKey === 'alpha') state.overlayAlphas[tid] = val;
+                    else if (propKey === 'dash') state.overlayDashes[tid] = val;
                 }
                 if (propKey === 'color') state.overlayColor = val;
                 else if (propKey === 'width') state.overlayThickness = val;
@@ -15576,10 +15616,37 @@
             ovAlphaFader.track.style.minWidth = '60px';
             ovAlphaFader.valSpan.style.width = '40px';
 
+            const ovDashLed = el('span', { className: 'tp-led-dot' });
+            const ovDashBtn = el('button', {
+                type: 'button', className: 'tp-btn',
+                title: 'Toggle dotted line style for this mask'
+            }, {
+                height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
+                display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0'
+            }, [ovDashLed, el('span', { text: 'Dotted' })]);
+
+            const ovDashFader = makeFader(5, 100, 5, '%', () => (state.overlayDashes[focusedOverlayId] || 50), v => {
+                applyPatternProp(focusedOverlayId, 'dash', v);
+            });
+            ovDashFader.track.style.minWidth = '48px';
+            ovDashFader.valSpan.style.width = '38px';
+
+            ovDashBtn.addEventListener('click', () => {
+                const isCurDotted = (state.overlayDashes[focusedOverlayId] || 0) > 0;
+                applyPatternProp(focusedOverlayId, 'dash', isCurDotted ? 0 : 50);
+            });
+
+            const ovDashRow = el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                ovDashBtn,
+                ovDashFader.track,
+                ovDashFader.valSpan
+            ]);
+
             subResetBtn.addEventListener('click', () => {
                 applyPatternProp(focusedOverlayId, 'color', DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8');
                 applyPatternProp(focusedOverlayId, 'width', 1);
                 applyPatternProp(focusedOverlayId, 'alpha', 38);
+                applyPatternProp(focusedOverlayId, 'dash', 0);
             });
 
             function syncSubPopoverFields() {
@@ -15593,6 +15660,15 @@
                 updateInlinePickerVisuals(fCol);
                 ovThickFader.sync(true);
                 ovAlphaFader.sync(true);
+                const isDots = focusedOverlayId === 'dots';
+                ovDashRow.style.display = isDots ? 'none' : 'flex';
+                const dashVal = state.overlayDashes[focusedOverlayId] || 0;
+                const isDotted = dashVal > 0;
+                ovDashBtn.classList.toggle('tp-btn-latched', isDotted);
+                ovDashLed.classList.toggle('is-cyan', isDotted);
+                ovDashBtn.style.color = isDotted ? '#80f6ff' : '#cbd5e1';
+                ovDashBtn.style.backgroundColor = isDotted ? '#132830' : '';
+                ovDashFader.sync(isDotted);
             }
 
             patternSubPopover.append(
@@ -15616,7 +15692,8 @@
                     el('span', { text: 'Alpha:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
                     ovAlphaFader.track,
                     ovAlphaFader.valSpan
-                ])
+                ]),
+                ovDashRow
             );
 
             sightlinePopover.append(
