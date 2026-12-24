@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1.1
+// @version      2.1.1.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1.1',
+        VERSION: '2.1.1.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -7093,11 +7093,14 @@
                 let hostedTilesUrl = null;
                 let anyExtraHosted = false;
 
+                CanvasEngine.rebuildComposite();
+                const postBakeTilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                 for (const { entry, urlInput } of rowControls) {
                     const typed = urlInput ? ensureProto(urlInput.value) : entry.resolvedUrl;
-                    if (typed && entry.hash && !State.isLocalDataUrl(typed)) {
-                        Storage.saveCachedUrlForHash(entry.hash, typed);
+                    if (typed && !State.isLocalDataUrl(typed)) {
+                        if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
+                            if (postBakeTilesHash) Storage.saveCachedUrlForHash(postBakeTilesHash, typed);
                             hostedTilesUrl = typed;
                             if (State.basePack?.slug === Config.CUSTOM_SLUG && !State.isTilesModified()) {
                                 const loadedImg = await ImageLoader.loadExternalCORS(typed);
@@ -7126,6 +7129,14 @@
 
                 if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
+                const appliedPresetName = (!Object.values(Dialogs.getResetCategoryStatus()).some(Boolean) && State.presetBaseline?.name)
+                ? State.presetBaseline.name
+                : (!State.isAnythingModified() && State.basePack?.slug !== Config.CUSTOM_SLUG ? State.basePack.name : '');
+                try {
+                    if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
+                    else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
+                } catch (_) {}
+                window.dispatchEvent(new CustomEvent('tp-workshop-profile-applied', { detail: { name: appliedPresetName } }));
                 close('applied');
                 if (onAppliedToProfile) onAppliedToProfile();
             };
@@ -11331,6 +11342,7 @@
         const triggerApplyOrExport = async (forceManualDialog = false) => {
             if (RecolorBar.isEditing) await RecolorBar.commit();
             else if (RecolorBar.isToolMode) RecolorBar.close();
+            CanvasEngine.rebuildComposite();
             const entries = await Dialogs.gatherExportableEntries();
             const unhosted = entries.filter(x => x.needsUpload);
 
@@ -11351,6 +11363,14 @@
                 fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
             }
             await ProfileSync.submitFieldValues(fieldValues);
+            const appliedPresetName = (!Object.values(Dialogs.getResetCategoryStatus()).some(Boolean) && State.presetBaseline?.name)
+            ? State.presetBaseline.name
+            : (!State.isAnythingModified() && State.basePack?.slug !== Config.CUSTOM_SLUG ? State.basePack.name : '');
+            try {
+                if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
+                else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
+            } catch (_) {}
+            window.dispatchEvent(new CustomEvent('tp-workshop-profile-applied', { detail: { name: appliedPresetName } }));
             cleanupModal();
         };
         applyExportBtn.addEventListener('click', e => {
@@ -18936,6 +18956,18 @@
             if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
         });
         labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
+
+        window.addEventListener('tp-workshop-profile-applied', e => {
+            const nextName = (e?.detail?.name || '').trim();
+            if (nextName) {
+                presetSelect.dataset.activePresetName = nextName;
+                applyQuickGroupTheme(true);
+            } else {
+                delete presetSelect.dataset.activePresetName;
+                applyQuickGroupTheme(false);
+            }
+            syncQuickSelectLabel();
+        });
 
         try {
             const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
