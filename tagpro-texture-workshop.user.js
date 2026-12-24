@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1.3
+// @version      2.1.1.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1.3',
+        VERSION: '2.1.1.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -71,10 +71,22 @@
                 code: 'TPB3:Fci7DcIwFAXQ-z4OEiIgGuqUUDIDBQ2sgGScIJyv49BkAmZioMwRlOpIx-wv47OI2TX6PDvmNlYnQylCLJwffNcuwwm6cx_LntYYWh-KGKyrSOGaceFV2w8IwkIbSqkRhsAoQ7Fi7H74okYAAbg98IbDNB8Y07xlonsCJWUVUTEC_AE'
             },
             {
-                sampleId: 'sunsetcoral',
-                name: 'Sunset Coral',
+                sampleId: 'eggplant',
+                name: 'Eggplant',
                 group: 'Samples',
-                code: 'TPB3:Y-253L1tPjeP5u6ZLIxcDMn5RYk5OZnpGSVMbAyWpjkFWVmMzAxGJtmMrBA5BkYGJiZmBhZGHkZeZjYGZgZWBjYGdgYuxlwmBpk4hhyGF1lOHowMDAwhCQxfNjZLJZ6sCpdgYmTgYGNgZmRmYmZmYmFiZWJgAAA'
+                code: 'TPB3:bc2hTsNAAMbx7-ut14EAgUFAqELSMjoWEJgFgRhTSLg07WUju46u1-tmMWSOd0BicTgeglcgCN5hQLC4X_7m7y_Pt58_Hl7XuYXC2cxom7lyVKX5rZ7W1pPQ1WxejSnQSSZCIo2LONZCQieNbZyQaI6K0naFxKKT5PPxbzmcTUwqJLqN6Z0cswelMmfru0K5yih1GtV6UbtK2-ifZ2RLk9b2oJyOQNAj_DZ23rBEP36_IhCG-4QIw10iwF6KR_bxgqeLVU4OsPm1-sQQ9yAvsRHwj0PIsx-S15ABB_B4QxVAsOX5QrYCvy3XgG8'
+            },
+            {
+                sampleId: 'frozenforest',
+                name: 'Frozen Forest',
+                group: 'Samples',
+                code: 'TPB3:Fca_SkJxHMbhz3u-xyOcoBO45KKDg7gIpTSEpi5O_lkEF00OGYInSRLKm2gI2loCB6-g0Sto6xbCqUto-InP9KReg4-ffHhe-v8q-_JZL-KVF1CZX1xWZwq5ixer5XIaPyXyeYmf7xGeJ1ImNU7IdNw37F1NQPjGL8Is-nOJshSQapZ754pPohFTqW7Rzj3QZIN0wxl7lxFpi7auRUIbqWunA4Y0kXoWFHlE6lsw4BppfMwQT7eaAAc'
+            },
+            {
+                sampleId: 'matrix',
+                name: 'Matrix',
+                group: 'Samples',
+                code: 'TPB3:jZG_TsMwEIfvEjsJpS10Y-DPwoAEbUCoC3PVCcqExAKWm5o2qpsY20lhRuJFEBIz78ErMPIaRQ1QxECV_fvd97s7-vj28fpUbWADGIsyY9MJiycq1ZYxx4O20e3kFgncSG7RB6O4HkuBNVBaRLGJ02TA9RgrYJJYCa14NEYCU54LrEJfx2k0EjIejixSiFLNJe79ijItGTsJrbizmRYmnEvCuZvLlkqGuF8K1WJQ0Ael6L7MRIE3_8e_twyNEmKg-Nf4w_L8T6Oj8pFFrSWZPycPjZLcmiJzvMSzeEs41DyP7f1UyOK6gAE46DiO6xKXuh7xKfoubuE27lBv8xIeAGYbXQTwvV04BReb2MIQSBcQvKCTg3qGGfUInmEPz_Eq6FyA6r2819HBa2QBrGDFWXWrpEbr3pq_DvAJ'
             },
             {
                 sampleId: 'mintfrost',
@@ -87,6 +99,12 @@
                 name: 'Royal Velvet',
                 group: 'Samples',
                 code: 'TPB3:BcE9CsIwGAbg98tPK8VOgoM49wAiCJ5BHEScHAwx1ZD-hKQVF2-gR_Ag3sFzuLs7-Dzyvlm2xeFW_F4JjVD3UVcm6t6fgjpa03SRJSgvZ7fQlMMHo220bXNUwZFAWamOOGZzRxliY70JXmkHAmccgoaUcwaORAhIpMioZpjuEOBWnzUB2O7xfHzH6lq-J4wwSCFJMsmFEFIkDPgD'
+            },
+            {
+                sampleId: 'sunsetcoral',
+                name: 'Sunset Coral',
+                group: 'Samples',
+                code: 'TPB3:Y-253L1tPjeP5u6ZLIxcDMn5RYk5OZnpGSVMbAyWpjkFWVmMzAxGJtmMrBA5BkYGJiZmBhZGHkZeZjYGZgZWBjYGdgYuxlwmBpk4hhyGF1lOHowMDAwhCQxfNjZLJZ6sCpdgYmTgYGNgZmRmYmZmYmFiZWJgAAA'
             }
         ],
         CUSTOM_SLUG: '__custom_import__',
@@ -2528,7 +2546,7 @@
                 }
 
                 const barePresetCode = await ShareCodec.withEmbeddedName(p.code, '');
-                const nameMatches = activePresetName && p.name === activePresetName;
+                const nameMatches = activePresetName && p.name === activePresetName && !State.isAnythingModified();
                 if (barePresetCode === bareCurrentCode || nameMatches) {
                     const namedCode = await ShareCodec.encode(p.name);
                     if (p.customTilesUrl !== url) {
@@ -7142,7 +7160,9 @@
 
                 if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
-                const isMod = State.isAnythingModified();
+                const isMod = State.presetBaseline?.name
+                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                : State.isAnythingModified();
                 const appliedPresetName = State.presetBaseline?.name
                 ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
                 : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
@@ -9210,12 +9230,20 @@
                         list.push(entry);
                     }
                     Storage.setPresets(list);
+                    State.presetBaseline = {
+                        name: finalName,
+                        cells: { ...State.cellAssignments },
+                        extras: { ...State.extraAssignments },
+                        recolorMeta: JSON.parse(JSON.stringify(State.recolorMeta))
+                    };
+                    Storage.saveState();
                 };
 
                 // Immediately save & show the preset in the list as soon as the dialog resolves
                 await upsertPresetEntry();
                 if (clearInput) nameInput.value = '';
                 renderPresetList();
+                if (onApplied) await onApplied();
 
                 const hostRes = await hostPromise;
 
@@ -9928,7 +9956,9 @@
 
                 // 2. Current Workshop Mix — clickable if different from Active In-Game Profile!
                 const currentCode = await ShareCodec.encode();
-                const isModified = State.isAnythingModified();
+                const isModified = State.presetBaseline?.name
+                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                : State.isAnythingModified();
                 const currentTitle = State.presetBaseline?.name
                 ? (isModified ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
                 : (isModified ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Workshop Mix'));
@@ -11561,7 +11591,9 @@
                 fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
             }
             await ProfileSync.submitFieldValues(fieldValues);
-            const isMod = State.isAnythingModified();
+            const isMod = State.presetBaseline?.name
+            ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+            : State.isAnythingModified();
             const appliedPresetName = State.presetBaseline?.name
             ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
             : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
@@ -19180,26 +19212,30 @@
         const warmUpTexturesBridge = async () => {
             const texDoc = await ImageLoader.getTexturesDoc();
             if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-            let activeName = await ProfileSync.detectActiveProfilePresetName();
-            if (!activeName) {
-                const profileUrls = await ProfileSync.getProfileCustomUrls();
-                if (profileUrls.Tiles) {
-                    if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
-                        await Storage.loadSavedStateOrDefault();
-                    }
-                    CanvasEngine.rebuildComposite();
-                    const wsEntries = await Dialogs.gatherExportableEntries();
-                    const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
-                    const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
-                    if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
-                        const isMod = State.isAnythingModified();
-                        activeName = State.presetBaseline?.name
-                            ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-                        : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
-                    } else {
-                        try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
-                    }
+            let activeName = null;
+            const profileUrls = await ProfileSync.getProfileCustomUrls();
+            if (profileUrls.Tiles) {
+                if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                    await Storage.loadSavedStateOrDefault();
                 }
+                CanvasEngine.rebuildComposite();
+                const wsEntries = await Dialogs.gatherExportableEntries();
+                const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
+                const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
+                if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
+                    const isMod = State.presetBaseline?.name
+                    ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                    : State.isAnythingModified();
+                    activeName = State.presetBaseline?.name
+                        ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                    : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                }
+            }
+            if (!activeName) {
+                activeName = await ProfileSync.detectActiveProfilePresetName();
+            }
+            if (!activeName && profileUrls.Tiles) {
+                try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
             }
             if (!activeName) return;
             try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
