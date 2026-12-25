@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.2
+// @version      2.1.2.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.2',
+        VERSION: '2.1.2.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -512,7 +512,7 @@
                     finish(null);
                 };
 
-                const timer = setTimeout(() => { tryFallbackOrFail(); }, isData ? 1200 : 1500);
+                const timer = setTimeout(() => { tryFallbackOrFail(); }, (isData || isSameOrigin) ? 10000 : 2500);
 
                 const img = new Image();
                 if (!isData) img.crossOrigin = 'anonymous';
@@ -567,8 +567,13 @@
             });
         }
 
-        function loadPackImage(pack) {
-            if (!pack) return Promise.resolve(null);
+        async function loadPackImage(pack) {
+            if (!pack) return null;
+            if (pack.slug?.startsWith('studio_')) {
+                await hydrateStudioPacksFromTemplates();
+                const sp = studioPackCache.get(pack.slug.slice(7));
+                if (sp?.img) return sp.img;
+            }
             if (pack.img && pack.img.complete && pack.img.naturalWidth > 0) {
                 return Promise.resolve(pack.img);
             }
@@ -776,14 +781,13 @@
 
                     let isRim = isElecRimAt(x, y);
                     if (isRim && isNeonVoid) {
-                        // Exact outer-void rim regions (Row 6 Col 1/12, Row 6-7 Cols 6-7, Row 11 Col 9 right-bottom, Row 11 Col 10 left-bottom)
+                        // Exact outer-void rim regions (Row 6 Col 1/12, Row 6 Cols 6-7, Row 11 Col 9 right-bottom, Row 11 Col 10 left-bottom)
                         const isLeftOuterVoid = x >= 0 && x <= 4 && y >= 200 && y <= 239;
                         const isRightOuterVoid = x >= 475 && x <= 479 && y >= 200 && y <= 239;
                         const isTopOuterVoid = x >= 220 && x <= 259 && y >= 200 && y <= 204;
-                        const isBotOuterVoid = x >= 220 && x <= 259 && y >= 275 && y <= 279;
                         const isRow11Col9RightBot = x >= 340 && x <= 359 && y >= 435 && y <= 439;
                         const isRow11Col10LeftBot = x >= 360 && x <= 379 && y >= 435 && y <= 439;
-                        if (isLeftOuterVoid || isRightOuterVoid || isTopOuterVoid || isBotOuterVoid || isRow11Col9RightBot || isRow11Col10LeftBot) isRim = false;
+                        if (isLeftOuterVoid || isRightOuterVoid || isTopOuterVoid || isRow11Col9RightBot || isRow11Col10LeftBot) isRim = false;
                     }
                     if (isRim && isNeonCorner) {
                         const isHorizBand = (qy <= 4 && !isElecRimAt(x, qy0 + 5)) || (qy >= 15 && !isElecRimAt(x, qy0 + 14));
@@ -959,31 +963,47 @@
             });
             shadeCircle(13 * T, 10 * T, 38, '#e03c3e', '#ff9496', '#6e1114');
         }
+
         function hydrateStudioPacksFromTemplates() {
             if (studioHydratePromise) return studioHydratePromise;
             studioHydratePromise = (async () => {
-                const [classicImg, electricImg] = await Promise.all([
-                    loadExternalCORS('/textures/classic/tiles.png'),
-                    loadExternalCORS('/textures/electric/tiles.png')
-                ]);
-                if (!classicImg || !electricImg) return;
-                const T = Config.TILE_SIZE;
+                const variants = ['flat', 'bevel', 'neon', 'neon_void'];
                 const cached = getCachedStudioUrls() || {};
-                for (const variant of ['flat', 'bevel', 'neon', 'neon_void']) {
+                const needsFetch = variants.some(v => studioPackCache.has(v) && !cached[v]);
+
+                let classicImg = null, electricImg = null;
+                if (needsFetch) {
+                    [classicImg, electricImg] = await Promise.all([
+                        loadExternalCORS('/textures/classic/tiles.png'),
+                        loadExternalCORS('/textures/electric/tiles.png')
+                    ]);
+                    if (!classicImg || !electricImg) {
+                        studioHydratePromise = null;
+                        return;
+                    }
+                }
+
+                const T = Config.TILE_SIZE;
+                for (const variant of variants) {
                     const packObj = studioPackCache.get(variant);
                     if (!packObj) continue;
-                    const c = document.createElement('canvas');
-                    c.width = Config.COLS * T;
-                    c.height = Config.ROWS * T;
-                    const ctx = c.getContext('2d');
-                    ctx.imageSmoothingEnabled = true;
-                    renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant);
-                    drawStudioObjectsAndExtras(ctx, variant);
-                    const blob = typeof CanvasEngine !== 'undefined' ? await CanvasEngine.canvasToBlob(c) : null;
-                    const finalUrl = blob
-                    ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); })
-                    : c.toDataURL('image/png');
-                    cached[variant] = finalUrl;
+
+                    let finalUrl = cached[variant];
+                    if (!finalUrl) {
+                        const c = document.createElement('canvas');
+                        c.width = Config.COLS * T;
+                        c.height = Config.ROWS * T;
+                        const ctx = c.getContext('2d');
+                        ctx.imageSmoothingEnabled = true;
+                        renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant);
+                        drawStudioObjectsAndExtras(ctx, variant);
+                        const blob = typeof CanvasEngine !== 'undefined' ? await CanvasEngine.canvasToBlob(c) : null;
+                        finalUrl = blob
+                            ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); })
+                        : c.toDataURL('image/png');
+                        cached[variant] = finalUrl;
+                    }
+
                     packObj.url = finalUrl;
                     packObj.img.src = finalUrl;
                     if (typeof packObj.img.decode === 'function') {
@@ -992,7 +1012,10 @@
                         await new Promise(r => { packObj.img.onload = r; packObj.img.onerror = r; });
                     }
                 }
-                try { localStorage.setItem(STUDIO_CACHE_KEY, JSON.stringify(cached)); } catch (_) {}
+
+                if (needsFetch) {
+                    try { localStorage.setItem(STUDIO_CACHE_KEY, JSON.stringify(cached)); } catch (_) {}
+                }
                 if (typeof CanvasEngine !== 'undefined') CanvasEngine.rebuildComposite();
             })();
             return studioHydratePromise;
@@ -2356,29 +2379,34 @@
                         const payloadStr = tokKind > 1 ? shortTok.slice(3) : shortTok;
                         const strBytes = new TextEncoder().encode(payloadStr);
                         let scan = pos0 + 1;
+                        let validScan = true;
                         for (let i = 0; i < oldStrCount; i++) {
+                            if (scan >= bytes0.length) { validScan = false; break; }
                             const k = bytes0[scan++];
                             if (k !== 0) {
+                                if (scan + 2 > bytes0.length) { validScan = false; break; }
                                 const sl = bytes0[scan] | (bytes0[scan + 1] << 8);
                                 scan += 2 + sl;
                             }
                         }
-                        const newEntry = new Uint8Array(3 + strBytes.length);
-                        newEntry[0] = tokKind;
-                        newEntry[1] = strBytes.length & 0xff;
-                        newEntry[2] = (strBytes.length >> 8) & 0xff;
-                        newEntry.set(strBytes, 3);
+                        if (validScan && scan + 2 <= bytes0.length && bytes0[scan + 1] === 0xff) {
+                            const newEntry = new Uint8Array(3 + strBytes.length);
+                            newEntry[0] = tokKind;
+                            newEntry[1] = strBytes.length & 0xff;
+                            newEntry[2] = (strBytes.length >> 8) & 0xff;
+                            newEntry.set(strBytes, 3);
 
-                        const rebuilt = new Uint8Array(bytes0.length + newEntry.length);
-                        rebuilt.set(bytes0.subarray(0, scan), 0);
-                        rebuilt[pos0] = oldStrCount + 1;
-                        rebuilt.set(newEntry, scan);
-                        rebuilt.set(bytes0.subarray(scan), scan + newEntry.length);
-                        rebuilt[scan + newEntry.length + 1] = oldStrCount;
+                            const rebuilt = new Uint8Array(bytes0.length + newEntry.length);
+                            rebuilt.set(bytes0.subarray(0, scan), 0);
+                            rebuilt[pos0] = oldStrCount + 1;
+                            rebuilt.set(newEntry, scan);
+                            rebuilt.set(bytes0.subarray(scan), scan + newEntry.length);
+                            rebuilt[scan + newEntry.length + 1] = oldStrCount;
 
-                        const recomp0 = await deflateBytes(rebuilt);
-                        const upgradedCode = 'TPB3:' + bytesToBase64Url(recomp0 || rebuilt);
-                        return withEmbeddedName(upgradedCode, nextName, null);
+                            const recomp0 = await deflateBytes(rebuilt);
+                            const upgradedCode = 'TPB3:' + bytesToBase64Url(recomp0 || rebuilt);
+                            return withEmbeddedName(upgradedCode, nextName, null);
+                        }
                     }
                 }
             }
@@ -2568,9 +2596,6 @@
                     delete target.noCustomUrl;
                 }
                 target.code = await rewriteShareCodeUrls(target.code);
-                if (target.customTilesUrl) {
-                    target.code = await withEmbeddedName(target.code, target.name, target.customTilesUrl);
-                }
                 const didChange = target.code !== prevCode || target.customTilesUrl !== prevTilesUrl;
                 if (didChange) {
                     Storage.setPresets(freshList);
@@ -11166,4522 +11191,4439 @@
     // =========================================================================
     // 13. MAIN MIXER MODAL & BOOTSTRAP
     // =========================================================================
+    let isOpeningMixer = false;
     async function openMixerModal(initialShare = null) {
-        if (document.getElementById('tp-mixer-backdrop')) return;
-        UIHelpers.injectStyles();
+        if (isOpeningMixer || document.getElementById('tp-mixer-backdrop')) return;
+        isOpeningMixer = true;
+        let gridLoadingOverlay = null;
+        try {
+            UIHelpers.injectStyles();
 
-        const texDoc = await ImageLoader.getTexturesDoc();
-        State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-        if (!State.packs.length) {
-            alert('No texture packs detected yet—wait a moment for the page to finish loading.');
-            return;
-        }
+            const { el, setSafeBgUrl } = UIHelpers;
+            const backdrop = el('div', { id: 'tp-mixer-backdrop' }, {
+                position: 'fixed', inset: '0', backgroundColor: 'rgba(0, 0, 0, 0.82)', zIndex: '10000',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'sans-serif', color: '#e5e5e5'
+            });
 
-        await Storage.loadSavedStateOrDefault();
-        const initialPackIndices = new Set([State.basePackIndex]);
-        Object.values(State.cellAssignments).forEach(v => {
-            if (typeof v === 'number' && State.packs[v]) initialPackIndices.add(v);
-        });
-        await Promise.all(Array.from(initialPackIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
-        if (Array.from(initialPackIndices).some(idx => State.packs[idx]?.slug?.startsWith('studio_'))) {
-            await ImageLoader.hydrateStudioPacksFromTemplates();
-        }
+            const modal = el('div', { className: 'tp-metal-grain' }, {
+                position: 'relative',
+                backgroundColor: '#363a45',
+                backgroundImage: 'linear-gradient(165deg, #434854 0%, #353944 48%, #2b2e38 100%)',
+                borderTop: '1px solid #7f8699',
+                borderLeft: '1px solid #6e7587',
+                borderRight: '1px solid #1a1c22',
+                borderBottom: '1px solid #14161b',
+                borderRadius: '8px',
+                padding: '10px 12px 9px 12px',
+                width: 'fit-content',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                boxSizing: 'border-box',
+                overflowY: 'visible',
+                boxShadow: [
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+                    'inset 1px 0 0 rgba(255, 255, 255, 0.14)',
+                    'inset 0 -2px 3px rgba(0, 0, 0, 0.55)',
+                    'inset -2px 0 3px rgba(0, 0, 0, 0.45)'
+                ].join(', '),
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+            });
 
-        const { el, setSafeBgUrl } = UIHelpers;
-        const backdrop = el('div', { id: 'tp-mixer-backdrop' }, {
-            position: 'fixed', inset: '0', backgroundColor: 'rgba(0, 0, 0, 0.82)', zIndex: '10000',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'sans-serif', color: '#e5e5e5'
-        });
+            const modalBevelShell = el('div', { className: 'tp-metal-grain' }, {
+                position: 'relative',
+                padding: '16px',
+                borderRadius: '18px',
+                background: 'linear-gradient(145deg, #747b8f 0%, #484d5c 36%, #23262f 70%, #15171e 100%)',
+                borderTop: '1.5px solid #a8b0c7',
+                borderLeft: '1.5px solid #9098b0',
+                borderRight: '1.5px solid #101217',
+                borderBottom: '1.5px solid #0b0c10',
+                boxShadow: [
+                    '0 26px 60px rgba(0, 0, 0, 0.92)',
+                    '0 6px 18px rgba(0, 0, 0, 0.7)',
+                    'inset 0 1px 1px rgba(255, 255, 255, 0.38)',
+                    'inset -2px -2px 4px rgba(0, 0, 0, 0.85)'
+                ].join(', '),
+                width: 'fit-content',
+                maxWidth: '97vw',
+                maxHeight: '96vh',
+                boxSizing: 'border-box',
+                display: 'flex'
+            }, [modal]);
 
-        const modal = el('div', { className: 'tp-metal-grain' }, {
-            position: 'relative',
-            backgroundColor: '#363a45',
-            backgroundImage: 'linear-gradient(165deg, #434854 0%, #353944 48%, #2b2e38 100%)',
-            borderTop: '1px solid #7f8699',
-            borderLeft: '1px solid #6e7587',
-            borderRight: '1px solid #1a1c22',
-            borderBottom: '1px solid #14161b',
-            borderRadius: '8px',
-            padding: '10px 12px 9px 12px',
-            width: 'fit-content',
-            maxWidth: '100%',
-            maxHeight: '100%',
-            boxSizing: 'border-box',
-            overflowY: 'visible',
-            boxShadow: [
-                'inset 0 1px 0 rgba(255, 255, 255, 0.22)',
-                'inset 1px 0 0 rgba(255, 255, 255, 0.14)',
-                'inset 0 -2px 3px rgba(0, 0, 0, 0.55)',
-                'inset -2px 0 3px rgba(0, 0, 0, 0.45)'
-            ].join(', '),
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px'
-        });
-
-        const modalBevelShell = el('div', { className: 'tp-metal-grain' }, {
-            position: 'relative',
-            padding: '16px',
-            borderRadius: '18px',
-            background: 'linear-gradient(145deg, #747b8f 0%, #484d5c 36%, #23262f 70%, #15171e 100%)',
-            borderTop: '1.5px solid #a8b0c7',
-            borderLeft: '1.5px solid #9098b0',
-            borderRight: '1.5px solid #101217',
-            borderBottom: '1.5px solid #0b0c10',
-            boxShadow: [
-                '0 26px 60px rgba(0, 0, 0, 0.92)',
-                '0 6px 18px rgba(0, 0, 0, 0.7)',
-                'inset 0 1px 1px rgba(255, 255, 255, 0.38)',
-                'inset -2px -2px 4px rgba(0, 0, 0, 0.85)'
-            ].join(', '),
-            width: 'fit-content',
-            maxWidth: '97vw',
-            maxHeight: '96vh',
-            boxSizing: 'border-box',
-            display: 'flex'
-        }, [modal]);
-
-        const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : Config.VERSION;
-        const makeRivet = () => el('span', {}, {
-            width: '4px', height: '4px', borderRadius: '50%',
-            backgroundColor: '#252830', border: '1px solid #14161b',
-            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 rgba(255, 255, 255, 0.12)',
-            flexShrink: '0'
-        });
-        const title = el('div', {}, {
-            display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '5px',
-            lineHeight: '1.1', flexShrink: '0',
-            backgroundColor: '#262932',
-            backgroundImage: 'linear-gradient(160deg, #363b48 0%, #232630 55%, #1a1d24 100%)',
-            borderTop: '1px solid #70788c',
-            borderLeft: '1px solid #5e6678',
-            borderRight: '1px solid #16181f',
-            borderBottom: '1px solid #12141a',
-            borderRadius: '6px',
-            padding: '4px 6px',
-            boxShadow: '1px 2px 4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18)'
-        }, [
-            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()]),
-            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '4px' }, [
-                el('strong', { text: 'TEXTURE WORKSHOP' }, {
-                    fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
-                    fontSize: '12.5px',
-                    fontWeight: '800',
-                    letterSpacing: '0.4px',
-                    color: '#dfe4f0',
-                    whiteSpace: 'nowrap',
-                    textShadow: '0 -1px 1px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.22)'
-                }),
-                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }, [
-                    el('span', { text: `V${version}` }, {
-                        display: 'inline-block',
-                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                        fontSize: '9px',
+            const version = (typeof GM_info !== 'undefined' && GM_info.script?.version) ? GM_info.script.version : Config.VERSION;
+            const makeRivet = () => el('span', {}, {
+                width: '4px', height: '4px', borderRadius: '50%',
+                backgroundColor: '#252830', border: '1px solid #14161b',
+                boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 0 rgba(255, 255, 255, 0.12)',
+                flexShrink: '0'
+            });
+            const title = el('div', {}, {
+                display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '5px',
+                lineHeight: '1.1', flexShrink: '0',
+                backgroundColor: '#262932',
+                backgroundImage: 'linear-gradient(160deg, #363b48 0%, #232630 55%, #1a1d24 100%)',
+                borderTop: '1px solid #70788c',
+                borderLeft: '1px solid #5e6678',
+                borderRight: '1px solid #16181f',
+                borderBottom: '1px solid #12141a',
+                borderRadius: '6px',
+                padding: '4px 6px',
+                boxShadow: '1px 2px 4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18)'
+            }, [
+                el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()]),
+                el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '4px' }, [
+                    el('strong', { text: 'TEXTURE WORKSHOP' }, {
+                        fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                        fontSize: '12.5px',
                         fontWeight: '800',
-                        letterSpacing: '1.1px',
-                        color: '#f2f5fc',
-                        backgroundColor: '#12151c',
-                        borderTop: '1px solid #485063',
-                        borderLeft: '1px solid #3c4354',
-                        borderRight: '1px solid #090a0d',
-                        borderBottom: '1px solid #090a0d',
-                        borderRadius: '2px',
-                        padding: '1.5px 5px',
-                        lineHeight: '1.05',
-                        transform: 'rotate(-3.4deg) translateY(0.5px)',
-                        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
-                        textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
-                    }),
-                    el('span', { text: 'by Logicus' }, {
-                        fontSize: '10px',
-                        fontWeight: '600',
-                        color: '#74c7c2',
+                        letterSpacing: '0.4px',
+                        color: '#dfe4f0',
                         whiteSpace: 'nowrap',
-                        textShadow: '0 1px 1px rgba(0, 0, 0, 0.85)'
-                    })
-                ])
-            ]),
-            el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()])
-        ]);
+                        textShadow: '0 -1px 1px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.22)'
+                    }),
+                    el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }, [
+                        el('span', { text: `V${version}` }, {
+                            display: 'inline-block',
+                            fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                            fontSize: '9px',
+                            fontWeight: '800',
+                            letterSpacing: '1.1px',
+                            color: '#f2f5fc',
+                            backgroundColor: '#12151c',
+                            borderTop: '1px solid #485063',
+                            borderLeft: '1px solid #3c4354',
+                            borderRight: '1px solid #090a0d',
+                            borderBottom: '1px solid #090a0d',
+                            borderRadius: '2px',
+                            padding: '1.5px 5px',
+                            lineHeight: '1.05',
+                            transform: 'rotate(-3.4deg) translateY(0.5px)',
+                            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+                            textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
+                        }),
+                        el('span', { text: 'by Logicus' }, {
+                            fontSize: '10px',
+                            fontWeight: '600',
+                            color: '#74c7c2',
+                            whiteSpace: 'nowrap',
+                            textShadow: '0 1px 1px rgba(0, 0, 0, 0.85)'
+                        })
+                    ])
+                ]),
+                el('div', {}, { display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignSelf: 'stretch' }, [makeRivet(), makeRivet()])
+            ]);
 
-        const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
-        const baseBtn = el('button', { type: 'button' }, {
-            backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px 0 0 4px',
-            height: '24px', boxSizing: 'border-box', padding: '0 7px', fontSize: '12px', lineHeight: '1', width: '132px', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '5px', textAlign: 'left'
-        }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
+            const baseBtnText = el('span', {}, { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+            const baseBtn = el('button', { type: 'button' }, {
+                backgroundColor: '#2a2a2a', color: '#fff', border: '1px solid #555', borderRadius: '4px 0 0 4px',
+                height: '24px', boxSizing: 'border-box', padding: '0 7px', fontSize: '12px', lineHeight: '1', width: '132px', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '5px', textAlign: 'left'
+            }, [baseBtnText, el('span', { text: '▾' }, { fontSize: '10px', color: '#bbb', flexShrink: '0' })]);
 
-        const baseSearchInput = el('input', {
-            type: 'text',
-            className: 'tp-input',
-            placeholder: 'Filter base packs...'
-        }, {
-            width: '100%', padding: '5px 8px', fontSize: '12px'
-        });
+            const baseSearchInput = el('input', {
+                type: 'text',
+                className: 'tp-input',
+                placeholder: 'Filter base packs...'
+            }, {
+                width: '100%', padding: '5px 8px', fontSize: '12px'
+            });
 
-        const baseSearchWrap = el('div', {}, {
-            position: 'sticky', top: '0', backgroundColor: '#222',
-            padding: '6px 8px', borderBottom: '1px solid #444', zIndex: '2'
-        }, [baseSearchInput]);
+            const baseSearchWrap = el('div', {}, {
+                position: 'sticky', top: '0', backgroundColor: '#222',
+                padding: '6px 8px', borderBottom: '1px solid #444', zIndex: '2'
+            }, [baseSearchInput]);
 
-        const baseItemsContainer = el('div', {}, {
-            display: 'flex', flexDirection: 'column', padding: '4px 0'
-        });
+            const baseItemsContainer = el('div', {}, {
+                display: 'flex', flexDirection: 'column', padding: '4px 0'
+            });
 
-        const baseMenu = el('div', {}, {
-            position: 'absolute', top: 'calc(100% + 4px)', left: '0', minWidth: '235px', maxHeight: '300px',
-            overflowY: 'auto', backgroundColor: '#222', border: '1px solid #666', borderRadius: '5px',
-            boxShadow: '0 8px 20px rgba(0, 0, 0, 0.8)', zIndex: '10003', display: 'none', flexDirection: 'column'
-        }, [baseSearchWrap, baseItemsContainer]);
+            const baseMenu = el('div', {}, {
+                position: 'absolute', top: 'calc(100% + 4px)', left: '0', minWidth: '235px', maxHeight: '300px',
+                overflowY: 'auto', backgroundColor: '#222', border: '1px solid #666', borderRadius: '5px',
+                boxShadow: '0 8px 20px rgba(0, 0, 0, 0.8)', zIndex: '10003', display: 'none', flexDirection: 'column'
+            }, [baseSearchWrap, baseItemsContainer]);
 
-        let isBaseMenuOpen = false;
-        const setBaseMenuOpen = open => {
-            isBaseMenuOpen = open;
-            baseMenu.style.display = open ? 'flex' : 'none';
-            baseBtn.style.borderColor = open ? '#888' : '#555';
-            topBar.style.zIndex = open ? '10004' : '5';
-            StampMode.redrawConduit();
-            if (open) {
-                baseSearchInput.value = '';
-                filterBaseMenu('');
-                const currentOpt = baseMenu.querySelector('[data-current="true"]');
-                const isStudioCurrent = State.basePack?.slug?.startsWith('studio_') && !State.presetBaseline;
-                if (isStudioCurrent && currentOpt) {
-                    currentOpt.scrollIntoView({ block: 'nearest' });
+            let isBaseMenuOpen = false;
+            const setBaseMenuOpen = open => {
+                isBaseMenuOpen = open;
+                baseMenu.style.display = open ? 'flex' : 'none';
+                baseBtn.style.borderColor = open ? '#888' : '#555';
+                topBar.style.zIndex = open ? '10004' : '5';
+                StampMode.redrawConduit();
+                if (open) {
+                    baseSearchInput.value = '';
+                    filterBaseMenu('');
+                    const currentOpt = baseMenu.querySelector('[data-current="true"]');
+                    const isStudioCurrent = State.basePack?.slug?.startsWith('studio_') && !State.presetBaseline;
+                    if (isStudioCurrent && currentOpt) {
+                        currentOpt.scrollIntoView({ block: 'nearest' });
+                    } else {
+                        const anchorEl = baseItemsContainer.querySelector('[data-profile-import="true"]')
+                        || Array.from(baseItemsContainer.querySelectorAll('[data-section-hdr="true"]')).find(n => n.textContent === 'TAGPRO PACKS');
+                        if (anchorEl) {
+                            const targetTop = Math.max(0, anchorEl.offsetTop - baseSearchWrap.offsetHeight);
+                            baseMenu.scrollTop = targetTop;
+                            if (currentOpt) {
+                                const optBottom = currentOpt.offsetTop + currentOpt.offsetHeight;
+                                const viewBottom = baseMenu.scrollTop + baseMenu.clientHeight;
+                                if (optBottom > viewBottom) {
+                                    currentOpt.scrollIntoView({ block: 'nearest' });
+                                }
+                            }
+                        }
+                    }
+                    requestAnimationFrame(() => baseSearchInput.focus());
+                }
+            };
+
+            baseSearchInput.addEventListener('click', e => e.stopPropagation());
+            baseSearchInput.addEventListener('input', () => filterBaseMenu(baseSearchInput.value));
+            baseSearchInput.addEventListener('keydown', e => {
+                if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setBaseMenuOpen(false);
+                    baseBtn.focus();
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const firstMatch = baseItemsContainer.querySelector('[data-pack-opt="true"]:not([style*="display: none"])');
+                    if (firstMatch) firstMatch.click();
+                }
+            });
+
+            let syncQueue = Promise.resolve();
+            function syncAllUI(pushHistory = false) {
+                syncQueue = syncQueue.then(async () => {
+                    State.pruneRecolorMeta();
+                    if (pushHistory) {
+                        if (!RecolorBar.isEditing) State.recolorDrafts = {};
+                        if (workshopNotice.dataset.isShareBanner === 'true') {
+                            delete workshopNotice.dataset.isShareBanner;
+                            workshopNotice.style.display = 'none';
+                            if (workshopNoticeTimer) {
+                                clearTimeout(workshopNoticeTimer);
+                                workshopNoticeTimer = null;
+                            }
+                        }
+                        HistoryManager.push();
+                    }
+                    Storage.saveState();
+                    ledMod.dot.classList.toggle('is-amber', State.isAnythingModified());
+                    pulseSyncLed();
+                    syncUndoRedoButtons();
+                    syncResetButtonState();
+                    syncBaseDropdownOptions();
+                    refreshBottomBars();
+                    CanvasEngine.rebuildComposite();
+                    redrawMainCanvas();
+                    if (isInspectMode || RecolorBar.isEditing) {
+                        if (State.hoveredCell) {
+                            updateTooltipContent();
+                            positionTooltip();
+                        } else if (State.hoveredAnimInfo && isInspectMode) {
+                            await updateAnimTooltipContent();
+                            positionTooltip();
+                        } else if (RecolorBar.isEditing) {
+                            refreshPinnedRecolorInspect();
+                        }
+                    }
+                    syncSpecimenWellBackdrops();
+                    if (isPreviewOpen) {
+                        await MapPreview.refreshExtras();
+                        MapPreview.render();
+                    } else {
+                        MapPreview.invalidate();
+                    }
+                    syncUploadStatusPill();
+                }).catch(() => {});
+                return syncQueue;
+            }
+
+            function upsertCustomTilesPack({ name, url, img }) {
+                let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+                const customPack = { name, slug: Config.CUSTOM_SLUG, url, img, extras: {} };
+
+                if (customIdx >= 0) {
+                    State.packs[customIdx] = customPack;
                 } else {
-                    const anchorEl = baseItemsContainer.querySelector('[data-profile-import="true"]')
-                    || Array.from(baseItemsContainer.querySelectorAll('[data-section-hdr="true"]')).find(n => n.textContent === 'TAGPRO PACKS');
-                    if (anchorEl) {
-                        const targetTop = Math.max(0, anchorEl.offsetTop - baseSearchWrap.offsetHeight);
-                        baseMenu.scrollTop = targetTop;
-                        if (currentOpt) {
-                            const optBottom = currentOpt.offsetTop + currentOpt.offsetHeight;
-                            const viewBottom = baseMenu.scrollTop + baseMenu.clientHeight;
-                            if (optBottom > viewBottom) {
-                                currentOpt.scrollIntoView({ block: 'nearest' });
+                    State.packs.unshift(customPack);
+                    customIdx = 0;
+                    for (const k of Object.keys(State.cellAssignments)) {
+                        if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
+                    }
+                    for (const k of Object.keys(State.extraAssignments)) {
+                        if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                    }
+                    if (State.presetBaseline) {
+                        for (const k of Object.keys(State.presetBaseline.cells || {})) {
+                            if (typeof State.presetBaseline.cells[k] === 'number') State.presetBaseline.cells[k] += 1;
+                        }
+                        for (const k of Object.keys(State.presetBaseline.extras || {})) {
+                            if (typeof State.presetBaseline.extras[k] === 'number') State.presetBaseline.extras[k] += 1;
+                        }
+                        for (const entry of Object.values(State.presetBaseline.recolorMeta || {})) {
+                            if (entry && typeof entry.source === 'number') entry.source += 1;
+                        }
+                    }
+                    for (const entry of Object.values(State.recolorMeta)) {
+                        if (entry && typeof entry.source === 'number') entry.source += 1;
+                    }
+                }
+                return customIdx;
+            }
+
+            const importFromCustomTab = () => {
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                setBaseMenuOpen(false);
+                return ProfileSync.importFromProfile({
+                    upsertCustomTilesPack,
+                    onSynced: () => syncAllUI(true)
+                });
+            };
+
+            async function selectBasePack(nextIdx) {
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                setBaseMenuOpen(false);
+                if (nextIdx === State.basePackIndex && !State.presetBaseline) return;
+                const hadEdits = State.isAnythingModified();
+                State.presetBaseline = null;
+                State.basePackIndex = nextIdx;
+                try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+
+                await ImageLoader.loadPackImage(State.basePack);
+                for (let y = 0; y < Config.ROWS; y++) {
+                    for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
+                }
+
+                // Paint new base tiles immediately before extras resolve in the background
+                syncBaseDropdownOptions();
+                CanvasEngine.rebuildComposite();
+                redrawMainCanvas();
+
+                await Storage.assignBaseExtras(State.basePackIndex);
+
+                const customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+                if (customIdx >= 0 && State.basePackIndex !== customIdx) {
+                    const stillReferenced = Object.values(State.cellAssignments).includes(customIdx)
+                    || Object.values(State.extraAssignments).includes(customIdx)
+                    || Object.values(State.recolorMeta).some(m => m && m.source === customIdx);
+                    if (!stillReferenced) {
+                        State.packs.splice(customIdx, 1);
+                        if (State.basePackIndex > customIdx) State.basePackIndex -= 1;
+                        for (const k of Object.keys(State.cellAssignments)) {
+                            if (typeof State.cellAssignments[k] === 'number' && State.cellAssignments[k] > customIdx) {
+                                State.cellAssignments[k] -= 1;
+                            }
+                        }
+                        for (const k of Object.keys(State.extraAssignments)) {
+                            if (typeof State.extraAssignments[k] === 'number' && State.extraAssignments[k] > customIdx) {
+                                State.extraAssignments[k] -= 1;
+                            }
+                        }
+                        for (const entry of Object.values(State.recolorMeta)) {
+                            if (entry && typeof entry.source === 'number' && entry.source > customIdx) {
+                                entry.source -= 1;
                             }
                         }
                     }
                 }
-                requestAnimationFrame(() => baseSearchInput.focus());
-            }
-        };
 
-        baseSearchInput.addEventListener('click', e => e.stopPropagation());
-        baseSearchInput.addEventListener('input', () => filterBaseMenu(baseSearchInput.value));
-        baseSearchInput.addEventListener('keydown', e => {
-            if (e.key === 'Escape') {
-                e.stopPropagation();
-                setBaseMenuOpen(false);
-                baseBtn.focus();
-            } else if (e.key === 'Enter') {
-                e.preventDefault();
-                const firstMatch = baseItemsContainer.querySelector('[data-pack-opt="true"]:not([style*="display: none"])');
-                if (firstMatch) firstMatch.click();
-            }
-        });
-
-        let syncQueue = Promise.resolve();
-        function syncAllUI(pushHistory = false) {
-            syncQueue = syncQueue.then(async () => {
-                State.pruneRecolorMeta();
-                if (pushHistory) {
-                    if (!RecolorBar.isEditing) State.recolorDrafts = {};
-                    if (workshopNotice.dataset.isShareBanner === 'true') {
-                        delete workshopNotice.dataset.isShareBanner;
-                        workshopNotice.style.display = 'none';
-                        if (workshopNoticeTimer) {
-                            clearTimeout(workshopNoticeTimer);
-                            workshopNoticeTimer = null;
-                        }
-                    }
-                    HistoryManager.push();
-                }
-                Storage.saveState();
-                ledMod.dot.classList.toggle('is-amber', State.isAnythingModified());
-                pulseSyncLed();
-                syncUndoRedoButtons();
-                syncResetButtonState();
-                syncBaseDropdownOptions();
-                refreshBottomBars();
-                CanvasEngine.rebuildComposite();
-                redrawMainCanvas();
-                if (isInspectMode || RecolorBar.isEditing) {
-                    if (State.hoveredCell) {
-                        updateTooltipContent();
-                        positionTooltip();
-                    } else if (State.hoveredAnimInfo && isInspectMode) {
-                        await updateAnimTooltipContent();
-                        positionTooltip();
-                    } else if (RecolorBar.isEditing) {
-                        refreshPinnedRecolorInspect();
-                    }
-                }
-                syncSpecimenWellBackdrops();
-                if (isPreviewOpen) {
-                    await MapPreview.refreshExtras();
-                    MapPreview.render();
-                } else {
-                    MapPreview.invalidate();
-                }
-                syncUploadStatusPill();
-            }).catch(() => {});
-            return syncQueue;
-        }
-
-        function upsertCustomTilesPack({ name, url, img }) {
-            let customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
-            const customPack = { name, slug: Config.CUSTOM_SLUG, url, img, extras: {} };
-
-            if (customIdx >= 0) {
-                State.packs[customIdx] = customPack;
-            } else {
-                State.packs.unshift(customPack);
-                customIdx = 0;
-                for (const k of Object.keys(State.cellAssignments)) {
-                    if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
-                }
-                for (const k of Object.keys(State.extraAssignments)) {
-                    if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
-                }
-                if (State.presetBaseline) {
-                    for (const k of Object.keys(State.presetBaseline.cells || {})) {
-                        if (typeof State.presetBaseline.cells[k] === 'number') State.presetBaseline.cells[k] += 1;
-                    }
-                    for (const k of Object.keys(State.presetBaseline.extras || {})) {
-                        if (typeof State.presetBaseline.extras[k] === 'number') State.presetBaseline.extras[k] += 1;
-                    }
-                    for (const entry of Object.values(State.presetBaseline.recolorMeta || {})) {
-                        if (entry && typeof entry.source === 'number') entry.source += 1;
-                    }
-                }
-                for (const entry of Object.values(State.recolorMeta)) {
-                    if (entry && typeof entry.source === 'number') entry.source += 1;
-                }
-            }
-            return customIdx;
-        }
-
-        const importFromCustomTab = () => {
-            if (RecolorBar.isToolMode) RecolorBar.close();
-            setBaseMenuOpen(false);
-            return ProfileSync.importFromProfile({
-                upsertCustomTilesPack,
-                onSynced: () => syncAllUI(true)
-            });
-        };
-
-        async function selectBasePack(nextIdx) {
-            if (RecolorBar.isToolMode) RecolorBar.close();
-            setBaseMenuOpen(false);
-            if (nextIdx === State.basePackIndex && !State.presetBaseline) return;
-            const hadEdits = State.isAnythingModified();
-            State.presetBaseline = null;
-            State.basePackIndex = nextIdx;
-            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
-            await ImageLoader.loadPackImage(State.basePack);
-            for (let y = 0; y < Config.ROWS; y++) {
-                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = State.basePackIndex;
-            }
-            await Storage.assignBaseExtras(State.basePackIndex);
-
-            const customIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
-            if (customIdx >= 0 && State.basePackIndex !== customIdx) {
-                const stillReferenced = Object.values(State.cellAssignments).includes(customIdx)
-                || Object.values(State.extraAssignments).includes(customIdx)
-                || Object.values(State.recolorMeta).some(m => m && m.source === customIdx);
-                if (!stillReferenced) {
-                    State.packs.splice(customIdx, 1);
-                    if (State.basePackIndex > customIdx) State.basePackIndex -= 1;
-                    for (const k of Object.keys(State.cellAssignments)) {
-                        if (typeof State.cellAssignments[k] === 'number' && State.cellAssignments[k] > customIdx) {
-                            State.cellAssignments[k] -= 1;
-                        }
-                    }
-                    for (const k of Object.keys(State.extraAssignments)) {
-                        if (typeof State.extraAssignments[k] === 'number' && State.extraAssignments[k] > customIdx) {
-                            State.extraAssignments[k] -= 1;
-                        }
-                    }
-                    for (const entry of Object.values(State.recolorMeta)) {
-                        if (entry && typeof entry.source === 'number' && entry.source > customIdx) {
-                            entry.source -= 1;
-                        }
-                    }
+                await syncAllUI(true);
+                if (hadEdits) {
+                    showWorkshopNotice(`Replaced previous mix with "${State.basePack.name}" — press ↶ or Ctrl+Z anytime to undo.`, null, 4500);
                 }
             }
 
-            await syncAllUI(true);
-            if (hadEdits) {
-                showWorkshopNotice(`Replaced previous mix with "${State.basePack.name}" — press ↶ or Ctrl+Z anytime to undo.`, null, 4500);
+            async function applyCustomTilesAsset({ url, img, label }) {
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                const packName = label ? `Custom (${label})` : 'Custom Tiles';
+                const customIdx = upsertCustomTilesPack({ name: packName, url, img });
+                State.presetBaseline = null;
+                State.basePackIndex = customIdx;
+
+                try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+                for (let y = 0; y < Config.ROWS; y++) {
+                    for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = customIdx;
+                }
+                State.customBaselineExtras = { ...State.extraAssignments };
+                if (url && !State.isLocalDataUrl(url)) {
+                    CanvasEngine.rebuildComposite();
+                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                    Storage.saveCachedUrlForHash(hash, url);
+                }
+                syncAllUI(true);
             }
-        }
 
-        async function applyCustomTilesAsset({ url, img, label }) {
-            if (RecolorBar.isToolMode) RecolorBar.close();
-            const packName = label ? `Custom (${label})` : 'Custom Tiles';
-            const customIdx = upsertCustomTilesPack({ name: packName, url, img });
-            State.presetBaseline = null;
-            State.basePackIndex = customIdx;
-
-            try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
-            for (let y = 0; y < Config.ROWS; y++) {
-                for (let x = 0; x < Config.COLS; x++) State.cellAssignments[`${x},${y}`] = customIdx;
-            }
-            State.customBaselineExtras = { ...State.extraAssignments };
-            if (url && !State.isLocalDataUrl(url)) {
-                CanvasEngine.rebuildComposite();
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                Storage.saveCachedUrlForHash(hash, url);
-            }
-            syncAllUI(true);
-        }
-
-        function filterBaseMenu(rawQuery) {
-            const q = (rawQuery || '').trim().toLowerCase();
-            baseItemsContainer.querySelectorAll('[data-action-opt="true"]').forEach(node => {
-                node.style.display = q ? 'none' : 'block';
-            });
-            baseItemsContainer.querySelectorAll('[data-section-hdr="true"]').forEach(node => { node.style.display = q ? 'none' : 'block'; });
-            let visibleCount = 0;
-            baseItemsContainer.querySelectorAll('[data-pack-opt="true"]').forEach(node => {
-                const match = node.dataset.nameLower.includes(q);
-                node.style.display = match ? 'block' : 'none';
-                if (match) visibleCount++;
-            });
-            const emptyNote = baseItemsContainer.querySelector('[data-empty-note="true"]');
-            if (emptyNote) emptyNote.style.display = visibleCount === 0 ? 'block' : 'none';
-            if (typeof StampMode !== 'undefined') StampMode.redrawConduit();
-        }
-
-        function syncBaseDropdownOptions() {
-            baseBtnText.textContent = State.activeBaselineName;
-            baseItemsContainer.innerHTML = '';
-
-            const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]', 'data-action-opt': 'true' }, {
-                padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ce68c',
-                borderBottom: '1px solid #444', marginBottom: '4px', cursor: 'pointer', userSelect: 'none'
-            });
-            customAssetOpt.addEventListener('mouseenter', () => { customAssetOpt.style.backgroundColor = '#253525'; });
-            customAssetOpt.addEventListener('mouseleave', () => { customAssetOpt.style.backgroundColor = 'transparent'; });
-            customAssetOpt.addEventListener('click', async e => {
-                e.stopPropagation();
-                setBaseMenuOpen(false);
-                const res = await Dialogs.openCustomAssetImportDialog({
-                    title: 'Load Custom tiles.png',
-                    expectedFiles: ['tiles.png']
+            function filterBaseMenu(rawQuery) {
+                const q = (rawQuery || '').trim().toLowerCase();
+                baseItemsContainer.querySelectorAll('[data-action-opt="true"]').forEach(node => {
+                    node.style.display = q ? 'none' : 'block';
                 });
-                if (res) await applyCustomTilesAsset(res);
-            });
-            baseItemsContainer.appendChild(customAssetOpt);
+                baseItemsContainer.querySelectorAll('[data-section-hdr="true"]').forEach(node => { node.style.display = q ? 'none' : 'block'; });
+                let visibleCount = 0;
+                baseItemsContainer.querySelectorAll('[data-pack-opt="true"]').forEach(node => {
+                    const match = node.dataset.nameLower.includes(q);
+                    node.style.display = match ? 'block' : 'none';
+                    if (match) visibleCount++;
+                });
+                const emptyNote = baseItemsContainer.querySelector('[data-empty-note="true"]');
+                if (emptyNote) emptyNote.style.display = visibleCount === 0 ? 'block' : 'none';
+                if (typeof StampMode !== 'undefined') StampMode.redrawConduit();
+            }
 
-            const studioEntries = [];
-            const standardEntries = [];
-            State.packs.forEach((p, idx) => {
-                if (p.slug?.startsWith('studio_')) studioEntries.push({ p, idx });
-                else standardEntries.push({ p, idx });
-            });
+            function syncBaseDropdownOptions() {
+                baseBtnText.textContent = State.activeBaselineName;
+                baseItemsContainer.innerHTML = '';
 
-            const renderPackOption = ({ p, idx }, isStudio = false) => {
-                const isCurrent = idx === State.basePackIndex && !State.presetBaseline;
-                const opt = el('div', {
-                    text: isCurrent ? `${p.name} (Current)` : p.name,
-                    'data-current': String(isCurrent),
-                    'data-pack-opt': 'true',
-                    'data-name-lower': p.name.toLowerCase()
+                const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]', 'data-action-opt': 'true' }, {
+                    padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ce68c',
+                    borderBottom: '1px solid #444', marginBottom: '4px', cursor: 'pointer', userSelect: 'none'
+                });
+                customAssetOpt.addEventListener('mouseenter', () => { customAssetOpt.style.backgroundColor = '#253525'; });
+                customAssetOpt.addEventListener('mouseleave', () => { customAssetOpt.style.backgroundColor = 'transparent'; });
+                customAssetOpt.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    setBaseMenuOpen(false);
+                    const res = await Dialogs.openCustomAssetImportDialog({
+                        title: 'Load Custom tiles.png',
+                        expectedFiles: ['tiles.png']
+                    });
+                    if (res) await applyCustomTilesAsset(res);
+                });
+                baseItemsContainer.appendChild(customAssetOpt);
+
+                const studioEntries = [];
+                const standardEntries = [];
+                State.packs.forEach((p, idx) => {
+                    if (p.slug?.startsWith('studio_')) studioEntries.push({ p, idx });
+                    else standardEntries.push({ p, idx });
+                });
+
+                const renderPackOption = ({ p, idx }, isStudio = false) => {
+                    const isCurrent = idx === State.basePackIndex && !State.presetBaseline;
+                    const opt = el('div', {
+                        text: isCurrent ? `${p.name} (Current)` : p.name,
+                        'data-current': String(isCurrent),
+                        'data-pack-opt': 'true',
+                        'data-name-lower': p.name.toLowerCase()
+                    }, {
+                        padding: '6px 10px', fontSize: '12px',
+                        color: isCurrent ? '#777' : (isStudio ? '#80f6ff' : '#eee'),
+                        backgroundColor: isCurrent ? '#1b1b1b' : 'transparent',
+                        cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
+                    });
+                    if (!isCurrent) {
+                        opt.addEventListener('mouseenter', () => { opt.style.backgroundColor = isStudio ? '#182b33' : '#333'; });
+                        opt.addEventListener('mouseleave', () => { opt.style.backgroundColor = 'transparent'; });
+                        opt.addEventListener('click', e => { e.stopPropagation(); selectBasePack(idx); });
+                    }
+                    baseItemsContainer.appendChild(opt);
+                };
+
+                if (studioEntries.length > 0) {
+                    baseItemsContainer.appendChild(el('div', {
+                        text: 'STUDIO BASES',
+                        'data-section-hdr': 'true'
+                    }, {
+                        padding: '4px 10px 2px 10px', fontSize: '9.5px', fontWeight: '800',
+                        letterSpacing: '0.7px', color: '#80f6ff', opacity: '0.85', userSelect: 'none'
+                    }));
+                    studioEntries.forEach(item => renderPackOption(item, true));
+                }
+
+                const importOpt = el('div', {
+                    text: '[Load from Profile]',
+                    'data-action-opt': 'true',
+                    'data-profile-import': 'true'
                 }, {
-                    padding: '6px 10px', fontSize: '12px',
-                    color: isCurrent ? '#777' : (isStudio ? '#80f6ff' : '#eee'),
-                    backgroundColor: isCurrent ? '#1b1b1b' : 'transparent',
-                    cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
+                    padding: '6px 10px', marginTop: '4px', borderTop: '1px solid #333',
+                    fontSize: '12px', fontWeight: '600', color: '#8ecae6',
+                    cursor: 'pointer', userSelect: 'none'
                 });
-                if (!isCurrent) {
-                    opt.addEventListener('mouseenter', () => { opt.style.backgroundColor = isStudio ? '#182b33' : '#333'; });
-                    opt.addEventListener('mouseleave', () => { opt.style.backgroundColor = 'transparent'; });
-                    opt.addEventListener('click', e => { e.stopPropagation(); selectBasePack(idx); });
+                importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
+                importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
+                importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
+                baseItemsContainer.appendChild(importOpt);
+
+                if (studioEntries.length > 0) {
+                    baseItemsContainer.appendChild(el('div', {
+                        text: 'TAGPRO PACKS',
+                        'data-section-hdr': 'true'
+                    }, {
+                        padding: '6px 10px 2px 10px', marginTop: '2px', borderTop: '1px solid #333',
+                        fontSize: '9.5px', fontWeight: '800', letterSpacing: '0.7px',
+                        color: '#9aa2b8', opacity: '0.85', userSelect: 'none'
+                    }));
                 }
-                baseItemsContainer.appendChild(opt);
+                standardEntries.forEach(item => renderPackOption(item, false));
+
+                baseItemsContainer.appendChild(el('div', {
+                    text: 'No matching packs',
+                    'data-empty-note': 'true'
+                }, {
+                    display: 'none', padding: '8px 10px', fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center'
+                }));
+            }
+
+            let endGripSwipe = null;
+            let lastPreviewPointer = null;
+            baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
+            const onDocClickCloseBase = e => { if (isBaseMenuOpen && !baseDropdownWrap.contains(e.target)) setBaseMenuOpen(false); };
+            const onWinBlurCloseBase = () => {
+                if (isBaseMenuOpen) setBaseMenuOpen(false);
+                if (typeof endGripSwipe === 'function') endGripSwipe();
+                if (State.previewHoveredTarget) {
+                    State.previewHoveredTarget = null;
+                    MapPreview.setHoveredTile(null);
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                }
+                if (State.isAltHeld || State.isShiftHeld) {
+                    State.isAltHeld = false;
+                    State.isShiftHeld = false;
+                    syncApplyExportButtonLabel();
+                    RecolorBar.syncCursors();
+                }
+            };
+            document.addEventListener('click', onDocClickCloseBase);
+            window.addEventListener('blur', onWinBlurCloseBase);
+
+            const baseDropdownWrap = el('div', {}, { position: 'relative', display: 'inline-block' }, [baseBtn, baseMenu]);
+            const browseBaseBtn = el('button', {
+                type: 'button',
+                className: 'tp-btn',
+                text: '▦',
+                title: 'Browse Base packs visually'
+            }, {
+                height: '24px',
+                boxSizing: 'border-box',
+                padding: '0 8px',
+                fontSize: '12px',
+                lineHeight: '1',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#ffd700',
+                borderColor: '#555',
+                borderRadius: '0 4px 4px 0',
+                marginLeft: '-1px'
+            });
+            browseBaseBtn.addEventListener('click', e => {
+                e.stopPropagation();
+                setBaseMenuOpen(false);
+                Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: false, onEnterStampMode: StampMode.enter });
+            });
+
+            const baseWrapper = el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
+                el('span', { text: 'Base:' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
+                el('div', {}, { display: 'inline-flex', alignItems: 'stretch' }, [baseDropdownWrap, browseBaseBtn])
+            ]);
+            syncBaseDropdownOptions();
+
+            const resetBtn = el('button', {
+                className: 'tp-btn tp-btn-danger',
+                text: 'Reset...',
+                title: 'Choose which categories to revert back to the current Base pack'
+            });
+            const undoBtn = el('button', { className: 'tp-btn', text: '↶', title: 'Undo (Ctrl+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
+            const redoBtn = el('button', { className: 'tp-btn', text: '↷', title: 'Redo (Ctrl+Y / Ctrl+Shift+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
+            const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save/Import your favorite packs' }, {
+                height: '24px', boxSizing: 'border-box', padding: '0 9px', lineHeight: '1', display: 'inline-flex', alignItems: 'center'
+            });
+            const applyExportBtn = el('button', {
+                className: 'tp-btn tp-btn-green',
+                text: 'Apply →',
+                title: 'Apply pack to TagPro Profile or download files • Shift + Click to instantly download .zip'
+            }, {
+                minWidth: '78px',
+                textAlign: 'center',
+                padding: '5px 11px',
+                fontWeight: '700',
+                border: '1px solid #74cf78',
+                boxShadow: '0 0 10px rgba(46, 125, 50, 0.4), inset 2px 3px 5px rgba(0, 34, 4, 0.68), inset -1px -1px 0 rgba(165, 248, 170, 0.3)',
+                whiteSpace: 'nowrap'
+            });
+
+            const makeLedUnit = (label, title) => {
+                const dot = el('span', { className: 'tp-led-dot' });
+                const row = el('div', { className: 'tp-led-row', title }, {}, [
+                    dot,
+                    el('span', { className: 'tp-led-label', text: label })
+                ]);
+                return { dot, row };
             };
 
-            if (studioEntries.length > 0) {
-                baseItemsContainer.appendChild(el('div', {
-                    text: 'STUDIO BASES',
-                    'data-section-hdr': 'true'
-                }, {
-                    padding: '4px 10px 2px 10px', fontSize: '9.5px', fontWeight: '800',
-                    letterSpacing: '0.7px', color: '#80f6ff', opacity: '0.85', userSelect: 'none'
-                }));
-                studioEntries.forEach(item => renderPackOption(item, true));
-            }
+            const ledPwr = makeLedUnit('PWR', 'PWR: Workshop active');
+            ledPwr.dot.classList.add('is-red');
+            const ledMod = makeLedUnit('MOD', 'MOD: Lit amber when mix differs from Base pack');
+            const ledHost = makeLedUnit('HOST', 'HOST: Green when all assets have URLs, amber when upload needed');
+            const ledSync = makeLedUnit('SYNC', 'SYNC: Flashes cyan when state saves or syncs');
+            const ledBank = el('div', { className: 'tp-led-housing' }, {}, [ledPwr.row, ledMod.row, ledHost.row, ledSync.row]);
 
-            const importOpt = el('div', {
-                text: '[Load from Profile]',
-                'data-action-opt': 'true',
-                'data-profile-import': 'true'
-            }, {
-                padding: '6px 10px', marginTop: '4px', borderTop: '1px solid #333',
-                fontSize: '12px', fontWeight: '600', color: '#8ecae6',
-                cursor: 'pointer', userSelect: 'none'
-            });
-            importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
-            importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
-            importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
-            baseItemsContainer.appendChild(importOpt);
+            let syncLedTimer = null;
+            const pulseSyncLed = () => {
+                ledSync.dot.classList.add('is-cyan');
+                if (syncLedTimer) clearTimeout(syncLedTimer);
+                syncLedTimer = setTimeout(() => ledSync.dot.classList.remove('is-cyan'), 360);
+            };
 
-            if (studioEntries.length > 0) {
-                baseItemsContainer.appendChild(el('div', {
-                    text: 'TAGPRO PACKS',
-                    'data-section-hdr': 'true'
-                }, {
-                    padding: '6px 10px 2px 10px', marginTop: '2px', borderTop: '1px solid #333',
-                    fontSize: '9.5px', fontWeight: '800', letterSpacing: '0.7px',
-                    color: '#9aa2b8', opacity: '0.85', userSelect: 'none'
-                }));
-            }
-            standardEntries.forEach(item => renderPackOption(item, false));
+            const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
+            let matchedTilesUrl = null;
+            let hashCheckSeq = 0;
 
-            baseItemsContainer.appendChild(el('div', {
-                text: 'No matching packs',
-                'data-empty-note': 'true'
-            }, {
-                display: 'none', padding: '8px 10px', fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center'
-            }));
-        }
-
-        let endGripSwipe = null;
-        let lastPreviewPointer = null;
-        baseBtn.addEventListener('click', e => { e.stopPropagation(); setBaseMenuOpen(!isBaseMenuOpen); });
-        const onDocClickCloseBase = e => { if (isBaseMenuOpen && !baseDropdownWrap.contains(e.target)) setBaseMenuOpen(false); };
-        const onWinBlurCloseBase = () => {
-            if (isBaseMenuOpen) setBaseMenuOpen(false);
-            if (typeof endGripSwipe === 'function') endGripSwipe();
-            if (State.previewHoveredTarget) {
-                State.previewHoveredTarget = null;
-                MapPreview.setHoveredTile(null);
+            CanvasEngine.setOnCustomImgLoaded(() => {
                 redrawMainCanvas();
-                refreshAnimHighlights();
-            }
-            if (State.isAltHeld || State.isShiftHeld) {
-                State.isAltHeld = false;
-                State.isShiftHeld = false;
-                syncApplyExportButtonLabel();
-                RecolorBar.syncCursors();
-            }
-        };
-        document.addEventListener('click', onDocClickCloseBase);
-        window.addEventListener('blur', onWinBlurCloseBase);
-
-        const baseDropdownWrap = el('div', {}, { position: 'relative', display: 'inline-block' }, [baseBtn, baseMenu]);
-        const browseBaseBtn = el('button', {
-            type: 'button',
-            className: 'tp-btn',
-            text: '▦',
-            title: 'Browse Base packs visually'
-        }, {
-            height: '24px',
-            boxSizing: 'border-box',
-            padding: '0 8px',
-            fontSize: '12px',
-            lineHeight: '1',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#ffd700',
-            borderColor: '#555',
-            borderRadius: '0 4px 4px 0',
-            marginLeft: '-1px'
-        });
-        browseBaseBtn.addEventListener('click', e => {
-            e.stopPropagation();
-            setBaseMenuOpen(false);
-            Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: false, onEnterStampMode: StampMode.enter });
-        });
-
-        const baseWrapper = el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px' }, [
-            el('span', { text: 'Base:' }, { fontSize: '12px', fontWeight: '600', color: '#bbb' }),
-            el('div', {}, { display: 'inline-flex', alignItems: 'stretch' }, [baseDropdownWrap, browseBaseBtn])
-        ]);
-        syncBaseDropdownOptions();
-
-        const resetBtn = el('button', {
-            className: 'tp-btn tp-btn-danger',
-            text: 'Reset...',
-            title: 'Choose which categories to revert back to the current Base pack'
-        });
-        const undoBtn = el('button', { className: 'tp-btn', text: '↶', title: 'Undo (Ctrl+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
-        const redoBtn = el('button', { className: 'tp-btn', text: '↷', title: 'Redo (Ctrl+Y / Ctrl+Shift+Z)' }, { padding: '5px 9px', fontSize: '13px', fontWeight: '700', lineHeight: '1' });
-        const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save/Import your favorite packs' }, {
-            height: '24px', boxSizing: 'border-box', padding: '0 9px', lineHeight: '1', display: 'inline-flex', alignItems: 'center'
-        });
-        const applyExportBtn = el('button', {
-            className: 'tp-btn tp-btn-green',
-            text: 'Apply →',
-            title: 'Apply pack to TagPro Profile or download files • Shift + Click to instantly download .zip'
-        }, {
-            minWidth: '78px',
-            textAlign: 'center',
-            padding: '5px 11px',
-            fontWeight: '700',
-            border: '1px solid #74cf78',
-            boxShadow: '0 0 10px rgba(46, 125, 50, 0.4), inset 2px 3px 5px rgba(0, 34, 4, 0.68), inset -1px -1px 0 rgba(165, 248, 170, 0.3)',
-            whiteSpace: 'nowrap'
-        });
-
-        const makeLedUnit = (label, title) => {
-            const dot = el('span', { className: 'tp-led-dot' });
-            const row = el('div', { className: 'tp-led-row', title }, {}, [
-                dot,
-                el('span', { className: 'tp-led-label', text: label })
-            ]);
-            return { dot, row };
-        };
-
-        const ledPwr = makeLedUnit('PWR', 'PWR: Workshop active');
-        ledPwr.dot.classList.add('is-red');
-        const ledMod = makeLedUnit('MOD', 'MOD: Lit amber when mix differs from Base pack');
-        const ledHost = makeLedUnit('HOST', 'HOST: Green when all assets have URLs, amber when upload needed');
-        const ledSync = makeLedUnit('SYNC', 'SYNC: Flashes cyan when state saves or syncs');
-        const ledBank = el('div', { className: 'tp-led-housing' }, {}, [ledPwr.row, ledMod.row, ledHost.row, ledSync.row]);
-
-        let syncLedTimer = null;
-        const pulseSyncLed = () => {
-            ledSync.dot.classList.add('is-cyan');
-            if (syncLedTimer) clearTimeout(syncLedTimer);
-            syncLedTimer = setTimeout(() => ledSync.dot.classList.remove('is-cyan'), 360);
-        };
-
-        const uploadStatusPill = el('span', { className: 'tp-status-pill tp-status-ready' });
-        let matchedTilesUrl = null;
-        let hashCheckSeq = 0;
-
-        CanvasEngine.setOnCustomImgLoaded(() => {
-            redrawMainCanvas();
-            syncUploadStatusPill();
-        });
-        CanvasEngine.setOnCompositeRebuilt(() => {
-            MapPreview.invalidate();
-            if (isPreviewOpen && !MapPreview.isAnimating) MapPreview.render();
-        });
-
-        async function syncUploadStatusPill() {
-            const seq = ++hashCheckSeq;
-            const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
-            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
-            const tilesNeedCheck = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
-            const localExtras = Config.ALL_EXTRA_ITEMS.filter(it => {
-                const v = State.extraAssignments[it.file];
-                if (State.isLocalDataUrl(v)) return true;
-                if (typeof v === 'number' && State.packs[v]?.slug?.startsWith('studio_')) {
-                    return Boolean(State.packs[v]?.extras?.[it.file]);
-                }
-                return false;
+                syncUploadStatusPill();
+            });
+            CanvasEngine.setOnCompositeRebuilt(() => {
+                MapPreview.invalidate();
+                if (isPreviewOpen && !MapPreview.isAnimating) MapPreview.render();
             });
 
-            matchedTilesUrl = null;
-            const unhostedFiles = [];
+            async function syncUploadStatusPill() {
+                const seq = ++hashCheckSeq;
+                const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
+                const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+                const tilesNeedCheck = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
+                const localExtras = Config.ALL_EXTRA_ITEMS.filter(it => {
+                    const v = State.extraAssignments[it.file];
+                    if (State.isLocalDataUrl(v)) return true;
+                    if (typeof v === 'number' && State.packs[v]?.slug?.startsWith('studio_')) {
+                        return Boolean(State.packs[v]?.extras?.[it.file]);
+                    }
+                    return false;
+                });
 
-            if (tilesNeedCheck) {
-                const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                if (seq !== hashCheckSeq) return;
-                matchedTilesUrl = Storage.getCachedUrlForHash(hash);
-                if (!matchedTilesUrl && State.presetBaseline?.name) {
-                    const rs = Dialogs.getResetCategoryStatus();
-                    if (!rs.walls && !rs.elements) {
-                        const matchedPreset = Storage.getPresets().find(p => !p.sampleId && p.name === State.presetBaseline.name && p.customTilesUrl && !State.isLocalDataUrl(p.customTilesUrl));
-                        if (matchedPreset) {
-                            matchedTilesUrl = matchedPreset.customTilesUrl;
-                            if (hash) Storage.saveCachedUrlForHash(hash, matchedTilesUrl);
+                matchedTilesUrl = null;
+                const unhostedFiles = [];
+
+                if (tilesNeedCheck) {
+                    const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                    if (seq !== hashCheckSeq) return;
+                    matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+                    if (!matchedTilesUrl && State.presetBaseline?.name) {
+                        const rs = Dialogs.getResetCategoryStatus();
+                        if (!rs.walls && !rs.elements) {
+                            const matchedPreset = Storage.getPresets().find(p => !p.sampleId && p.name === State.presetBaseline.name && p.customTilesUrl && !State.isLocalDataUrl(p.customTilesUrl));
+                            if (matchedPreset) {
+                                matchedTilesUrl = matchedPreset.customTilesUrl;
+                                if (hash) Storage.saveCachedUrlForHash(hash, matchedTilesUrl);
+                            }
                         }
                     }
+                    if (matchedTilesUrl) {
+                        await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
+                    } else {
+                        unhostedFiles.push('tiles.png');
+                    }
                 }
-                if (matchedTilesUrl) {
-                    await Storage.upgradeMatchingPresetWithUrl(matchedTilesUrl);
-                } else {
-                    unhostedFiles.push('tiles.png');
-                }
-            }
 
-            for (const item of localExtras) {
-                const v = State.extraAssignments[item.file];
-                const srcUrl = typeof v === 'number' ? State.packs[v]?.extras?.[item.file]?.src : v;
-                const img = await ImageLoader.loadExternalCORS(srcUrl);
-                if (seq !== hashCheckSeq) return;
-                if (!img) {
-                    unhostedFiles.push(item.file);
-                    continue;
+                for (const item of localExtras) {
+                    const v = State.extraAssignments[item.file];
+                    const srcUrl = typeof v === 'number' ? State.packs[v]?.extras?.[item.file]?.src : v;
+                    const img = await ImageLoader.loadExternalCORS(srcUrl);
+                    if (seq !== hashCheckSeq) return;
+                    if (!img) {
+                        unhostedFiles.push(item.file);
+                        continue;
+                    }
+                    const c = document.createElement('canvas');
+                    c.width = img.naturalWidth || img.width;
+                    c.height = img.naturalHeight || img.height;
+                    c.getContext('2d').drawImage(img, 0, 0);
+                    const hash = await Storage.computeCanvasHash(c);
+                    if (seq !== hashCheckSeq) return;
+                    if (!Storage.getCachedUrlForHash(hash)) {
+                        unhostedFiles.push(item.file);
+                    }
                 }
-                const c = document.createElement('canvas');
-                c.width = img.naturalWidth || img.width;
-                c.height = img.naturalHeight || img.height;
-                c.getContext('2d').drawImage(img, 0, 0);
-                const hash = await Storage.computeCanvasHash(c);
-                if (seq !== hashCheckSeq) return;
-                if (!Storage.getCachedUrlForHash(hash)) {
-                    unhostedFiles.push(item.file);
-                }
-            }
 
-            if (unhostedFiles.length > 0) {
-                const canAuto = typeof GM_xmlhttpRequest === 'function';
-                ledHost.dot.classList.remove('is-green');
-                ledHost.dot.classList.add('is-amber');
-                uploadStatusPill.className = 'tp-status-pill tp-status-upload';
-                uploadStatusPill.textContent = unhostedFiles.length === 1
-                    ? `⚠ ${unhostedFiles[0]}\nneeds upload`
+                uploadStatusPill.style.color = '';
+                uploadStatusPill.style.borderColor = '';
+                if (unhostedFiles.length > 0) {
+                    const canAuto = typeof GM_xmlhttpRequest === 'function';
+                    ledHost.dot.classList.remove('is-green');
+                    ledHost.dot.classList.add('is-amber');
+                    uploadStatusPill.className = 'tp-status-pill tp-status-upload';
+                    uploadStatusPill.textContent = unhostedFiles.length === 1
+                        ? `⚠ ${unhostedFiles[0]}\nneeds upload`
                     : `⚠ ${unhostedFiles.length} files\nneed upload`;
-                uploadStatusPill.title = canAuto
-                    ? `Ready for 1-click auto-upload via Catbox.moe: ${unhostedFiles.join(', ')}`
+                    uploadStatusPill.title = canAuto
+                        ? `Ready for 1-click auto-upload via Catbox.moe: ${unhostedFiles.join(', ')}`
                     : `Needs hosted URL in Apply / Export...: ${unhostedFiles.join(', ')}`;
-                applyExportBtn.dataset.defaultLabel = canAuto ? '☁ Apply' : 'Apply / Export...';
-                applyExportBtn.title = canAuto
-                    ? 'Auto-upload modified files & apply to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) for Export / Manual URLs'
-                : 'Open Apply & Export screen to host modified files • Right-Click (or Shift/Alt+Click) anytime';
-                syncApplyExportButtonLabel();
-                return;
-            }
+                    applyExportBtn.dataset.defaultLabel = canAuto ? '☁ Apply' : 'Apply / Export...';
+                    applyExportBtn.title = canAuto
+                        ? 'Auto-upload modified files & apply to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) for Export / Manual URLs'
+                    : 'Open Apply & Export screen to host modified files • Right-Click (or Shift/Alt+Click) anytime';
+                    syncApplyExportButtonLabel();
+                    return;
+                }
 
-            ledHost.dot.classList.remove('is-amber');
-            ledHost.dot.classList.add('is-green');
-            uploadStatusPill.className = 'tp-status-pill tp-status-ready';
-            uploadStatusPill.textContent = '✓ All assets\nready to apply';
-            uploadStatusPill.title = matchedTilesUrl
-                ? `Hosted URL linked (${matchedTilesUrl}) — Click to apply in 1 click.`
+                ledHost.dot.classList.remove('is-amber');
+                ledHost.dot.classList.add('is-green');
+                uploadStatusPill.className = 'tp-status-pill tp-status-ready';
+                uploadStatusPill.textContent = '✓ All assets\nready to apply';
+                uploadStatusPill.title = matchedTilesUrl
+                    ? `Hosted URL linked (${matchedTilesUrl}) — Click to apply in 1 click.`
                 : 'All active files already have direct URLs — Click to apply in 1 click.';
-            applyExportBtn.dataset.defaultLabel = 'Apply →';
-            applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
-            syncApplyExportButtonLabel();
-        }
-
-        let isPoweringOff = false;
-        let isGuardOpen = false;
-        let guardAutoCloseTimer = null;
-
-        const triggerPowerOff = () => {
-            if (isPoweringOff) return;
-            isPoweringOff = true;
-            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
-
-            if (!isGuardOpen) {
-                isGuardOpen = true;
-                safetyCover.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)';
-                safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
+                applyExportBtn.dataset.defaultLabel = 'Apply →';
+                applyExportBtn.title = 'Apply directly to TagPro Profile in 1 click • Right-Click (or Shift/Alt+Click) to Export / Download files';
+                syncApplyExportButtonLabel();
             }
 
-            rockerInner.style.transition = 'transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease';
-            rockerInner.style.transform = 'perspective(90px) rotateX(-16deg) translateY(2px)';
-            rockerInner.style.backgroundImage = 'linear-gradient(180deg, #691414 0%, #992222 46%, #d94848 100%)';
-            rockerInner.style.boxShadow = 'inset 0 -3px 5px rgba(255, 175, 175, 0.3), inset 0 5px 8px rgba(0, 0, 0, 0.88)';
+            let isPoweringOff = false;
+            let isGuardOpen = false;
+            let guardAutoCloseTimer = null;
 
-            ledPwr.dot.classList.remove('is-red');
-            ledMod.dot.classList.remove('is-amber');
-            ledHost.dot.classList.remove('is-green', 'is-amber');
-            ledSync.dot.classList.remove('is-cyan');
-            modeLightFill.style.transition = 'none';
-            modeLightFill.style.opacity = '0';
-            recolorTapFill.style.transition = 'none';
-            recolorTapFill.style.opacity = '0';
-            modeLightStrip.style.backgroundColor = '#111318';
-            modeLightStrip.style.boxShadow = 'inset 0 1px 2px rgba(0, 0, 0, 0.95)';
-            recolorStripTap.style.backgroundColor = '#111318';
-            recolorStripTap.style.boxShadow = 'inset 0 1px 2px rgba(0, 0, 0, 0.95)';
-            StampMode.redrawConduit();
+            const triggerPowerOff = () => {
+                if (isPoweringOff) return;
+                isPoweringOff = true;
+                if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
 
-            MapPreview.setAnimating(false);
-            document.querySelectorAll('.tp-mixer-anim-active').forEach(node => {
-                node.style.animationPlayState = 'paused';
+                if (!isGuardOpen) {
+                    isGuardOpen = true;
+                    safetyCover.style.transition = 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1)';
+                    safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
+                }
+
+                rockerInner.style.transition = 'transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease';
+                rockerInner.style.transform = 'perspective(90px) rotateX(-16deg) translateY(2px)';
+                rockerInner.style.backgroundImage = 'linear-gradient(180deg, #691414 0%, #992222 46%, #d94848 100%)';
+                rockerInner.style.boxShadow = 'inset 0 -3px 5px rgba(255, 175, 175, 0.3), inset 0 5px 8px rgba(0, 0, 0, 0.88)';
+
+                ledPwr.dot.classList.remove('is-red');
+                ledMod.dot.classList.remove('is-amber');
+                ledHost.dot.classList.remove('is-green', 'is-amber');
+                ledSync.dot.classList.remove('is-cyan');
+                modeLightFill.style.transition = 'none';
+                modeLightFill.style.opacity = '0';
+                recolorTapFill.style.transition = 'none';
+                recolorTapFill.style.opacity = '0';
+                modeLightStrip.style.backgroundColor = '#111318';
+                modeLightStrip.style.boxShadow = 'inset 0 1px 2px rgba(0, 0, 0, 0.95)';
+                recolorStripTap.style.backgroundColor = '#111318';
+                recolorStripTap.style.boxShadow = 'inset 0 1px 2px rgba(0, 0, 0, 0.95)';
+                StampMode.redrawConduit();
+
+                MapPreview.setAnimating(false);
+                document.querySelectorAll('.tp-mixer-anim-active').forEach(node => {
+                    node.style.animationPlayState = 'paused';
+                });
+
+                uploadStatusPill.textContent = '⚠ PWR LOSS\nSHUTTING DOWN';
+                uploadStatusPill.classList.add('tp-lcd-poweroff');
+                footerLegend.classList.add('tp-lcd-poweroff');
+
+                const hadSideDrawerOpen = isPreviewOpen || StampMode.isActive;
+                if (StampMode.isActive) {
+                    StampMode.exit();
+                }
+                if (isPreviewOpen) {
+                    rightPreviewPane.style.transition = 'max-width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.12s ease 0.10s';
+                    rightPreviewPane.style.maxWidth = '0px';
+                    rightPreviewPane.style.opacity = '0';
+                    rightPreviewPane.style.pointerEvents = 'none';
+                    gripChevron.textContent = '▸';
+                }
+
+                const collapseDelay = hadSideDrawerOpen ? 220 : 130;
+                if (hadSideDrawerOpen) {
+                    StampMode.syncLayout(isInspectMode);
+                }
+                setTimeout(() => {
+                    const asmR = workshopAssembly.getBoundingClientRect();
+                    const wireEl = document.getElementById('tp-stamp-wire-svg');
+                    if (wireEl && asmR.width && asmR.height) {
+                        const cx = Math.round(asmR.left + asmR.width * 0.5);
+                        const cy = Math.round(asmR.top + asmR.height * 0.5);
+                        wireEl.style.transformOrigin = `${cx}px ${cy}px`;
+                    }
+                    workshopAssembly.classList.add('tp-crt-poweroff');
+                    wireEl?.classList.add('tp-crt-poweroff');
+                }, collapseDelay);
+
+                setTimeout(() => cleanupModal(), collapseDelay + 430);
+            };
+
+            const rockerInner = el('div', {}, {
+                width: '100%',
+                height: '100%',
+                borderRadius: '3px',
+                backgroundColor: '#a32424',
+                backgroundImage: 'linear-gradient(180deg, #de4c4c 0%, #9e2222 52%, #631212 100%)',
+                borderTop: '1px solid #f28585',
+                borderLeft: '1px solid #cf5757',
+                borderRight: '1px solid #450b0b',
+                borderBottom: '1px solid #300606',
+                boxShadow: 'inset 0 3px 4px rgba(255, 185, 185, 0.28), inset 0 -5px 8px rgba(0, 0, 0, 0.8), 0 2px 3px rgba(0, 0, 0, 0.75)',
+                transformOrigin: 'center center',
+                transform: 'perspective(90px) rotateX(14deg) translateY(-1.5px)',
+                transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, box-shadow 0.14s ease',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '4px 0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none'
+            }, [
+                el('span', {}, {
+                    width: '2px', height: '7px', borderRadius: '1px',
+                    backgroundColor: '#ffdede',
+                    boxShadow: '0 0 4px rgba(255, 180, 180, 0.85), 0 1px 1px rgba(0, 0, 0, 0.8)'
+                }),
+                el('div', {}, {
+                    width: '14px', height: '1px',
+                    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+                    boxShadow: '0 1px 0 rgba(255, 255, 255, 0.14)'
+                }),
+                el('span', {}, {
+                    width: '7px', height: '7px', borderRadius: '50%',
+                    border: '1.6px solid rgba(255, 215, 215, 0.72)',
+                    boxSizing: 'border-box'
+                })
+            ]);
+
+            const safetyCover = el('div', {}, {
+                position: 'absolute',
+                inset: '1px',
+                borderRadius: '4px',
+                backgroundColor: 'rgba(185, 32, 32, 0.46)',
+                backgroundImage: 'linear-gradient(155deg, rgba(255, 150, 150, 0.32) 0%, rgba(185, 28, 28, 0.42) 55%, rgba(95, 10, 10, 0.62) 100%)',
+                borderTop: '2px solid #4a4f5e',
+                borderLeft: '1px solid rgba(255, 165, 165, 0.55)',
+                borderRight: '1px solid rgba(90, 12, 12, 0.85)',
+                borderBottom: '1px solid rgba(70, 8, 8, 0.9)',
+                boxShadow: '0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.35)',
+                transformOrigin: 'top center',
+                transform: 'perspective(110px) rotateX(0deg)',
+                transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+                zIndex: '3'
+            }, [
+                el('div', {}, {
+                    height: '5px',
+                    background: 'linear-gradient(90deg, #2a2d36 0%, #7a8194 50%, #2a2d36 100%)',
+                    borderBottom: '1px solid #14161c'
+                }),
+                el('div', {}, {
+                    height: '5px',
+                    width: '100%',
+                    background: 'repeating-linear-gradient(-45deg, #ffd166 0px, #ffd166 3px, #16181f 3px, #16181f 6px)',
+                    borderTop: '1px solid rgba(0, 0, 0, 0.75)',
+                    opacity: '0.92'
+                })
+            ]);
+
+            const setGuardOpen = open => {
+                if (isPoweringOff) return;
+                isGuardOpen = open;
+                if (guardAutoCloseTimer) {
+                    clearTimeout(guardAutoCloseTimer);
+                    guardAutoCloseTimer = null;
+                }
+                safetyCover.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+                safetyCover.style.pointerEvents = open ? 'auto' : 'none';
+                if (open) {
+                    safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
+                    closeBtn.title = 'ARMED: Click rocker to shut off • Click/drag raised guard to close';
+                    guardAutoCloseTimer = setTimeout(() => {
+                        if (!isPoweringOff) setGuardOpen(false);
+                    }, 4000);
+                } else {
+                    safetyCover.style.transform = 'perspective(110px) rotateX(0deg)';
+                    closeBtn.title = 'Safety Guard: Click or drag UP to open (Esc)';
+                }
+            };
+
+            const closeBtn = el('button', {
+                type: 'button',
+                title: 'Safety Guard: Click or drag UP to open (Esc)'
+            }, {
+                position: 'relative',
+                width: '26px',
+                alignSelf: 'stretch',
+                padding: '2px',
+                backgroundColor: '#0e1014',
+                borderTop: '1px solid #16181f',
+                borderLeft: '1px solid #16181f',
+                borderRight: '1px solid #4e5466',
+                borderBottom: '1px solid #4e5466',
+                borderRadius: '5px',
+                boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.12)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'stretch',
+                justifyContent: 'center',
+                flexShrink: '0',
+                outline: 'none',
+                touchAction: 'none',
+                overflow: 'visible'
+            }, [rockerInner, safetyCover]);
+
+            let switchDrag = null;
+            closeBtn.addEventListener('pointerdown', e => {
+                if (e.button !== 0 || isPoweringOff) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
+
+                const rect = closeBtn.getBoundingClientRect();
+                const relY = e.clientY - rect.top;
+                let stage = 'guard-open';
+                if (isGuardOpen) {
+                    stage = (e.target === safetyCover || safetyCover.contains(e.target) || relY <= 15)
+                        ? 'guard-close'
+                    : 'rocker';
+                }
+
+                switchDrag = { startY: e.clientY, dragged: false, stage, ratio: 0 };
+                if (stage === 'rocker') {
+                    rockerInner.style.transition = 'transform 0.08s ease';
+                    rockerInner.style.transform = 'perspective(90px) rotateX(4deg) translateY(0px)';
+                } else {
+                    safetyCover.style.transition = 'none';
+                }
+                closeBtn.style.cursor = 'grabbing';
+                closeBtn.setPointerCapture(e.pointerId);
             });
 
-            uploadStatusPill.textContent = '⚠ PWR LOSS\nSHUTTING DOWN';
-            uploadStatusPill.classList.add('tp-lcd-poweroff');
-            footerLegend.classList.add('tp-lcd-poweroff');
+            closeBtn.addEventListener('pointermove', e => {
+                if (!switchDrag || isPoweringOff) return;
+                const dy = e.clientY - switchDrag.startY;
+                if (Math.abs(dy) >= 4) switchDrag.dragged = true;
 
-            const hadSideDrawerOpen = isPreviewOpen || StampMode.isActive;
-            if (StampMode.isActive) {
-                StampMode.exit();
-            }
-            if (isPreviewOpen) {
-                rightPreviewPane.style.transition = 'max-width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.12s ease 0.10s';
-                rightPreviewPane.style.maxWidth = '0px';
-                rightPreviewPane.style.opacity = '0';
-                rightPreviewPane.style.pointerEvents = 'none';
-                gripChevron.textContent = '▸';
-            }
-
-            const collapseDelay = hadSideDrawerOpen ? 220 : 130;
-            if (hadSideDrawerOpen) {
-                StampMode.syncLayout(isInspectMode);
-            }
-            setTimeout(() => {
-                const asmR = workshopAssembly.getBoundingClientRect();
-                const wireEl = document.getElementById('tp-stamp-wire-svg');
-                if (wireEl && asmR.width && asmR.height) {
-                    const cx = Math.round(asmR.left + asmR.width * 0.5);
-                    const cy = Math.round(asmR.top + asmR.height * 0.5);
-                    wireEl.style.transformOrigin = `${cx}px ${cy}px`;
-                }
-                workshopAssembly.classList.add('tp-crt-poweroff');
-                wireEl?.classList.add('tp-crt-poweroff');
-            }, collapseDelay);
-
-            setTimeout(() => cleanupModal(), collapseDelay + 430);
-        };
-
-        const rockerInner = el('div', {}, {
-            width: '100%',
-            height: '100%',
-            borderRadius: '3px',
-            backgroundColor: '#a32424',
-            backgroundImage: 'linear-gradient(180deg, #de4c4c 0%, #9e2222 52%, #631212 100%)',
-            borderTop: '1px solid #f28585',
-            borderLeft: '1px solid #cf5757',
-            borderRight: '1px solid #450b0b',
-            borderBottom: '1px solid #300606',
-            boxShadow: 'inset 0 3px 4px rgba(255, 185, 185, 0.28), inset 0 -5px 8px rgba(0, 0, 0, 0.8), 0 2px 3px rgba(0, 0, 0, 0.75)',
-            transformOrigin: 'center center',
-            transform: 'perspective(90px) rotateX(14deg) translateY(-1.5px)',
-            transition: 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease, box-shadow 0.14s ease',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '4px 0',
-            boxSizing: 'border-box',
-            pointerEvents: 'none'
-        }, [
-            el('span', {}, {
-                width: '2px', height: '7px', borderRadius: '1px',
-                backgroundColor: '#ffdede',
-                boxShadow: '0 0 4px rgba(255, 180, 180, 0.85), 0 1px 1px rgba(0, 0, 0, 0.8)'
-            }),
-            el('div', {}, {
-                width: '14px', height: '1px',
-                backgroundColor: 'rgba(0, 0, 0, 0.45)',
-                boxShadow: '0 1px 0 rgba(255, 255, 255, 0.14)'
-            }),
-            el('span', {}, {
-                width: '7px', height: '7px', borderRadius: '50%',
-                border: '1.6px solid rgba(255, 215, 215, 0.72)',
-                boxSizing: 'border-box'
-            })
-        ]);
-
-        const safetyCover = el('div', {}, {
-            position: 'absolute',
-            inset: '1px',
-            borderRadius: '4px',
-            backgroundColor: 'rgba(185, 32, 32, 0.46)',
-            backgroundImage: 'linear-gradient(155deg, rgba(255, 150, 150, 0.32) 0%, rgba(185, 28, 28, 0.42) 55%, rgba(95, 10, 10, 0.62) 100%)',
-            borderTop: '2px solid #4a4f5e',
-            borderLeft: '1px solid rgba(255, 165, 165, 0.55)',
-            borderRight: '1px solid rgba(90, 12, 12, 0.85)',
-            borderBottom: '1px solid rgba(70, 8, 8, 0.9)',
-            boxShadow: '0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.35)',
-            transformOrigin: 'top center',
-            transform: 'perspective(110px) rotateX(0deg)',
-            transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            overflow: 'hidden',
-            pointerEvents: 'none',
-            zIndex: '3'
-        }, [
-            el('div', {}, {
-                height: '5px',
-                background: 'linear-gradient(90deg, #2a2d36 0%, #7a8194 50%, #2a2d36 100%)',
-                borderBottom: '1px solid #14161c'
-            }),
-            el('div', {}, {
-                height: '5px',
-                width: '100%',
-                background: 'repeating-linear-gradient(-45deg, #ffd166 0px, #ffd166 3px, #16181f 3px, #16181f 6px)',
-                borderTop: '1px solid rgba(0, 0, 0, 0.75)',
-                opacity: '0.92'
-            })
-        ]);
-
-        const setGuardOpen = open => {
-            if (isPoweringOff) return;
-            isGuardOpen = open;
-            if (guardAutoCloseTimer) {
-                clearTimeout(guardAutoCloseTimer);
-                guardAutoCloseTimer = null;
-            }
-            safetyCover.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
-            safetyCover.style.pointerEvents = open ? 'auto' : 'none';
-            if (open) {
-                safetyCover.style.transform = 'perspective(110px) rotateX(76deg)';
-                closeBtn.title = 'ARMED: Click rocker to shut off • Click/drag raised guard to close';
-                guardAutoCloseTimer = setTimeout(() => {
-                    if (!isPoweringOff) setGuardOpen(false);
-                }, 4000);
-            } else {
-                safetyCover.style.transform = 'perspective(110px) rotateX(0deg)';
-                closeBtn.title = 'Safety Guard: Click or drag UP to open (Esc)';
-            }
-        };
-
-        const closeBtn = el('button', {
-            type: 'button',
-            title: 'Safety Guard: Click or drag UP to open (Esc)'
-        }, {
-            position: 'relative',
-            width: '26px',
-            alignSelf: 'stretch',
-            padding: '2px',
-            backgroundColor: '#0e1014',
-            borderTop: '1px solid #16181f',
-            borderLeft: '1px solid #16181f',
-            borderRight: '1px solid #4e5466',
-            borderBottom: '1px solid #4e5466',
-            borderRadius: '5px',
-            boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.12)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'stretch',
-            justifyContent: 'center',
-            flexShrink: '0',
-            outline: 'none',
-            touchAction: 'none',
-            overflow: 'visible'
-        }, [rockerInner, safetyCover]);
-
-        let switchDrag = null;
-        closeBtn.addEventListener('pointerdown', e => {
-            if (e.button !== 0 || isPoweringOff) return;
-            e.preventDefault();
-            e.stopPropagation();
-            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
-
-            const rect = closeBtn.getBoundingClientRect();
-            const relY = e.clientY - rect.top;
-            let stage = 'guard-open';
-            if (isGuardOpen) {
-                stage = (e.target === safetyCover || safetyCover.contains(e.target) || relY <= 15)
-                    ? 'guard-close'
-                : 'rocker';
-            }
-
-            switchDrag = { startY: e.clientY, dragged: false, stage, ratio: 0 };
-            if (stage === 'rocker') {
-                rockerInner.style.transition = 'transform 0.08s ease';
-                rockerInner.style.transform = 'perspective(90px) rotateX(4deg) translateY(0px)';
-            } else {
-                safetyCover.style.transition = 'none';
-            }
-            closeBtn.style.cursor = 'grabbing';
-            closeBtn.setPointerCapture(e.pointerId);
-        });
-
-        closeBtn.addEventListener('pointermove', e => {
-            if (!switchDrag || isPoweringOff) return;
-            const dy = e.clientY - switchDrag.startY;
-            if (Math.abs(dy) >= 4) switchDrag.dragged = true;
-
-            if (switchDrag.stage === 'guard-open') {
-                const ratio = Math.max(0, Math.min(22, -dy)) / 22;
-                switchDrag.ratio = ratio;
-                safetyCover.style.transform = `perspective(110px) rotateX(${(ratio * 76).toFixed(1)}deg)`;
-                if (ratio >= 0.55) {
-                    switchDrag = null;
-                    if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
-                    closeBtn.style.cursor = 'pointer';
-                    setGuardOpen(true);
-                }
-            } else if (switchDrag.stage === 'guard-close') {
-                const ratio = Math.max(0, Math.min(22, dy)) / 22;
-                switchDrag.ratio = ratio;
-                const deg = 76 * (1 - ratio);
-                safetyCover.style.transform = `perspective(110px) rotateX(${deg.toFixed(1)}deg)`;
-                if (ratio >= 0.55) {
-                    switchDrag = null;
-                    if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
-                    closeBtn.style.cursor = 'pointer';
-                    setGuardOpen(false);
-                }
-            } else {
-                rockerInner.style.transition = 'none';
-                const ratio = Math.max(0, Math.min(20, dy)) / 20;
-                switchDrag.ratio = ratio;
-                const tiltDeg = 4 - ratio * 20;
-                const shiftY = ratio * 2;
-                rockerInner.style.transform = `perspective(90px) rotateX(${tiltDeg.toFixed(1)}deg) translateY(${shiftY.toFixed(1)}px)`;
-            }
-        });
-
-        const endSwitchPointer = e => {
-            if (!switchDrag) return;
-            if (e?.pointerId !== undefined && closeBtn.hasPointerCapture?.(e.pointerId)) {
-                closeBtn.releasePointerCapture(e.pointerId);
-            }
-            const { dragged, stage, ratio } = switchDrag;
-            switchDrag = null;
-            closeBtn.style.cursor = 'pointer';
-
-            if (stage === 'guard-open') {
-                setGuardOpen(!dragged);
-            } else if (stage === 'guard-close') {
-                setGuardOpen(dragged);
-            } else if (!isPoweringOff) {
-                const rect = closeBtn.getBoundingClientRect();
-                const releasedInside = e && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4;
-                if ((!dragged && releasedInside) || ratio >= 0.45) {
-                    triggerPowerOff();
+                if (switchDrag.stage === 'guard-open') {
+                    const ratio = Math.max(0, Math.min(22, -dy)) / 22;
+                    switchDrag.ratio = ratio;
+                    safetyCover.style.transform = `perspective(110px) rotateX(${(ratio * 76).toFixed(1)}deg)`;
+                    if (ratio >= 0.55) {
+                        switchDrag = null;
+                        if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
+                        closeBtn.style.cursor = 'pointer';
+                        setGuardOpen(true);
+                    }
+                } else if (switchDrag.stage === 'guard-close') {
+                    const ratio = Math.max(0, Math.min(22, dy)) / 22;
+                    switchDrag.ratio = ratio;
+                    const deg = 76 * (1 - ratio);
+                    safetyCover.style.transform = `perspective(110px) rotateX(${deg.toFixed(1)}deg)`;
+                    if (ratio >= 0.55) {
+                        switchDrag = null;
+                        if (closeBtn.hasPointerCapture?.(e.pointerId)) closeBtn.releasePointerCapture(e.pointerId);
+                        closeBtn.style.cursor = 'pointer';
+                        setGuardOpen(false);
+                    }
                 } else {
-                    rockerInner.style.transition = 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)';
-                    rockerInner.style.transform = 'perspective(90px) rotateX(14deg) translateY(-1.5px)';
-                    setGuardOpen(true);
+                    rockerInner.style.transition = 'none';
+                    const ratio = Math.max(0, Math.min(20, dy)) / 20;
+                    switchDrag.ratio = ratio;
+                    const tiltDeg = 4 - ratio * 20;
+                    const shiftY = ratio * 2;
+                    rockerInner.style.transform = `perspective(90px) rotateX(${tiltDeg.toFixed(1)}deg) translateY(${shiftY.toFixed(1)}px)`;
+                }
+            });
+
+            const endSwitchPointer = e => {
+                if (!switchDrag) return;
+                if (e?.pointerId !== undefined && closeBtn.hasPointerCapture?.(e.pointerId)) {
+                    closeBtn.releasePointerCapture(e.pointerId);
+                }
+                const { dragged, stage, ratio } = switchDrag;
+                switchDrag = null;
+                closeBtn.style.cursor = 'pointer';
+
+                if (stage === 'guard-open') {
+                    setGuardOpen(!dragged);
+                } else if (stage === 'guard-close') {
+                    setGuardOpen(dragged);
+                } else if (!isPoweringOff) {
+                    const rect = closeBtn.getBoundingClientRect();
+                    const releasedInside = e && e.clientX >= rect.left - 4 && e.clientX <= rect.right + 4 && e.clientY >= rect.top - 4 && e.clientY <= rect.bottom + 4;
+                    if ((!dragged && releasedInside) || ratio >= 0.45) {
+                        triggerPowerOff();
+                    } else {
+                        rockerInner.style.transition = 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)';
+                        rockerInner.style.transform = 'perspective(90px) rotateX(14deg) translateY(-1.5px)';
+                        setGuardOpen(true);
+                    }
+                }
+            };
+            closeBtn.addEventListener('pointerup', endSwitchPointer);
+            closeBtn.addEventListener('pointercancel', endSwitchPointer);
+
+            function syncResetButtonState() {
+                const resetStatus = Dialogs.getResetCategoryStatus();
+                const hasChanges = Object.values(resetStatus).some(Boolean);
+                const baseName = State.activeBaselineName;
+                resetBtn.disabled = !hasChanges;
+                resetBtn.title = hasChanges
+                    ? `Revert modified categories back to ${baseName}`
+                : `Everything already matches ${baseName}`;
+            }
+
+            function syncUndoRedoButtons() {
+                undoBtn.disabled = !HistoryManager.canUndo;
+                redoBtn.disabled = !HistoryManager.canRedo;
+            }
+
+            resetBtn.addEventListener('click', () => {
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                const hasChanges = Object.values(Dialogs.getResetCategoryStatus()).some(Boolean);
+                if (hasChanges) Dialogs.openResetDialog(() => syncAllUI(true));
+            });
+            undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
+            redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
+            presetsBtn.addEventListener('click', async () => {
+                if (RecolorBar.isEditing) await RecolorBar.commit();
+                else if (RecolorBar.isToolMode) RecolorBar.close();
+                Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter);
+            });
+            let isApplyBtnHovered = false;
+            const syncApplyExportButtonLabel = () => {
+                if (!applyExportBtn || applyExportBtn.disabled) return;
+                const modHeld = isApplyBtnHovered && (State.isShiftHeld || State.isAltHeld);
+                applyExportBtn.textContent = modHeld
+                    ? 'Export...'
+                : (applyExportBtn.dataset.defaultLabel || 'Apply →');
+            };
+            applyExportBtn.addEventListener('mouseenter', e => {
+                isApplyBtnHovered = true;
+                State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                State.isAltHeld = e.altKey && !document.querySelector('[data-tp-submodal="true"]');
+                syncApplyExportButtonLabel();
+            });
+            applyExportBtn.addEventListener('mouseleave', () => {
+                isApplyBtnHovered = false;
+                syncApplyExportButtonLabel();
+            });
+
+            const triggerApplyOrExport = async (forceManualDialog = false) => {
+                if (RecolorBar.isEditing) await RecolorBar.commit();
+                else if (RecolorBar.isToolMode) RecolorBar.close();
+                CanvasEngine.rebuildComposite();
+                const entries = await Dialogs.gatherExportableEntries();
+                const unhosted = entries.filter(x => x.needsUpload);
+
+                if (forceManualDialog || unhosted.length > 0) {
+                    const canAuto = typeof GM_xmlhttpRequest === 'function';
+                    Dialogs.openApplyExportDialog(entries, {
+                        applyCustomTilesAsset,
+                        onAppliedToProfile: cleanupModal,
+                        autoStartUpload: !forceManualDialog && canAuto && unhosted.length > 0
+                    });
+                    return;
+                }
+
+                applyExportBtn.disabled = true;
+                applyExportBtn.textContent = 'Applying...';
+                const fieldValues = {};
+                for (const entry of entries) {
+                    fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
+                }
+                await ProfileSync.submitFieldValues(fieldValues);
+                const isMod = State.presetBaseline?.name
+                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                : State.isAnythingModified();
+                const appliedPresetName = State.presetBaseline?.name
+                ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                try {
+                    if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
+                    else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
+                } catch (_) {}
+                window.dispatchEvent(new CustomEvent('tp-workshop-profile-applied', { detail: { name: appliedPresetName } }));
+                cleanupModal();
+            };
+            applyExportBtn.addEventListener('click', e => {
+                triggerApplyOrExport(Boolean(e.shiftKey || e.altKey));
+            });
+            applyExportBtn.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                triggerApplyOrExport(true);
+            });
+
+            const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
+                display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
+            });
+            const mainCtx = mainCanvas.getContext('2d');
+            const recolorArmPrompt = el('div', {
+                text: '🖌 Click any tile, group, or extra to recolor (Shift+Click for single)'
+            }, {
+                position: 'absolute',
+                left: '50%',
+                bottom: '14px',
+                transform: 'translateX(-50%)',
+                backgroundColor: 'rgba(13, 27, 34, 0.94)',
+                border: '1px solid #00e5ff',
+                borderRadius: '5px',
+                padding: '5px 12px',
+                fontSize: '11.5px',
+                fontWeight: '600',
+                color: '#80f6ff',
+                textShadow: '0 0 8px rgba(0, 229, 255, 0.5)',
+                boxShadow: '0 6px 18px rgba(0, 0, 0, 0.85), 0 0 10px rgba(0, 229, 255, 0.25)',
+                whiteSpace: 'nowrap',
+                pointerEvents: 'none',
+                zIndex: '15',
+                opacity: '1',
+                transition: 'opacity 0.14s ease',
+                display: 'none'
+            });
+
+            const canvasWrap = el('div', {}, {
+                position: 'relative', alignSelf: 'center', padding: '7px', boxSizing: 'border-box',
+                borderTop: '1px solid #12141a', borderLeft: '1px solid #12141a',
+                borderRight: '1px solid #525869', borderBottom: '1px solid #525869',
+                borderRadius: '6px', overflow: 'hidden',
+                backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%',
+                boxShadow: 'inset 0 3px 8px rgba(0, 0, 0, 0.94), inset 0 0 0 1px #08090c, 0 1px 0 rgba(255, 255, 255, 0.08)'
+            }, [mainCanvas, recolorArmPrompt]);
+            attachFileDropZone(canvasWrap, ['tiles.png'], async res => {
+                await applyCustomTilesAsset({ url: res.dataUrl, img: res.img, label: res.fileName.replace(/\.png$/i, '') });
+            });
+
+            if (initialShare) {
+                const rawInitName = (typeof initialShare === 'object' && initialShare?.name) ? initialShare.name.trim() : '';
+                const loadingLabel = el('span', {
+                    text: rawInitName ? `Loading "${rawInitName}"...` : 'Loading shared mix...'
+                }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '13px',
+                    fontWeight: '700',
+                    letterSpacing: '0.4px',
+                    color: '#80f6ff',
+                    textShadow: '0 0 8px rgba(0, 229, 255, 0.55)'
+                });
+                gridLoadingOverlay = el('div', {}, {
+                    position: 'absolute',
+                    inset: '7px',
+                    backgroundColor: '#121212',
+                    backgroundImage: [
+                        'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px)',
+                        'linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)'
+                    ].join(', '),
+                    backgroundSize: `${Config.TILE_SIZE}px ${Config.TILE_SIZE}px`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: '25',
+                    pointerEvents: 'auto'
+                }, [
+                    el('div', {}, {
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        backgroundColor: 'rgba(14, 22, 28, 0.95)',
+                        border: '1.5px solid #00e5ff',
+                        borderRadius: '7px',
+                        padding: '10px 18px',
+                        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.9), 0 0 16px rgba(0, 229, 255, 0.28)'
+                    }, [
+                        el('span', { className: 'tp-led-dot is-cyan' }),
+                        loadingLabel
+                    ])
+                ]);
+                gridLoadingOverlay._setLabel = txt => { loadingLabel.textContent = txt; };
+                canvasWrap.appendChild(gridLoadingOverlay);
+
+                const rawCodeStr = typeof initialShare === 'string' ? initialShare : initialShare?.code;
+                if (!rawInitName && rawCodeStr) {
+                    ShareCodec.decode(rawCodeStr).then(dec => {
+                        if (dec?.ok && dec.data?.n && gridLoadingOverlay?.isConnected) {
+                            gridLoadingOverlay._setLabel(`Loading "${dec.data.n}"...`);
+                        }
+                    });
                 }
             }
-        };
-        closeBtn.addEventListener('pointerup', endSwitchPointer);
-        closeBtn.addEventListener('pointercancel', endSwitchPointer);
 
-        function syncResetButtonState() {
-            const resetStatus = Dialogs.getResetCategoryStatus();
-            const hasChanges = Object.values(resetStatus).some(Boolean);
-            const baseName = State.activeBaselineName;
-            resetBtn.disabled = !hasChanges;
-            resetBtn.title = hasChanges
-                ? `Revert modified categories back to ${baseName}`
-                : `Everything already matches ${baseName}`;
-        }
+            const tooltip = el('div', {}, {
+                all: 'initial', position: 'fixed', left: '-9999px', top: '-9999px', pointerEvents: 'none',
+                display: 'none', flexDirection: 'column', alignItems: 'center', gap: '6px', width: 'max-content',
+                fontFamily: 'sans-serif', color: '#e5e5e5',
+                backgroundColor: '#1a1d24',
+                backgroundImage: 'linear-gradient(165deg, #232731 0%, #15171d 100%)',
+                border: '1.5px solid #d4af37',
+                borderRadius: '8px',
+                padding: '9px 10px',
+                boxShadow: '0 12px 32px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(0,0,0,0.65)',
+                zIndex: '10002'
+            });
+            document.body.appendChild(tooltip);
+            const prevBodyOverflow = document.body.style.overflow;
+            document.body.style.overflow = 'hidden';
 
-        function syncUndoRedoButtons() {
-            undoBtn.disabled = !HistoryManager.canUndo;
-            redoBtn.disabled = !HistoryManager.canRedo;
-        }
+            let lastInspectPointerY = null;
 
-        resetBtn.addEventListener('click', () => {
-            if (RecolorBar.isToolMode) RecolorBar.close();
-            const hasChanges = Object.values(Dialogs.getResetCategoryStatus()).some(Boolean);
-            if (hasChanges) Dialogs.openResetDialog(() => syncAllUI(true));
-        });
-        undoBtn.addEventListener('click', () => HistoryManager.undo(() => syncAllUI(false)));
-        redoBtn.addEventListener('click', () => HistoryManager.redo(() => syncAllUI(false)));
-        presetsBtn.addEventListener('click', async () => {
-            if (RecolorBar.isEditing) await RecolorBar.commit();
-            else if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter);
-        });
-        let isApplyBtnHovered = false;
-        const syncApplyExportButtonLabel = () => {
-            if (!applyExportBtn || applyExportBtn.disabled) return;
-            const modHeld = isApplyBtnHovered && (State.isShiftHeld || State.isAltHeld);
-            applyExportBtn.textContent = modHeld
-                ? 'Export...'
-            : (applyExportBtn.dataset.defaultLabel || 'Apply →');
-        };
-        applyExportBtn.addEventListener('mouseenter', e => {
-            isApplyBtnHovered = true;
-            State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            State.isAltHeld = e.altKey && !document.querySelector('[data-tp-submodal="true"]');
-            syncApplyExportButtonLabel();
-        });
-        applyExportBtn.addEventListener('mouseleave', () => {
-            isApplyBtnHovered = false;
-            syncApplyExportButtonLabel();
-        });
+            function positionTooltip(e = null) {
+                if (document.querySelector('[data-tp-submodal="true"]')) {
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    return;
+                }
+                if (e && typeof e.clientY === 'number') lastInspectPointerY = e.clientY;
+                tooltip.style.left = '0px';
+                tooltip.style.top = '0px';
+                const { width: w, height: h } = tooltip.getBoundingClientRect();
 
-        const triggerApplyOrExport = async (forceManualDialog = false) => {
-            if (RecolorBar.isEditing) await RecolorBar.commit();
-            else if (RecolorBar.isToolMode) RecolorBar.close();
-            CanvasEngine.rebuildComposite();
-            const entries = await Dialogs.gatherExportableEntries();
-            const unhosted = entries.filter(x => x.needsUpload);
+                const overPreview = Boolean(State.previewHoveredTarget);
+                const shellRect = modalBevelShell.getBoundingClientRect();
 
-            if (forceManualDialog || unhosted.length > 0) {
-                const canAuto = typeof GM_xmlhttpRequest === 'function';
-                Dialogs.openApplyExportDialog(entries, {
-                    applyCustomTilesAsset,
-                    onAppliedToProfile: cleanupModal,
-                    autoStartUpload: !forceManualDialog && canAuto && unhosted.length > 0
-                });
-                return;
-            }
+                if (overPreview) {
+                    const refRect = previewCanvasWrap.getBoundingClientRect();
+                    const left = Math.max(8, refRect.left - w - 12);
+                    const anchorY = lastInspectPointerY !== null ? lastInspectPointerY : (refRect.top + refRect.height * 0.45);
+                    const top = Math.max(8, Math.min(window.innerHeight - h - 8, anchorY - Math.round(h * 0.45)));
+                    tooltip.style.left = `${left}px`;
+                    tooltip.style.top = `${top}px`;
+                    tooltip.style.visibility = 'visible';
+                    return;
+                }
 
-            applyExportBtn.disabled = true;
-            applyExportBtn.textContent = 'Applying...';
-            const fieldValues = {};
-            for (const entry of entries) {
-                fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
-            }
-            await ProfileSync.submitFieldValues(fieldValues);
-            const isMod = State.presetBaseline?.name
-            ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
-            : State.isAnythingModified();
-            const appliedPresetName = State.presetBaseline?.name
-            ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-            : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
-            try {
-                if (appliedPresetName) localStorage.setItem('tp_rpg_mixer_active_name_v1', appliedPresetName);
-                else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
-            } catch (_) {}
-            window.dispatchEvent(new CustomEvent('tp-workshop-profile-applied', { detail: { name: appliedPresetName } }));
-            cleanupModal();
-        };
-        applyExportBtn.addEventListener('click', e => {
-            triggerApplyOrExport(Boolean(e.shiftKey || e.altKey));
-        });
-        applyExportBtn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            triggerApplyOrExport(true);
-        });
+                if (StampMode.isActive) {
+                    const drawerRect = StampMode.drawer.getBoundingClientRect();
+                    const spaceAbove = Math.max(0, drawerRect.top - 10);
+                    const spaceBelow = Math.max(0, window.innerHeight - drawerRect.bottom - 10);
+                    const left = Math.max(8, Math.min(window.innerWidth - w - 8, shellRect.right + 12));
+                    let top;
+                    if (spaceAbove >= h + 6 && spaceAbove >= spaceBelow) {
+                        top = Math.max(8, drawerRect.top - h - 8);
+                    } else if (spaceBelow >= h + 6) {
+                        top = Math.min(window.innerHeight - h - 8, drawerRect.bottom + 8);
+                    } else if (spaceAbove > spaceBelow) {
+                        top = 8;
+                    } else {
+                        top = Math.max(8, window.innerHeight - h - 8);
+                    }
+                    tooltip.style.left = `${left}px`;
+                    tooltip.style.top = `${top}px`;
+                    tooltip.style.visibility = 'visible';
+                    return;
+                }
 
-        const mainCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
-            display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
-        });
-        const mainCtx = mainCanvas.getContext('2d');
-        const recolorArmPrompt = el('div', {
-            text: '🖌 Click any tile, group, or extra to recolor (Shift+Click for single)'
-        }, {
-            position: 'absolute',
-            left: '50%',
-            bottom: '14px',
-            transform: 'translateX(-50%)',
-            backgroundColor: 'rgba(13, 27, 34, 0.94)',
-            border: '1px solid #00e5ff',
-            borderRadius: '5px',
-            padding: '5px 12px',
-            fontSize: '11.5px',
-            fontWeight: '600',
-            color: '#80f6ff',
-            textShadow: '0 0 8px rgba(0, 229, 255, 0.5)',
-            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.85), 0 0 10px rgba(0, 229, 255, 0.25)',
-            whiteSpace: 'nowrap',
-            pointerEvents: 'none',
-            zIndex: '15',
-            opacity: '1',
-            transition: 'opacity 0.14s ease',
-            display: 'none'
-        });
-
-        const canvasWrap = el('div', {}, {
-            position: 'relative', alignSelf: 'center', padding: '7px', boxSizing: 'border-box',
-            borderTop: '1px solid #12141a', borderLeft: '1px solid #12141a',
-            borderRight: '1px solid #525869', borderBottom: '1px solid #525869',
-            borderRadius: '6px', overflow: 'hidden',
-            backgroundColor: '#121212', cursor: 'pointer', maxWidth: '100%',
-            boxShadow: 'inset 0 3px 8px rgba(0, 0, 0, 0.94), inset 0 0 0 1px #08090c, 0 1px 0 rgba(255, 255, 255, 0.08)'
-        }, [mainCanvas, recolorArmPrompt]);
-        attachFileDropZone(canvasWrap, ['tiles.png'], async res => {
-            await applyCustomTilesAsset({ url: res.dataUrl, img: res.img, label: res.fileName.replace(/\.png$/i, '') });
-        });
-
-        const tooltip = el('div', {}, {
-            all: 'initial', position: 'fixed', left: '-9999px', top: '-9999px', pointerEvents: 'none',
-            display: 'none', flexDirection: 'column', alignItems: 'center', gap: '6px', width: 'max-content',
-            fontFamily: 'sans-serif', color: '#e5e5e5',
-            backgroundColor: '#1a1d24',
-            backgroundImage: 'linear-gradient(165deg, #232731 0%, #15171d 100%)',
-            border: '1.5px solid #d4af37',
-            borderRadius: '8px',
-            padding: '9px 10px',
-            boxShadow: '0 12px 32px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 0 0 1px rgba(0,0,0,0.65)',
-            zIndex: '10002'
-        });
-        document.body.appendChild(tooltip);
-        const prevBodyOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-
-        let lastInspectPointerY = null;
-
-        function positionTooltip(e = null) {
-            if (document.querySelector('[data-tp-submodal="true"]')) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                return;
-            }
-            if (e && typeof e.clientY === 'number') lastInspectPointerY = e.clientY;
-            tooltip.style.left = '0px';
-            tooltip.style.top = '0px';
-            const { width: w, height: h } = tooltip.getBoundingClientRect();
-
-            const overPreview = Boolean(State.previewHoveredTarget);
-            const shellRect = modalBevelShell.getBoundingClientRect();
-
-            if (overPreview) {
-                const refRect = previewCanvasWrap.getBoundingClientRect();
-                const left = Math.max(8, refRect.left - w - 12);
-                const anchorY = lastInspectPointerY !== null ? lastInspectPointerY : (refRect.top + refRect.height * 0.45);
+                const left = Math.max(8, Math.min(window.innerWidth - w - 8, shellRect.right + 12));
+                const anchorY = (!State.hoveredCell && !State.hoveredAnimInfo && RecolorBar.isEditing)
+                ? (shellRect.top + shellRect.height * 0.42)
+                : (lastInspectPointerY !== null ? lastInspectPointerY : (shellRect.top + shellRect.height * 0.42));
                 const top = Math.max(8, Math.min(window.innerHeight - h - 8, anchorY - Math.round(h * 0.45)));
                 tooltip.style.left = `${left}px`;
                 tooltip.style.top = `${top}px`;
                 tooltip.style.visibility = 'visible';
-                return;
             }
 
-            if (StampMode.isActive) {
-                const drawerRect = StampMode.drawer.getBoundingClientRect();
-                const spaceAbove = Math.max(0, drawerRect.top - 10);
-                const spaceBelow = Math.max(0, window.innerHeight - drawerRect.bottom - 10);
-                const left = Math.max(8, Math.min(window.innerWidth - w - 8, shellRect.right + 12));
-                let top;
-                if (spaceAbove >= h + 6 && spaceAbove >= spaceBelow) {
-                    top = Math.max(8, drawerRect.top - h - 8);
-                } else if (spaceBelow >= h + 6) {
-                    top = Math.min(window.innerHeight - h - 8, drawerRect.bottom + 8);
-                } else if (spaceAbove > spaceBelow) {
-                    top = 8;
-                } else {
-                    top = Math.max(8, window.innerHeight - h - 8);
+            function buildSplitCompareRow(leftLabel, leftNode, rightLabel, rightNode, accentColor = '#00e5ff') {
+                const makePane = (lbl, color, node) => el('div', {}, {
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px'
+                }, [
+                    el('span', { text: lbl }, {
+                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                        fontSize: '9px', fontWeight: '800', letterSpacing: '0.6px', color
+                    }),
+                    node
+                ]);
+                return el('div', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
+                }, [
+                    makePane(leftLabel, '#9aa2b8', leftNode),
+                    el('span', { text: '→' }, { fontSize: '13px', fontWeight: '700', color: accentColor, marginTop: '12px' }),
+                    makePane(rightLabel, accentColor, rightNode)
+                ]);
+            }
+
+            function getActiveSelection() {
+                if (!State.hoveredCell) return null;
+                const col = State.hoveredCell.at(0);
+                const row = State.hoveredCell.at(1);
+                const group = cellToGroup.get(`${col},${row}`);
+                if (!group) return null;
+
+                const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld; if (singleTarget) {
+                    const name = Config.SINGLE_TILE_NAMES[`${col},${row}`]
+                    || (col < 12 ? `Wall Tile (Row ${row + 1}, Col ${col + 1})` : `Tile (Row ${row + 1}, Col ${col + 1})`);
+                    return { id: `single_${col}_${row}`, title: name, cells: [Array.of(col, row)], isSingle: true };
                 }
-                tooltip.style.left = `${left}px`;
-                tooltip.style.top = `${top}px`;
-                tooltip.style.visibility = 'visible';
-                return;
+                return { id: group.id, title: group.name, cells: group.cells, isSingle: false };
             }
 
-            const left = Math.max(8, Math.min(window.innerWidth - w - 8, shellRect.right + 12));
-            const anchorY = (!State.hoveredCell && !State.hoveredAnimInfo && RecolorBar.isEditing)
-            ? (shellRect.top + shellRect.height * 0.42)
-            : (lastInspectPointerY !== null ? lastInspectPointerY : (shellRect.top + shellRect.height * 0.42));
-            const top = Math.max(8, Math.min(window.innerHeight - h - 8, anchorY - Math.round(h * 0.45)));
-            tooltip.style.left = `${left}px`;
-            tooltip.style.top = `${top}px`;
-            tooltip.style.visibility = 'visible';
-        }
-
-        function buildSplitCompareRow(leftLabel, leftNode, rightLabel, rightNode, accentColor = '#00e5ff') {
-            const makePane = (lbl, color, node) => el('div', {}, {
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px'
-            }, [
-                el('span', { text: lbl }, {
-                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                    fontSize: '9px', fontWeight: '800', letterSpacing: '0.6px', color
-                }),
-                node
-            ]);
-            return el('div', {}, {
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
-            }, [
-                makePane(leftLabel, '#9aa2b8', leftNode),
-                el('span', { text: '→' }, { fontSize: '13px', fontWeight: '700', color: accentColor, marginTop: '12px' }),
-                makePane(rightLabel, accentColor, rightNode)
-            ]);
-        }
-
-        function getActiveSelection() {
-            if (!State.hoveredCell) return null;
-            const col = State.hoveredCell.at(0);
-            const row = State.hoveredCell.at(1);
-            const group = cellToGroup.get(`${col},${row}`);
-            if (!group) return null;
-
-            const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld; if (singleTarget) {
-                const name = Config.SINGLE_TILE_NAMES[`${col},${row}`]
-                || (col < 12 ? `Wall Tile (Row ${row + 1}, Col ${col + 1})` : `Tile (Row ${row + 1}, Col ${col + 1})`);
-                return { id: `single_${col}_${row}`, title: name, cells: [Array.of(col, row)], isSingle: true };
+            function syncPreviewExternalHighlight() {
+                const active = getActiveSelection();
+                if (active && active.id !== 'walls') {
+                    MapPreview.setExternalHighlight({
+                        cellKeys: new Set(active.cells.map(([x, y]) => `${x},${y}`)),
+                        files: null,
+                        isSingle: active.isSingle
+                    });
+                    return;
+                }
+                if (State.hoveredAnimInfo) {
+                    const { group, item, scope } = State.hoveredAnimInfo;
+                    const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                    const targetFiles = singleTarget ? [item.file] : group.items.map(it => it.file);
+                    MapPreview.setExternalHighlight({
+                        cellKeys: null,
+                        files: new Set(targetFiles),
+                        isSingle: singleTarget,
+                        scope: singleTarget ? scope : null
+                    });
+                    return;
+                }
+                MapPreview.setExternalHighlight(null);
             }
-            return { id: group.id, title: group.name, cells: group.cells, isSingle: false };
-        }
 
-        function syncPreviewExternalHighlight() {
-            const active = getActiveSelection();
-            if (active && active.id !== 'walls') {
-                MapPreview.setExternalHighlight({
-                    cellKeys: new Set(active.cells.map(([x, y]) => `${x},${y}`)),
-                    files: null,
-                    isSingle: active.isSingle
-                });
-                return;
+            let savedFlashCells = null;
+            let savedFlashExtraFiles = null;
+            let savedFlashTimer = null;
+
+            let workshopNoticeTimer = null;
+            const workshopNotice = el('div', {}, {
+                display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
+                backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '5px',
+                padding: '6px 10px', marginBottom: '-6px', fontSize: '11px', color: '#ffd166', lineHeight: '1.35',
+                width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', boxSizing: 'border-box', cursor: 'pointer'
+            });
+            workshopNotice.title = 'Click to dismiss';
+            workshopNotice.addEventListener('click', () => {
+                workshopNotice.style.display = 'none';
+                StampMode.redrawConduit();
+                if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+            });
+
+            function showWorkshopNotice(msg, actionBtn = null, autoDismissMs = 5500) {
+                if (!msg) return;
+                workshopNotice.onclick = null;
+                workshopNotice.innerHTML = '';
+                workshopNotice.appendChild(el('span', { text: `⚠️ ${msg}` }, { flex: '1' }));
+                if (actionBtn) workshopNotice.appendChild(actionBtn);
+                workshopNotice.style.display = 'flex';
+                StampMode.redrawConduit();
+                if (workshopNoticeTimer) {
+                    clearTimeout(workshopNoticeTimer);
+                    workshopNoticeTimer = null;
+                }
+                if (autoDismissMs > 0) {
+                    workshopNoticeTimer = setTimeout(() => {
+                        workshopNotice.style.display = 'none';
+                        StampMode.redrawConduit();
+                    }, autoDismissMs);
+                }
             }
-            if (State.hoveredAnimInfo) {
-                const { group, item, scope } = State.hoveredAnimInfo;
-                const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
-                const targetFiles = singleTarget ? [item.file] : group.items.map(it => it.file);
-                MapPreview.setExternalHighlight({
-                    cellKeys: null,
-                    files: new Set(targetFiles),
-                    isSingle: singleTarget,
-                    scope: singleTarget ? scope : null
-                });
-                return;
-            }
-            MapPreview.setExternalHighlight(null);
-        }
 
-        let savedFlashCells = null;
-        let savedFlashExtraFiles = null;
-        let savedFlashTimer = null;
+            Storage.setOnQuotaExceeded(() => {
+                showWorkshopNotice('Browser storage limit reached—new edits work in this session, but save a Preset / Share Code or Apply before refreshing.');
+            });
 
-        let workshopNoticeTimer = null;
-        const workshopNotice = el('div', {}, {
-            display: 'none', alignItems: 'center', justifyContent: 'space-between', gap: '10px',
-            backgroundColor: '#362b16', border: '1px solid #8a6d28', borderRadius: '5px',
-            padding: '6px 10px', marginBottom: '-6px', fontSize: '11px', color: '#ffd166', lineHeight: '1.35',
-            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', boxSizing: 'border-box', cursor: 'pointer'
-        });
-        workshopNotice.title = 'Click to dismiss';
-        workshopNotice.addEventListener('click', () => {
-            workshopNotice.style.display = 'none';
-            if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-        });
-
-        function showWorkshopNotice(msg, actionBtn = null, autoDismissMs = 5500) {
-            if (!msg) return;
-            workshopNotice.onclick = null;
-            workshopNotice.innerHTML = '';
-            workshopNotice.appendChild(el('span', { text: `⚠️ ${msg}` }, { flex: '1' }));
-            if (actionBtn) workshopNotice.appendChild(actionBtn);
-            workshopNotice.style.display = 'flex';
-            if (workshopNoticeTimer) {
-                clearTimeout(workshopNoticeTimer);
-                workshopNoticeTimer = null;
-            }
-            if (autoDismissMs > 0) {
-                workshopNoticeTimer = setTimeout(() => { workshopNotice.style.display = 'none'; }, autoDismissMs);
-            }
-        }
-
-        Storage.setOnQuotaExceeded(() => {
-            showWorkshopNotice('Browser storage limit reached—new edits work in this session, but save a Preset / Share Code or Apply before refreshing.');
-        });
-
-        function triggerTargetSavePulse({ cells = null, files = null }) {
-            if (StampMode.isActive) return;
-            if (savedFlashTimer) clearTimeout(savedFlashTimer);
-            savedFlashCells = cells;
-            savedFlashExtraFiles = files ? new Set(files) : null;
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            savedFlashTimer = setTimeout(() => {
-                savedFlashCells = null;
-                savedFlashExtraFiles = null;
+            function triggerTargetSavePulse({ cells = null, files = null }) {
+                if (StampMode.isActive) return;
+                if (savedFlashTimer) clearTimeout(savedFlashTimer);
+                savedFlashCells = cells;
+                savedFlashExtraFiles = files ? new Set(files) : null;
                 redrawMainCanvas();
                 refreshAnimHighlights();
-            }, 900);
-        }
-
-        function redrawMainCanvas() {
-            const ctx = mainCtx;
-            ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
-            CanvasEngine.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
-
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-            ctx.lineWidth = 1;
-            for (let x = 0; x <= Config.COLS; x++) {
-                ctx.beginPath(); ctx.moveTo(x * Config.TILE_SIZE, 0); ctx.lineTo(x * Config.TILE_SIZE, mainCanvas.height); ctx.stroke();
-            }
-            for (let y = 0; y <= Config.ROWS; y++) {
-                ctx.beginPath(); ctx.moveTo(0, y * Config.TILE_SIZE); ctx.lineTo(mainCanvas.width, y * Config.TILE_SIZE); ctx.stroke();
+                savedFlashTimer = setTimeout(() => {
+                    savedFlashCells = null;
+                    savedFlashExtraFiles = null;
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                }, 900);
             }
 
-            ctx.drawImage(CanvasEngine.compositeCanvas, 0, 0);
+            function redrawMainCanvas() {
+                const ctx = mainCtx;
+                ctx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+                CanvasEngine.drawBackdrop(ctx, mainCanvas.width, mainCanvas.height);
 
-            const editInfo = RecolorBar.activeInfo;
-            if (editInfo?.kind === 'cells' && editInfo.cells.length > 0) {
-                const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 320);
-                ctx.save();
-                ctx.strokeStyle = `rgba(0, 229, 255, ${pulse.toFixed(2)})`;
-                ctx.lineWidth = 2;
-                CanvasEngine.strokePerimeter(ctx, editInfo.cells);
-                if (editInfo.scopePulse) {
-                    ctx.fillStyle = 'rgba(0, 229, 255, 0.24)';
-                    editInfo.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+                ctx.lineWidth = 1;
+                for (let x = 0; x <= Config.COLS; x++) {
+                    ctx.beginPath(); ctx.moveTo(x * Config.TILE_SIZE, 0); ctx.lineTo(x * Config.TILE_SIZE, mainCanvas.height); ctx.stroke();
                 }
-                ctx.restore();
+                for (let y = 0; y <= Config.ROWS; y++) {
+                    ctx.beginPath(); ctx.moveTo(0, y * Config.TILE_SIZE); ctx.lineTo(mainCanvas.width, y * Config.TILE_SIZE); ctx.stroke();
+                }
 
-                if (editInfo.mixedCells?.length > 0) {
+                ctx.drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+                const editInfo = RecolorBar.activeInfo;
+                if (editInfo?.kind === 'cells' && editInfo.cells.length > 0) {
+                    const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 320);
                     ctx.save();
-                    ctx.strokeStyle = '#ffd166';
+                    ctx.strokeStyle = `rgba(0, 229, 255, ${pulse.toFixed(2)})`;
                     ctx.lineWidth = 2;
-                    CanvasEngine.strokePerimeter(ctx, editInfo.mixedCells);
+                    CanvasEngine.strokePerimeter(ctx, editInfo.cells);
+                    if (editInfo.scopePulse) {
+                        ctx.fillStyle = 'rgba(0, 229, 255, 0.24)';
+                        editInfo.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                    }
                     ctx.restore();
-                }
-            }
 
-            if (savedFlashCells && savedFlashCells.length > 0) {
-                ctx.fillStyle = 'rgba(92, 184, 92, 0.26)';
-                savedFlashCells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                ctx.strokeStyle = '#5cb85c';
-                ctx.lineWidth = 2.5;
-                CanvasEngine.strokePerimeter(ctx, savedFlashCells);
-            }
-
-            const active = getActiveSelection();
-            if (active) {
-                const isCloneNoOp = StampMode.isGhostActive
-                && StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
-
-                const showGhost = StampMode.isGhostActive
-                && StampMode.sourceCanvas
-                && !isCloneNoOp;
-
-                if (showGhost) {
-                    const T = Config.TILE_SIZE;
-                    const srcC = StampMode.sourceCanvas;
-                    ctx.save();
-                    ctx.globalAlpha = 0.72;
-                    active.cells.forEach(([x, y]) => {
-                        ctx.drawImage(srcC, x * T, y * T, T, T, x * T, y * T, T, T);
-                    });
-                    ctx.restore();
+                    if (editInfo.mixedCells?.length > 0) {
+                        ctx.save();
+                        ctx.strokeStyle = '#ffd166';
+                        ctx.lineWidth = 2;
+                        CanvasEngine.strokePerimeter(ctx, editInfo.mixedCells);
+                        ctx.restore();
+                    }
                 }
 
-                const armedCyan = RecolorBar.isArmed && !showGhost;
-                ctx.fillStyle = isCloneNoOp
-                    ? 'rgba(140, 150, 175, 0.12)'
-                : (armedCyan
-                   ? 'rgba(0, 229, 255, 0.22)'
-                   : (showGhost
-                      ? (active.isSingle ? 'rgba(92, 184, 92, 0.12)' : 'rgba(212, 175, 55, 0.12)')
-                      : (active.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)')));
-                active.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                ctx.strokeStyle = isCloneNoOp
-                    ? '#7a8299'
-                : (armedCyan ? '#00e5ff' : (active.isSingle ? '#7ee87e' : '#ffd700'));
-                ctx.lineWidth = 2;
-                CanvasEngine.strokePerimeter(ctx, active.cells);
-            }
+                if (savedFlashCells && savedFlashCells.length > 0) {
+                    ctx.fillStyle = 'rgba(92, 184, 92, 0.26)';
+                    savedFlashCells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                    ctx.strokeStyle = '#5cb85c';
+                    ctx.lineWidth = 2.5;
+                    CanvasEngine.strokePerimeter(ctx, savedFlashCells);
+                }
 
-            const previewHit = State.previewHoveredTarget;
-            if (!active && previewHit?.kind === 'cells') {
-                ctx.fillStyle = previewHit.isSingle ? 'rgba(92, 184, 92, 0.22)' : 'rgba(212, 175, 55, 0.18)';
-                previewHit.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                ctx.strokeStyle = previewHit.isSingle ? '#7ee87e' : '#ffd700';
-                ctx.lineWidth = 2;
-                CanvasEngine.strokePerimeter(ctx, previewHit.cells);
+                const active = getActiveSelection();
+                if (active) {
+                    const isCloneNoOp = StampMode.isGhostActive
+                    && StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
 
-                if (typeof previewHit.tx === 'number' && typeof previewHit.ty === 'number') {
-                    const hx = previewHit.tx * Config.TILE_SIZE;
-                    const hy = previewHit.ty * Config.TILE_SIZE;
-                    ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
-                    ctx.fillRect(hx, hy, Config.TILE_SIZE, Config.TILE_SIZE);
-                    ctx.strokeStyle = '#00e5ff';
+                    const showGhost = StampMode.isGhostActive
+                    && StampMode.sourceCanvas
+                    && !isCloneNoOp;
+
+                    if (showGhost) {
+                        const T = Config.TILE_SIZE;
+                        const srcC = StampMode.sourceCanvas;
+                        ctx.save();
+                        ctx.globalAlpha = 0.72;
+                        active.cells.forEach(([x, y]) => {
+                            ctx.drawImage(srcC, x * T, y * T, T, T, x * T, y * T, T, T);
+                        });
+                        ctx.restore();
+                    }
+
+                    const armedCyan = RecolorBar.isArmed && !showGhost;
+                    ctx.fillStyle = isCloneNoOp
+                        ? 'rgba(140, 150, 175, 0.12)'
+                    : (armedCyan
+                       ? 'rgba(0, 229, 255, 0.22)'
+                       : (showGhost
+                          ? (active.isSingle ? 'rgba(92, 184, 92, 0.12)' : 'rgba(212, 175, 55, 0.12)')
+                          : (active.isSingle ? 'rgba(92, 184, 92, 0.25)' : 'rgba(212, 175, 55, 0.22)')));
+                    active.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                    ctx.strokeStyle = isCloneNoOp
+                        ? '#7a8299'
+                    : (armedCyan ? '#00e5ff' : (active.isSingle ? '#7ee87e' : '#ffd700'));
                     ctx.lineWidth = 2;
-                    ctx.strokeRect(hx + 2, hy + 2, Config.TILE_SIZE - 4, Config.TILE_SIZE - 4);
+                    CanvasEngine.strokePerimeter(ctx, active.cells);
                 }
-            }
-            if (StampMode.isActive) StampMode.redrawRefCanvas();
-        }
 
-        function buildInspectHeader(titleText, titleColor, sourceText, effectiveZoom = inspectZoom, atMax = false) {
-            const zoomPct = Math.round(((effectiveZoom - 1.5) / 10.5) * 100);
-            const zoomBadge = el('span', { text: atMax ? `${effectiveZoom.toFixed(1)}× MAX` : `${effectiveZoom.toFixed(1)}×` }, {
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                fontSize: '10px',
-                fontWeight: '700',
-                color: '#0e1a11',
-                backgroundColor: atMax ? '#ffd166' : '#7ef28a',
-                borderRadius: '3px',
-                padding: '1px 5px',
-                flexShrink: '0'
-            });
-            const meterTrack = el('div', {}, {
-                width: '100%',
-                height: '3px',
-                backgroundColor: '#262932',
-                borderRadius: '2px',
-                overflow: 'hidden',
-                marginTop: '3px'
-            }, [
-                el('div', {}, {
-                    width: `${Math.max(0, Math.min(100, zoomPct))}%`,
-                    height: '100%',
+                const previewHit = State.previewHoveredTarget;
+                if (!active && previewHit?.kind === 'cells') {
+                    ctx.fillStyle = previewHit.isSingle ? 'rgba(92, 184, 92, 0.22)' : 'rgba(212, 175, 55, 0.18)';
+                    previewHit.cells.forEach(([x, y]) => ctx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                    ctx.strokeStyle = previewHit.isSingle ? '#7ee87e' : '#ffd700';
+                    ctx.lineWidth = 2;
+                    CanvasEngine.strokePerimeter(ctx, previewHit.cells);
+
+                    if (typeof previewHit.tx === 'number' && typeof previewHit.ty === 'number') {
+                        const hx = previewHit.tx * Config.TILE_SIZE;
+                        const hy = previewHit.ty * Config.TILE_SIZE;
+                        ctx.fillStyle = 'rgba(0, 229, 255, 0.25)';
+                        ctx.fillRect(hx, hy, Config.TILE_SIZE, Config.TILE_SIZE);
+                        ctx.strokeStyle = '#00e5ff';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(hx + 2, hy + 2, Config.TILE_SIZE - 4, Config.TILE_SIZE - 4);
+                    }
+                }
+                if (StampMode.isActive) StampMode.redrawRefCanvas();
+            }
+
+            function buildInspectHeader(titleText, titleColor, sourceText, effectiveZoom = inspectZoom, atMax = false) {
+                const zoomPct = Math.round(((effectiveZoom - 1.5) / 10.5) * 100);
+                const zoomBadge = el('span', { text: atMax ? `${effectiveZoom.toFixed(1)}× MAX` : `${effectiveZoom.toFixed(1)}×` }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '10px',
+                    fontWeight: '700',
+                    color: '#0e1a11',
                     backgroundColor: atMax ? '#ffd166' : '#7ef28a',
-                    transition: 'width 0.08s ease'
-                })
-            ]);
-            return el('div', {}, { width: '100%', display: 'flex', flexDirection: 'column', gap: '2px' }, [
-                el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }, [
-                    el('div', { text: titleText }, { fontWeight: '700', color: titleColor, fontSize: '13px' }),
-                    zoomBadge
-                ]),
-                el('div', { text: `Source: ${sourceText} • Scroll to zoom` }, { fontSize: '10.5px', color: '#bbb' }),
-                meterTrack
-            ]);
-        }
-
-        function getMaxExtraZoom(baseW, baseH, overPreview = false) {
-            const availW = overPreview
-            ? (previewCanvasWrap.getBoundingClientRect().left - 44)
-            : (window.innerWidth - canvasWrap.getBoundingClientRect().right - 44);
-            const availH = window.innerHeight * 0.78 - 64;
-            const fitZoom = Math.min(availW / Math.max(1, baseW), availH / Math.max(1, baseH));
-            return Math.max(1.5, Math.min(12.0, Math.floor(fitZoom * 2) / 2));
-        }
-
-        function renderCellsInspectCard(titleText, cells, isSingle, { beforeCanvas = null, leftLabel = 'BEFORE', rightLabel = 'AFTER', accentColor = '#00e5ff' } = {}) {
-            const uniquePacks = new Set(cells.map(([x, y]) => {
-                const val = State.cellAssignments[`${x},${y}`];
-                return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
-            }));
-            const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
-
-            const isSplit = Boolean(beforeCanvas);
-            const rightSpace = window.innerWidth - modalBevelShell.getBoundingClientRect().right - 44;
-            const availW = isSplit ? Math.max(140, Math.floor((rightSpace - 36) / 2)) : Math.max(220, rightSpace);
-            const availH = StampMode.isActive
-            ? Math.max(120, Math.floor(window.innerHeight * 0.34))
-            : Math.max(220, Math.floor(window.innerHeight * 0.74));
-            const isLargeSplit = isSplit && cells.length >= 24;
-            const minZoom = isLargeSplit ? 0.5 : 1.5;
-            const targetZoom = isLargeSplit ? Math.min(inspectZoom, 0.5) : Math.max(1.5, inspectZoom);
-            const maxDim = Math.min(availW, availH);
-            const zoomScale = CanvasEngine.getPreviewScale(cells, maxDim, targetZoom);
-            const atMax = zoomScale < targetZoom - 0.01 || targetZoom >= 12.0;
-            if (zoomScale < inspectZoom && !isLargeSplit) {
-                inspectZoom = Math.max(minZoom, Math.round(zoomScale * 10) / 10);
+                    borderRadius: '3px',
+                    padding: '1px 5px',
+                    flexShrink: '0'
+                });
+                const meterTrack = el('div', {}, {
+                    width: '100%',
+                    height: '3px',
+                    backgroundColor: '#262932',
+                    borderRadius: '2px',
+                    overflow: 'hidden',
+                    marginTop: '3px'
+                }, [
+                    el('div', {}, {
+                        width: `${Math.max(0, Math.min(100, zoomPct))}%`,
+                        height: '100%',
+                        backgroundColor: atMax ? '#ffd166' : '#7ef28a',
+                        transition: 'width 0.08s ease'
+                    })
+                ]);
+                return el('div', {}, { width: '100%', display: 'flex', flexDirection: 'column', gap: '2px' }, [
+                    el('div', {}, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }, [
+                        el('div', { text: titleText }, { fontWeight: '700', color: titleColor, fontSize: '13px' }),
+                        zoomBadge
+                    ]),
+                    el('div', { text: `Source: ${sourceText} • Scroll to zoom` }, { fontSize: '10.5px', color: '#bbb' }),
+                    meterTrack
+                ]);
             }
 
-            const borderColor = isSplit ? accentColor : (isSingle ? '#7ee87e' : '#d4af37');
-            tooltip.style.borderColor = borderColor;
-            tooltip.innerHTML = '';
-            tooltip.appendChild(buildInspectHeader(titleText, borderColor, sourceText, zoomScale, atMax));
-
-            const afterCanvas = CanvasEngine.renderCellsPreview(cells, CanvasEngine.compositeCanvas, zoomScale);
-            afterCanvas.style.border = `1px solid ${isSplit ? accentColor : '#444'}`;
-            afterCanvas.style.backgroundColor = '#1e1e1e';
-
-            if (isSplit) {
-                const prevC = CanvasEngine.renderCellsPreview(cells, beforeCanvas, zoomScale);
-                prevC.style.border = '1px solid #444';
-                prevC.style.backgroundColor = '#1e1e1e';
-                tooltip.appendChild(buildSplitCompareRow(leftLabel, prevC, rightLabel, afterCanvas, accentColor));
-            } else {
-                tooltip.appendChild(afterCanvas);
+            function getMaxExtraZoom(baseW, baseH, overPreview = false) {
+                const availW = overPreview
+                ? (previewCanvasWrap.getBoundingClientRect().left - 44)
+                : (window.innerWidth - canvasWrap.getBoundingClientRect().right - 44);
+                const availH = window.innerHeight * 0.78 - 64;
+                const fitZoom = Math.min(availW / Math.max(1, baseW), availH / Math.max(1, baseH));
+                return Math.max(1.5, Math.min(12.0, Math.floor(fitZoom * 2) / 2));
             }
 
-            tooltip.style.visibility = 'hidden';
-            tooltip.style.display = 'flex';
-        }
+            function renderCellsInspectCard(titleText, cells, isSingle, { beforeCanvas = null, leftLabel = 'BEFORE', rightLabel = 'AFTER', accentColor = '#00e5ff' } = {}) {
+                const uniquePacks = new Set(cells.map(([x, y]) => {
+                    const val = State.cellAssignments[`${x},${y}`];
+                    return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+                }));
+                const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
 
-        function updateTooltipContent() {
-            const active = getActiveSelection();
-            const hasCloneDiff = Boolean(
-                active && StampMode.isGhostActive && StampMode.sourceCanvas
-                && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource)
-            );
-            if (!isInspectMode && !RecolorBar.isEditing && !hasCloneDiff) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                return;
+                const isSplit = Boolean(beforeCanvas);
+                const rightSpace = window.innerWidth - modalBevelShell.getBoundingClientRect().right - 44;
+                const availW = isSplit ? Math.max(140, Math.floor((rightSpace - 36) / 2)) : Math.max(220, rightSpace);
+                const availH = StampMode.isActive
+                ? Math.max(120, Math.floor(window.innerHeight * 0.34))
+                : Math.max(220, Math.floor(window.innerHeight * 0.74));
+                const isLargeSplit = isSplit && cells.length >= 24;
+                const minZoom = isLargeSplit ? 0.5 : 1.5;
+                const targetZoom = isLargeSplit ? Math.min(inspectZoom, 0.5) : Math.max(1.5, inspectZoom);
+                const maxDim = Math.min(availW, availH);
+                const zoomScale = CanvasEngine.getPreviewScale(cells, maxDim, targetZoom);
+                const atMax = zoomScale < targetZoom - 0.01 || targetZoom >= 12.0;
+                if (zoomScale < inspectZoom && !isLargeSplit) {
+                    inspectZoom = Math.max(minZoom, Math.round(zoomScale * 10) / 10);
+                }
+
+                const borderColor = isSplit ? accentColor : (isSingle ? '#7ee87e' : '#d4af37');
+                tooltip.style.borderColor = borderColor;
+                tooltip.innerHTML = '';
+                tooltip.appendChild(buildInspectHeader(titleText, borderColor, sourceText, zoomScale, atMax));
+
+                const afterCanvas = CanvasEngine.renderCellsPreview(cells, CanvasEngine.compositeCanvas, zoomScale);
+                afterCanvas.style.border = `1px solid ${isSplit ? accentColor : '#444'}`;
+                afterCanvas.style.backgroundColor = '#1e1e1e';
+
+                if (isSplit) {
+                    const prevC = CanvasEngine.renderCellsPreview(cells, beforeCanvas, zoomScale);
+                    prevC.style.border = '1px solid #444';
+                    prevC.style.backgroundColor = '#1e1e1e';
+                    tooltip.appendChild(buildSplitCompareRow(leftLabel, prevC, rightLabel, afterCanvas, accentColor));
+                } else {
+                    tooltip.appendChild(afterCanvas);
+                }
+
+                tooltip.style.visibility = 'hidden';
+                tooltip.style.display = 'flex';
             }
-            if (!active) {
+
+            function updateTooltipContent() {
+                const active = getActiveSelection();
+                const hasCloneDiff = Boolean(
+                    active && StampMode.isGhostActive && StampMode.sourceCanvas
+                    && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource)
+                );
+                if (!isInspectMode && !RecolorBar.isEditing && !hasCloneDiff) {
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    return;
+                }
+                if (!active) {
+                    if (RecolorBar.isEditing) {
+                        refreshPinnedRecolorInspect();
+                    } else {
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                    }
+                    return;
+                }
+
+                const editInfo = RecolorBar.activeInfo;
+                const editCellSet = editInfo?.kind === 'cells'
+                ? new Set(editInfo.cells.map(([ex, ey]) => `${ex},${ey}`))
+                : null;
+                const isEditingThis = Boolean(
+                    editCellSet && active.cells.length > 0 && active.cells.every(([ax, ay]) => editCellSet.has(`${ax},${ay}`))
+                );
+
+                const isCloneDiff = StampMode.isGhostActive
+                && StampMode.sourceCanvas
+                && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
+
+                if (isEditingThis && (editInfo.initialComposite || editInfo.unmodifiedComposite)) {
+                    renderCellsInspectCard(active.title, active.cells, active.isSingle, {
+                        beforeCanvas: editInfo.initialComposite || editInfo.unmodifiedComposite,
+                        leftLabel: 'BEFORE',
+                        rightLabel: 'AFTER',
+                        accentColor: '#00e5ff'
+                    });
+                } else if (isCloneDiff) {
+                    const beforeSnap = document.createElement('canvas');
+                    beforeSnap.width = CanvasEngine.compositeCanvas.width;
+                    beforeSnap.height = CanvasEngine.compositeCanvas.height;
+                    beforeSnap.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+                    const tempAfter = document.createElement('canvas');
+                    tempAfter.width = beforeSnap.width;
+                    tempAfter.height = beforeSnap.height;
+                    const tCtx = tempAfter.getContext('2d');
+                    tCtx.drawImage(beforeSnap, 0, 0);
+                    const T = Config.TILE_SIZE;
+                    active.cells.forEach(([x, y]) => {
+                        tCtx.clearRect(x * T, y * T, T, T);
+                        tCtx.drawImage(StampMode.sourceCanvas, x * T, y * T, T, T, x * T, y * T, T, T);
+                    });
+
+                    const uniquePacks = new Set(active.cells.map(([x, y]) => {
+                        const val = State.cellAssignments[`${x},${y}`];
+                        return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+                    }));
+                    const sourceText = `${uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed'} → ${StampMode.effectiveSource?.name || 'Clone'}`;
+                    const rightSpace = window.innerWidth - modalBevelShell.getBoundingClientRect().right - 44;
+                    const availW = Math.max(140, Math.floor((rightSpace - 36) / 2));
+                    const availH = Math.max(120, Math.floor(window.innerHeight * 0.34));
+                    const zoomScale = CanvasEngine.getPreviewScale(active.cells, Math.min(availW, availH), inspectZoom);
+                    const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
+                    if (zoomScale < inspectZoom && active.cells.length < 24) {
+                        inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
+                    }
+
+                    tooltip.style.borderColor = '#7ee87e';
+                    tooltip.innerHTML = '';
+                    tooltip.appendChild(buildInspectHeader(active.title, '#7ee87e', sourceText, zoomScale, atMax));
+
+                    const curC = CanvasEngine.renderCellsPreview(active.cells, beforeSnap, zoomScale);
+                    curC.style.border = '1px solid #444';
+                    curC.style.backgroundColor = '#1e1e1e';
+                    const cloneC = CanvasEngine.renderCellsPreview(active.cells, tempAfter, zoomScale);
+                    cloneC.style.border = '1px solid #7ee87e';
+                    cloneC.style.backgroundColor = '#1e1e1e';
+
+                    tooltip.appendChild(buildSplitCompareRow('CURRENT', curC, 'CLONE', cloneC, '#7ee87e'));
+                    tooltip.style.visibility = 'hidden';
+                    tooltip.style.display = 'flex';
+                } else if (isInspectMode || RecolorBar.isEditing) {
+                    renderCellsInspectCard(active.title, active.cells, active.isSingle);
+                }
+            }
+
+            function refreshPinnedRecolorInspect() {
+                if (!RecolorBar.isEditing) return;
+                const info = RecolorBar.activeInfo;
+                if (!info) return;
+                if (info.kind === 'cells' && info.cells.length > 0) {
+                    renderCellsInspectCard(info.title, info.cells, info.cells.length === 1, {
+                        beforeCanvas: info.initialComposite || info.unmodifiedComposite,
+                        leftLabel: 'BEFORE',
+                        rightLabel: 'AFTER',
+                        accentColor: '#00e5ff'
+                    });
+                    positionTooltip();
+                } else if (info.kind === 'extra' && info.items?.length > 0) {
+                    const firstItem = info.items[0];
+                    const snapImg = info.extraSnapshots?.get(firstItem.file);
+                    const liveC = State.liveExtraCanvases[firstItem.file];
+                    const isSplats = firstItem.file === 'splats.png';
+                    const maxZ = getMaxExtraZoom(isSplats ? 340 : 110, 48, false);
+                    if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                    tooltip.style.borderColor = '#00e5ff';
+                    tooltip.innerHTML = '';
+                    tooltip.appendChild(buildInspectHeader(info.title, '#00e5ff', 'Live Recolor', inspectZoom, inspectZoom >= maxZ));
+
+                    const hPx = Math.round(44 * inspectZoom);
+                    const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
+                    const makeExtraBox = (url, isAnim, borderCol) => {
+                        if (!url) return el('div', { text: 'Default' }, { width: `${wPx}px`, height: `${hPx}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e1e', border: `1px solid ${borderCol}`, fontSize: '10px', color: '#777' });
+                        if (isAnim) {
+                            const d = el('div', { className: 'tp-mixer-anim-active' }, { width: `${wPx}px`, height: `${hPx}px`, border: `1px solid ${borderCol}`, backgroundColor: '#1e1e1e' });
+                            setSafeBgUrl(d, url);
+                            return d;
+                        }
+                        return el('img', { src: url }, { width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated', border: `1px solid ${borderCol}`, background: '#1e1e1e' });
+                    };
+
+                    const isAnim = firstItem.file !== 'splats.png' && firstItem.file !== 'gravitywell.png';
+                    const beforeUrl = info.initialUrls?.get(firstItem.file) ?? snapImg?.src ?? '';
+                    const afterUrl = liveC ? liveC.toDataURL('image/png') : beforeUrl;
+                    tooltip.appendChild(buildSplitCompareRow(
+                        'BEFORE',
+                        makeExtraBox(beforeUrl, isAnim, '#444'),
+                        'AFTER',
+                        makeExtraBox(afterUrl, isAnim, '#00e5ff'),
+                        '#00e5ff'
+                    ));
+                    tooltip.style.visibility = 'hidden';
+                    tooltip.style.display = 'flex';
+                    positionTooltip();
+                }
+            }
+
+            const animBar = el('div', {}, {
+                display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
+                width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
+            });
+            const staticExtrasBar = el('div', {}, {
+                display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
+                width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
+            });
+
+            async function updateAnimTooltipContent() {
+                if (!State.hoveredAnimInfo) return;
+                const { group, item } = State.hoveredAnimInfo;
+                const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                const scope = singleTarget ? State.hoveredAnimInfo.scope : null;
+                const targets = singleTarget ? [item] : group.items;
+                const isCloneDiff = StampMode.isGhostActive
+                && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope }, StampMode.effectiveSource);
+
+                if (!isInspectMode && !isCloneDiff) {
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    return;
+                }
+                tooltip.innerHTML = '';
+
+                if (isCloneDiff) {
+                    const resolvedList = await Promise.all(targets.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                    const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                    const sourceText = `${uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed'} → ${StampMode.effectiveSource?.name || 'Clone'}`;
+                    const titleText = singleTarget
+                    ? `${item.label}${scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '')}`
+                    : group.name;
+
+                    const baseW = singleTarget ? (scope ? 40 : 86) : 216;
+                    const maxZ = getMaxExtraZoom(baseW, 44, false);
+                    if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                    tooltip.style.borderColor = '#7ee87e';
+                    tooltip.appendChild(buildInspectHeader(titleText, '#7ee87e', sourceText, inspectZoom, inspectZoom >= maxZ));
+
+                    const renderGroupOrItemPane = (urlGetter, borderCol) => {
+                        if (singleTarget) {
+                            const url = urlGetter(item);
+                            if (!url) {
+                                return el('div', { text: 'Default' }, {
+                                    width: `${Math.round((scope ? 40 : 86) * inspectZoom)}px`, height: `${Math.round(40 * inspectZoom)}px`,
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    background: '#1e1e1e', border: `1px dashed ${borderCol}`, fontSize: '10px', color: '#777'
+                                });
+                            }
+                            const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                            const kids = [];
+                            if (scope !== 'cooldown') {
+                                const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                                setSafeBgUrl(a, url);
+                                kids.push(a);
+                            }
+                            if (scope !== 'active') {
+                                const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                                setSafeBgUrl(b, url);
+                                kids.push(b);
+                            }
+                            return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, kids);
+                        }
+                        const pxSize = `${Math.round(28 * inspectZoom)}px`;
+                        return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, group.items.map(it => {
+                            const url = urlGetter(it);
+                            if (!url) {
+                                return el('div', { text: '—' }, { width: pxSize, height: pxSize, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#666' });
+                            }
+                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(a, url);
+                            return a;
+                        }));
+                    };
+
+                    const curPane = renderGroupOrItemPane(it => resolvedList[targets.indexOf(it)]?.url || '', '#444');
+                    const clonePane = renderGroupOrItemPane(it => StampMode.getExtraPreviewUrl(it.file) || '', '#7ee87e');
+                    tooltip.appendChild(buildSplitCompareRow('CURRENT', curPane, 'CLONE', clonePane, '#7ee87e'));
+                    tooltip.style.display = 'flex';
+                    return;
+                }
+
+                if (State.isShiftHeld) {
+                    const scope = State.hoveredAnimInfo.scope;
+                    const scopeTag = scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '');
+                    const resolved = await ImageLoader.resolveExtraAssignment(item.file);
+                    const baseW = (scope === 'all' || !scope) ? 86 : 40;
+                    const maxZ = getMaxExtraZoom(baseW, 40, false);
+                    if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                    tooltip.style.borderColor = '#7ee87e';
+                    tooltip.appendChild(buildInspectHeader(
+                        `${item.label}${scopeTag} (${item.file})`,
+                        '#7ee87e',
+                        resolved.sourceName,
+                        inspectZoom,
+                        inspectZoom >= maxZ
+                    ));
+                    if (resolved.img) {
+                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                        const rowChildren = [];
+                        if (scope !== 'cooldown') {
+                            const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(active, resolved.url);
+                            rowChildren.push(active);
+                        }
+                        if (scope !== 'active') {
+                            const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(inactive, resolved.url);
+                            rowChildren.push(inactive);
+                        }
+                        tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
+                    }
+                } else {
+                    const resolvedList = await Promise.all(group.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                    const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                    const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
+                    const maxZ = getMaxExtraZoom(216, 40, false);
+                    if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                    tooltip.style.borderColor = '#d4af37';
+                    tooltip.appendChild(buildInspectHeader(
+                        group.name,
+                        '#ffd700',
+                        sourceText,
+                        inspectZoom,
+                        inspectZoom >= maxZ
+                    ));
+
+                    const pxSize = `${Math.round(32 * inspectZoom)}px`;
+                    const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
+                    group.items.forEach((it, idx) => {
+                        const res = resolvedList[idx];
+                        const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                        if (!res.img) {
+                            col.appendChild(el('div', { text: 'Default' }, {
+                                width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                            }));
+                        } else {
+                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                            const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                            setSafeBgUrl(a, res.url);
+                            setSafeBgUrl(b, res.url);
+                            col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
+                        }
+                        col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                        pairsRow.appendChild(col);
+                    });
+                    tooltip.appendChild(pairsRow);
+                }
+                tooltip.style.display = 'flex';
+            }
+
+            function refreshAnimHighlights() {
+                document.querySelectorAll('.tp-clone-extra-ghost').forEach(node => node.remove());
+
+                const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                const pHit = State.previewHoveredTarget;
+                const pExtraFile = pHit?.kind === 'extra' ? pHit.file : null;
+                const pExtraGroup = pExtraFile ? Config.ANIMATED_GROUPS.find(g => g.items.some(it => it.file === pExtraFile)) : null;
+                const editFiles = RecolorBar.activeInfo?.kind === 'extra' ? RecolorBar.activeInfo.files : null;
+
+                const showExtraGhosts = StampMode.isGhostActive && State.hoveredAnimInfo;
+                const ghostFiles = new Set();
+                const noOpExtraFiles = new Set();
+                let isNoOpExtraGroup = false;
+                const ghostScope = (showExtraGhosts && singleTarget && State.hoveredAnimInfo.scope) ? State.hoveredAnimInfo.scope : null;
+                if (showExtraGhosts) {
+                    const { group, item } = State.hoveredAnimInfo;
+                    const targets = singleTarget ? [item] : group.items;
+                    const alreadyMatches = StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope: ghostScope }, StampMode.effectiveSource);
+                    if (alreadyMatches) {
+                        if (singleTarget) noOpExtraFiles.add(item.file);
+                        else isNoOpExtraGroup = true;
+                    } else {
+                        targets.forEach(it => ghostFiles.add(it.file));
+                    }
+                }
+
+                document.querySelectorAll('.tp-anim-group-box').forEach(box => {
+                    const groupObj = Config.ANIMATED_GROUPS.find(g => g.id === box.dataset.groupId);
+                    const isFlashing = savedFlashExtraFiles && groupObj?.items.some(it => savedFlashExtraFiles.has(it.file));
+                    const isEditingGroup = editFiles && groupObj?.items.every(it => editFiles.has(it.file));
+                    const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !singleTarget;
+                    const isNoOpDirect = isDirect && isNoOpExtraGroup;
+                    const isPreviewGroup = pExtraGroup && pExtraGroup.id === box.dataset.groupId && !singleTarget;
+                    const armedHoverGroup = RecolorBar.isArmed && isDirect;
+                    box.classList.toggle('tp-recolor-active-box', Boolean(isEditingGroup && !isFlashing));
+                    box.style.borderColor = isFlashing ? '#5cb85c' : ((isEditingGroup || armedHoverGroup) ? '#00e5ff' : (isNoOpDirect ? '#7a8299' : ((isDirect || isPreviewGroup) ? '#ffd700' : '#444')));
+                    box.style.backgroundColor = isFlashing ? '#1a2d1a' : (armedHoverGroup ? '#122830' : (isNoOpDirect ? '#1b1d24' : ((isDirect || isPreviewGroup) ? '#232015' : '#141414')));
+                });
+                document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
+                    const isFlashing = savedFlashExtraFiles?.has(itemBox.dataset.file);
+                    const isEditingItem = editFiles?.size === 1 && editFiles.has(itemBox.dataset.file);
+                    const isMixedSubItem = Boolean(RecolorBar.activeInfo?.mixedFiles?.has(itemBox.dataset.file));
+                    const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && singleTarget;
+                    const isNoOpDirect = isDirect && noOpExtraFiles.has(itemBox.dataset.file);
+                    const hoveredScope = isDirect ? State.hoveredAnimInfo.scope : null;
+                    const isPreviewItem = pExtraFile === itemBox.dataset.file;
+
+                    itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
+                    itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#7a8299' : '#7ee87e') : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
+                    itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#262933' : '#1a2a1a') : (isPreviewItem ? '#122830' : '#373c4a'));
+
+                    const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
+                    const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
+
+                    const activeSprite = itemBox.querySelector('.tp-mixer-anim-active');
+                    const inactiveSprite = itemBox.querySelector('.tp-mixer-anim-inactive');
+                    if (activeSprite) {
+                        const showActOutline = (isDirect && hoveredScope === 'active') || (editScope === 'active' || (pulseExtra && editScope === 'all'));
+                        activeSprite.style.outline = showActOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
+                        activeSprite.style.outlineOffset = '-2px';
+                    }
+                    if (inactiveSprite) {
+                        const showCdOutline = (isDirect && hoveredScope === 'cooldown') || (editScope === 'cooldown' || (pulseExtra && editScope === 'all'));
+                        inactiveSprite.style.outline = showCdOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
+                        inactiveSprite.style.outlineOffset = '-2px';
+                    }
+
+                    if (ghostFiles.has(itemBox.dataset.file)) {
+                        const ghostUrl = StampMode.getExtraPreviewUrl(itemBox.dataset.file) || `/images/${itemBox.dataset.file}`;
+                        const attachFrameGhost = (spriteEl, cls) => {
+                            const well = spriteEl?.parentElement;
+                            if (!well) return;
+                            if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
+                            const ghostDiv = el('div', { className: `tp-clone-extra-ghost ${cls}` }, {
+                                position: 'absolute',
+                                inset: '2px',
+                                opacity: '0.78',
+                                backgroundColor: '#121318',
+                                pointerEvents: 'none',
+                                zIndex: '2'
+                            });
+                            setSafeBgUrl(ghostDiv, ghostUrl);
+                            well.appendChild(ghostDiv);
+                        };
+                        if (!ghostScope || ghostScope === 'active') attachFrameGhost(activeSprite, 'tp-mixer-anim-active');
+                        if (!ghostScope || ghostScope === 'cooldown') attachFrameGhost(inactiveSprite, 'tp-mixer-anim-inactive');
+                    }
+                });
+                document.querySelectorAll('.tp-static-extra-box').forEach(slotBox => {
+                    const isGw = slotBox.dataset.file === 'gravitywell.png';
+                    const isFlashing = savedFlashExtraFiles?.has(slotBox.dataset.file);
+                    const isEditingStatic = editFiles?.has(slotBox.dataset.file);
+                    slotBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingStatic && !isFlashing));
+                    slotBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingStatic ? '#00e5ff' : (isGw ? '#4c5161' : '#444'));
+                    slotBox.style.backgroundColor = isFlashing ? '#1a2d1a' : (isGw ? '#262932' : '#141414');
+                });
+                if (StampMode.isActive) StampMode.redrawRefCanvas();
+            }
+
+            function attachFileDropZone(targetEl, expectedFiles, onDropSuccess) {
+                const file0 = expectedFiles[0];
+                const exp = Config.EXPECTED_DIMENSIONS?.[file0];
+                const dimStr = exp ? ` (${exp.w}×${exp.h})` : '';
+                const labelText = `Drop ${file0}${dimStr}`;
+
+                const overlay = el('div', { text: labelText }, {
+                    position: 'absolute', inset: '0', backgroundColor: 'rgba(20, 28, 38, 0.88)',
+                    border: '2px dashed #ffd700', borderRadius: '4px', color: '#ffd700',
+                    fontSize: '11px', fontWeight: '700', display: 'none', alignItems: 'center',
+                    justifyContent: 'center', textAlign: 'center', padding: '4px', pointerEvents: 'none', zIndex: '20'
+                });
+
+                if (!targetEl.style.position || targetEl.style.position === 'static') {
+                    targetEl.style.position = 'relative';
+                }
+                targetEl.appendChild(overlay);
+
+                let dragDepth = 0;
+                targetEl.addEventListener('dragenter', e => {
+                    if (!e.dataTransfer?.types?.includes('Files')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dragDepth++;
+                    overlay.style.display = 'flex';
+                });
+                targetEl.addEventListener('dragover', e => {
+                    if (!e.dataTransfer?.types?.includes('Files')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = 'copy';
+                });
+                targetEl.addEventListener('dragleave', e => {
+                    e.stopPropagation();
+                    dragDepth = Math.max(0, dragDepth - 1);
+                    if (dragDepth === 0) overlay.style.display = 'none';
+                });
+                targetEl.addEventListener('drop', async e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dragDepth = 0;
+                    overlay.style.display = 'none';
+
+                    const file = e.dataTransfer?.files?.[0];
+                    if (!file) return;
+                    const res = await ImageLoader.loadLocalImageFile(file);
+                    if (!res.ok) { alert(res.error); return; }
+
+                    const dimCheck = ImageLoader.checkFileDimensions(expectedFiles[0], res.img);
+                    if (!dimCheck.ok) { alert(dimCheck.message); return; }
+
+                    if (RecolorBar.isToolMode) RecolorBar.close();
+                    await onDropSuccess(res);
+                });
+            }
+
+            function refreshBottomBars() {
+                animBar.innerHTML = '';
+
+                if (gridLoadingOverlay?.isConnected) {
+                    Config.ANIMATED_GROUPS.forEach(group => {
+                        animBar.appendChild(el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id }, {
+                            backgroundColor: '#232631',
+                            borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                            borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                            borderRadius: '6px', padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
+                            justifyContent: 'space-between', gap: '10px', boxSizing: 'border-box',
+                            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)'
+                        }, [
+                            el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                            el('div', { text: 'Loading...' }, { fontSize: '11px', color: '#80f6ff', fontStyle: 'italic' })
+                        ]));
+                    });
+                    staticExtrasBar.innerHTML = '';
+                    Config.STATIC_EXTRAS.forEach(item => {
+                        staticExtrasBar.appendChild(el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
+                            backgroundColor: '#232631',
+                            borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                            borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                            borderRadius: '6px', padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
+                            justifyContent: 'space-between', gap: '10px', boxSizing: 'border-box',
+                            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)'
+                        }, [
+                            el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                            el('div', { text: 'Loading...' }, { fontSize: '11px', color: '#80f6ff', fontStyle: 'italic' })
+                        ]));
+                    });
+                    return;
+                }
+
+                Config.ANIMATED_GROUPS.forEach(group => {
+                    const isAllDefault = group.items.every(item => State.extraAssignments[item.file] === null);
+                    const groupBox = el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id });
+
+                    const getHoveredInfo = e => {
+                        const hoveredCard = e.target.closest('.tp-anim-item-box');
+                        const item = hoveredCard
+                        ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
+                        : group.items[0];
+                        const scope = e.target.closest('.tp-mixer-anim-inactive')
+                        ? 'cooldown'
+                        : (e.target.closest('.tp-mixer-anim-active') ? 'active' : null);
+                        return { item, scope };
+                    };
+
+                    groupBox.addEventListener('mousemove', e => {
+                        const { item: targetItem, scope: targetScope } = getHoveredInfo(e);
+                        const changed = !State.hoveredAnimInfo
+                        || State.hoveredAnimInfo.group.id !== group.id
+                        || State.hoveredAnimInfo.item.file !== targetItem.file
+                        || State.hoveredAnimInfo.scope !== targetScope
+                        || e.shiftKey !== State.isShiftHeld;
+
+                        State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                        State.hoveredAnimInfo = { group, item: targetItem, scope: targetScope };
+
+                        if (changed) {
+                            refreshAnimHighlights();
+                            updateAnimTooltipContent();
+                            syncPreviewExternalHighlight();
+                        }
+                        positionTooltip(e);
+                    });
+
+                    groupBox.addEventListener('mouseleave', () => {
+                        State.hoveredAnimInfo = null;
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        refreshAnimHighlights();
+                        syncPreviewExternalHighlight();
+                    });
+
+                    groupBox.addEventListener('click', e => {
+                        e.stopPropagation();
+                        State.isShiftHeld = e.shiftKey;
+                        const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
+                        const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                        const clickedScope = (singleTarget && rawScope) ? rawScope : undefined;
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        const targets = singleTarget ? [targetItem] : group.items;
+                        const scopeTag = (singleTarget && clickedScope)
+                        ? (clickedScope === 'cooldown' ? ' (Cooldown)' : ' (Active)')
+                        : '';
+                        const label = singleTarget ? `${targetItem.label}${scopeTag}` : group.name;
+
+                        if (StampMode.isActive) {
+                            StampMode.stampTarget({ kind: 'extra', title: label, items: targets, scope: singleTarget ? clickedScope : null }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        if (e.altKey) {
+                            triggerAltClone({ kind: 'extra', title: label, items: targets, scope: singleTarget ? clickedScope : null }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        if (RecolorBar.isToolMode) {
+                            RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        Dialogs.openExtraPickerSubwindow(
+                            label,
+                            targets,
+                            false,
+                            () => syncAllUI(true),
+                            () => RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }),
+                            singleTarget ? clickedScope : null
+                        );
+                    });
+
+                    groupBox.addEventListener('contextmenu', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (StampMode.isActive) {
+                            StampMode.exit();
+                            return;
+                        }
+                        if (RecolorBar.isArmed) {
+                            RecolorBar.setToolMode(false);
+                            return;
+                        }
+                        State.isShiftHeld = e.shiftKey;
+                        const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
+                        const clickedScope = (State.isShiftHeld && rawScope) ? rawScope : undefined;
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        const targets = State.isShiftHeld ? [targetItem] : group.items;
+                        const label = State.isShiftHeld ? targetItem.label : group.name;
+                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
+                    });
+
+                    if (isAllDefault) {
+                        Object.assign(groupBox.style, {
+                            backgroundColor: '#232631',
+                            borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                            borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                            borderRadius: '6px', padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
+                            justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
+                            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)'
+                        });
+
+                        attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
+                            group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; State.clearExtraRecolor(it.file); });
+                            syncAllUI(true);
+                        });
+
+                        groupBox.append(
+                            el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd', textShadow: '0 -1px 0 rgba(0, 0, 0, 0.9)' }),
+                            el('div', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' })
+                        );
+                        animBar.appendChild(groupBox);
+                        return;
+                    }
+
+                    Object.assign(groupBox.style, {
+                        backgroundColor: '#121318',
+                        borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                        borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                        borderRadius: '6px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '5px', cursor: 'pointer',
+                        boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.08)'
+                    });
+
+                    const itemsRow = el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' });
+                    group.items.forEach(item => {
+                        const makeSpecimenWell = spriteEl => el('div', { className: 'tp-specimen-well' }, {
+                            aspectRatio: '1 / 1',
+                            padding: '2px',
+                            borderRadius: '3px',
+                            backgroundColor: '#121318',
+                            borderTop: '1px solid #08090c',
+                            borderLeft: '1px solid #08090c',
+                            borderRight: '1px solid #596073',
+                            borderBottom: '1px solid #596073',
+                            boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
+                            boxSizing: 'border-box',
+                            display: 'flex'
+                        }, [spriteEl]);
+
+                        const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, { width: '100%', height: '100%' });
+                        const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '100%', height: '100%' });
+                        const caption = el('div', { text: item.short }, { fontSize: '10px', color: '#aeb5c7' });
+                        const pair = el('div', {}, {
+                            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '3px', width: '100%', position: 'relative'
+                        }, [makeSpecimenWell(activeDiv), makeSpecimenWell(inactiveDiv)]);
+
+                        const renderDefaultSlot = () => {
+                            activeDiv.style.backgroundColor = '#181818';
+                            inactiveDiv.style.backgroundColor = '#181818';
+                            caption.style.color = '#666';
+                            pair.appendChild(el('div', { text: 'Default' }, {
+                                position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                fontSize: '10px', color: '#666', pointerEvents: 'none'
+                            }));
+                        };
+
+                        ImageLoader.resolveExtraAssignment(item.file).then(res => {
+                            if (res.img) {
+                                setSafeBgUrl(activeDiv, res.url);
+                                setSafeBgUrl(inactiveDiv, res.url);
+                            } else {
+                                if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
+                                renderDefaultSlot();
+                            }
+                        });
+
+                        const itemBox = el('div', { className: 'tp-anim-item-box', 'data-file': item.file }, {
+                            backgroundColor: '#373c4a',
+                            backgroundImage: 'linear-gradient(160deg, #454b5c 0%, #313542 58%, #282b36 100%)',
+                            border: '1px solid',
+                            borderColor: '#7a8299 #14161c #101217 #687085',
+                            borderRadius: '4px', padding: '4px',
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '3px',
+                            boxShadow: '0 3px 7px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.2)'
+                        }, [pair, caption]);
+
+                        attachFileDropZone(itemBox, [item.file], async res => {
+                            State.extraAssignments[item.file] = res.dataUrl;
+                            State.clearExtraRecolor(item.file);
+                            syncAllUI(true);
+                        });
+
+                        itemsRow.appendChild(itemBox);
+                    });
+
+                    groupBox.append(
+                        el('div', { text: group.name }, { fontSize: '11px', fontWeight: '600', color: '#ccc', textAlign: 'center' }),
+                        itemsRow
+                    );
+                    animBar.appendChild(groupBox);
+                });
+
+                staticExtrasBar.innerHTML = '';
+                Config.STATIC_EXTRAS.forEach(item => {
+                    const thumbHolder = el('div', {}, {
+                        flex: '1', height: '46px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden'
+                    });
+
+                    ImageLoader.resolveExtraAssignment(item.file).then(res => {
+                        thumbHolder.innerHTML = '';
+                        if (!res.img) {
+                            if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
+                            thumbHolder.appendChild(el('span', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' }));
+                            return;
+                        }
+                        const isSplats = item.file === 'splats.png';
+                        const isGw = item.file === 'gravitywell.png';
+                        const thumb = el('div', {}, {
+                            width: '100%',
+                            height: '100%',
+                            backgroundSize: '100% 100%',
+                            backgroundRepeat: 'no-repeat',
+                            imageRendering: 'pixelated'
+                        });
+                        setSafeBgUrl(thumb, res.url);
+
+                        const thumbWell = el('div', { className: 'tp-specimen-well' }, {
+                            height: '44px',
+                            width: isSplats ? '158px' : '44px',
+                            padding: '2px',
+                            borderRadius: '4px',
+                            backgroundColor: '#121318',
+                            borderTop: '1px solid #08090c',
+                            borderLeft: '1px solid #08090c',
+                            borderRight: '1px solid #596073',
+                            borderBottom: '1px solid #596073',
+                            boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
+                            boxSizing: 'border-box',
+                            flexShrink: '0',
+                            display: 'flex'
+                        }, [thumb]);
+
+                        thumbHolder.appendChild(thumbWell);
+                        syncSpecimenWellBackdrops();
+                    });
+
+                    const labelCol = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }, [
+                        el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
+                        item.badge ? el('span', { text: item.badge, title: item.legacyNote || '' }, {
+                            fontSize: '10px', fontWeight: '600', color: '#ffd166',
+                            backgroundColor: '#362b16', border: '1px solid #8a6d28',
+                            borderRadius: '3px', padding: '1px 5px'
+                        }) : null
+                    ]);
+
+                    const isLegacyGw = item.file === 'gravitywell.png';
+                    const baseSlotBg = isLegacyGw ? '#282c38' : '#232631';
+                    const slotBox = el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
+                        backgroundColor: baseSlotBg,
+                        borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
+                        borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
+                        borderRadius: '6px',
+                        padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
+                        boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)',
+                        opacity: isLegacyGw ? '0.86' : '1'
+                    }, [
+                        labelCol,
+                        thumbHolder
+                    ]);
+
+                    const getSplatsSubScope = e => {
+                        if (item.file !== 'splats.png') return null;
+                        const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
+                        if (!singleTarget) return null;
+                        const well = thumbHolder.querySelector('.tp-specimen-well');
+                        const r = (well || slotBox).getBoundingClientRect();
+                        return (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
+                    };
+
+                    const updateSplatsHoverUI = async e => {
+                        const subScope = getSplatsSubScope(e);
+                        const isSub = Boolean(subScope);
+                        const isNoOpStatic = StampMode.isGhostActive
+                        && StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
+                        const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                        slotBox.style.borderColor = isNoOpStatic ? '#7a8299' : (isSub ? '#7ee87e' : '#ffd700');
+                        slotBox.style.backgroundColor = isNoOpStatic ? '#1b1d24' : (isSub ? '#1a2a1a' : '#232015');
+
+                        const well = thumbHolder.querySelector('.tp-specimen-well');
+                        if (well) {
+                            well.querySelectorAll('.tp-splat-half-ring').forEach(n => n.remove());
+                            if (isSub) {
+                                if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
+                                well.appendChild(el('div', { className: 'tp-splat-half-ring' }, {
+                                    position: 'absolute',
+                                    left: '2px',
+                                    right: '2px',
+                                    top: subScope === 'active' ? '2px' : '50%',
+                                    height: 'calc(50% - 2px)',
+                                    border: '2px solid #7ee87e',
+                                    boxSizing: 'border-box',
+                                    pointerEvents: 'none',
+                                    zIndex: '3'
+                                }));
+                            }
+                        }
+
+                        MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: isSub, scope: subScope });
+
+                        slotBox.querySelectorAll('.tp-clone-extra-ghost').forEach(n => n.remove());
+                        if (StampMode.isGhostActive && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource)) {
+                            const ghostUrl = StampMode.getExtraPreviewUrl(item.file);
+                            const isSplats = item.file === 'splats.png';
+                            if (well) {
+                                if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
+                                const ghostOverlay = el('div', { className: 'tp-clone-extra-ghost' }, {
+                                    position: 'absolute',
+                                    left: '2px',
+                                    right: '2px',
+                                    top: subScope === 'cooldown' ? '50%' : '2px',
+                                    height: subScope ? 'calc(50% - 2px)' : 'calc(100% - 4px)',
+                                    opacity: '0.82',
+                                    backgroundColor: '#121318',
+                                    backgroundSize: subScope ? '100% 200%' : '100% 100%',
+                                    backgroundPosition: subScope === 'cooldown' ? '0 100%' : '0 0',
+                                    backgroundRepeat: 'no-repeat',
+                                    imageRendering: 'pixelated',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    fontSize: '10px',
+                                    color: '#9aa2b8',
+                                    pointerEvents: 'none',
+                                    zIndex: '2'
+                                });
+                                if (ghostUrl) setSafeBgUrl(ghostOverlay, ghostUrl);
+                                else ghostOverlay.textContent = 'Default';
+                                well.appendChild(ghostOverlay);
+                            } else if (ghostUrl) {
+                                const ghostWell = el('div', { className: 'tp-clone-extra-ghost' }, {
+                                    height: '44px',
+                                    width: isSplats ? '158px' : '44px',
+                                    padding: '2px',
+                                    borderRadius: '4px',
+                                    backgroundColor: '#121318',
+                                    border: '1px dashed #7ee87e',
+                                    boxSizing: 'border-box',
+                                    opacity: '0.82',
+                                    marginLeft: '8px',
+                                    flexShrink: '0',
+                                    pointerEvents: 'none'
+                                }, [
+                                    el('div', {}, {
+                                        width: '100%',
+                                        height: '100%',
+                                        backgroundImage: `url("${ghostUrl.replace(/"/g, '\\"')}")`,
+                                        backgroundSize: '100% 100%',
+                                        backgroundRepeat: 'no-repeat',
+                                        imageRendering: 'pixelated'
+                                    })
+                                ]);
+                                thumbHolder.appendChild(ghostWell);
+                            }
+                        }
+
+                        const isCloneDiff = StampMode.isGhostActive
+                        && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
+
+                        if (!isInspectMode && !isCloneDiff) return;
+                        tooltip.style.borderColor = isSub ? '#7ee87e' : '#d4af37';
+                        tooltip.innerHTML = '';
+
+                        const isSplats = item.file === 'splats.png';
+                        const maxZ = getMaxExtraZoom(isSplats ? 168 : 48, subScope ? 24 : 48, false);
+                        if (inspectZoom > maxZ) inspectZoom = maxZ;
+
+                        const res = await ImageLoader.resolveExtraAssignment(item.file);
+
+                        const hPx = Math.round((subScope ? 24 : 48) * inspectZoom);
+                        const wPx = isSplats ? Math.round((subScope ? hPx * 7 : hPx * 3.5)) : hPx;
+
+                        const makeStaticPane = (imgObj, urlStr, borderCol) => {
+                            if (!imgObj || !urlStr) {
+                                return el('div', { text: 'Default' }, {
+                                    width: `${wPx}px`, height: `${hPx}px`,
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    background: '#1e1e1e', border: `1px dashed ${borderCol === '#00e5ff' || borderCol === '#7ee87e' ? borderCol : '#555'}`,
+                                    fontSize: '11px', color: '#777', fontStyle: 'italic', boxSizing: 'border-box'
+                                });
+                            }
+                            if (subScope) {
+                                const halfH = Math.floor(imgObj.naturalHeight / 2);
+                                const sy = subScope === 'cooldown' ? halfH : 0;
+                                const crop = document.createElement('canvas');
+                                crop.width = imgObj.naturalWidth;
+                                crop.height = halfH;
+                                crop.getContext('2d').drawImage(imgObj, 0, sy, imgObj.naturalWidth, halfH, 0, 0, imgObj.naturalWidth, halfH);
+                                Object.assign(crop.style, { width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated', border: `1px solid ${borderCol}`, background: '#1e1e1e' });
+                                return crop;
+                            }
+                            return el('img', { src: urlStr }, {
+                                width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
+                                border: `1px solid ${borderCol}`, background: '#1e1e1e'
+                            });
+                        };
+
+                        if (isCloneDiff) {
+                            const cloneUrl = StampMode.getExtraPreviewUrl(item.file);
+                            const cloneImg = (cloneUrl && subScope) ? await ImageLoader.loadExternalCORS(cloneUrl) : (cloneUrl ? true : null);
+                            const sourceText = `${res.sourceName} → ${StampMode.effectiveSource?.name || 'Clone'}`;
+                            tooltip.style.borderColor = '#7ee87e';
+                            tooltip.appendChild(buildInspectHeader(
+                                `${scopeTitle} (${item.file})`,
+                                '#7ee87e',
+                                sourceText,
+                                inspectZoom,
+                                inspectZoom >= maxZ
+                            ));
+                            tooltip.appendChild(buildSplitCompareRow(
+                                'CURRENT',
+                                makeStaticPane(res.img, res.url, '#444'),
+                                'CLONE',
+                                makeStaticPane(cloneImg, cloneUrl, '#7ee87e'),
+                                '#7ee87e'
+                            ));
+                        } else {
+                            tooltip.appendChild(buildInspectHeader(
+                                `${scopeTitle} (${item.file})`,
+                                isSub ? '#7ee87e' : '#ffd700',
+                                res.sourceName,
+                                inspectZoom,
+                                inspectZoom >= maxZ
+                            ));
+                            tooltip.appendChild(makeStaticPane(res.img, res.url, '#444'));
+                        }
+                        tooltip.style.display = 'flex';
+                        positionTooltip(e);
+                    };
+
+                    slotBox.addEventListener('mouseenter', e => {
+                        State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                        updateSplatsHoverUI(e);
+                    });
+
+                    let lastSplatSubScope = undefined;
+                    slotBox.addEventListener('mousemove', e => {
+                        State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                        const nextSub = getSplatsSubScope(e);
+                        if (nextSub !== lastSplatSubScope) {
+                            lastSplatSubScope = nextSub;
+                            updateSplatsHoverUI(e);
+                        } else {
+                            positionTooltip(e);
+                        }
+                    });
+                    slotBox.addEventListener('mouseleave', () => {
+                        lastSplatSubScope = undefined;
+                        slotBox.querySelectorAll('.tp-clone-extra-ghost, .tp-splat-half-ring').forEach(n => n.remove());
+                        slotBox.style.borderColor = '#0b0c10 #4c5263 #4c5263 #0b0c10';
+                        slotBox.style.backgroundColor = baseSlotBg;
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        MapPreview.setExternalHighlight(null);
+                    });
+                    slotBox.addEventListener('click', e => {
+                        State.isShiftHeld = e.shiftKey;
+                        const subScope = getSplatsSubScope(e);
+                        const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        MapPreview.setExternalHighlight(null);
+                        if (StampMode.isActive) {
+                            StampMode.stampTarget({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        if (e.altKey) {
+                            triggerAltClone({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        if (RecolorBar.isToolMode) {
+                            RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
+                            return;
+                        }
+                        Dialogs.openExtraPickerSubwindow(
+                            scopeTitle,
+                            [item],
+                            true,
+                            () => syncAllUI(true),
+                            () => RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }),
+                            subScope
+                        );
+                    });
+                    slotBox.addEventListener('contextmenu', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (StampMode.isActive) {
+                            StampMode.exit();
+                            return;
+                        }
+                        if (RecolorBar.isArmed) {
+                            RecolorBar.setToolMode(false);
+                            return;
+                        }
+                        State.isShiftHeld = e.shiftKey;
+                        const subScope = getSplatsSubScope(e);
+                        const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        MapPreview.setExternalHighlight(null);
+                        RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
+                    });
+                    attachFileDropZone(slotBox, [item.file], async res => {
+                        State.extraAssignments[item.file] = res.dataUrl;
+                        State.clearExtraRecolor(item.file);
+                        syncAllUI(true);
+                    });
+
+                    staticExtrasBar.appendChild(slotBox);
+                });
+                syncSpecimenWellBackdrops();
+                if (typeof RecolorBar !== 'undefined') RecolorBar.syncCursors();
+            }
+
+            const onKeyChange = e => {
+                const hasSubModal = Boolean(document.querySelector('[data-tp-submodal="true"]'));
+                if (e.key === 'Alt' && !hasSubModal) {
+                    e.preventDefault();
+                }
+                if (e.altKey !== State.isAltHeld) {
+                    State.isAltHeld = e.altKey && !hasSubModal;
+                    syncApplyExportButtonLabel();
+                    RecolorBar.syncCursors();
+                    if (State.hoveredCell) redrawMainCanvas();
+                    if (State.hoveredAnimInfo) refreshAnimHighlights();
+                }
+                const effectiveShift = e.shiftKey && !isShiftWheelZooming;
+                if (effectiveShift !== State.isShiftHeld) {
+                    State.isShiftHeld = effectiveShift;
+                    syncApplyExportButtonLabel();
+                    if (State.hoveredCell) {
+                        redrawMainCanvas();
+                        updateTooltipContent();
+                        positionTooltip();
+                        syncPreviewExternalHighlight();
+                    }
+                    if (State.hoveredAnimInfo) {
+                        refreshAnimHighlights();
+                        updateAnimTooltipContent();
+                        positionTooltip();
+                        syncPreviewExternalHighlight();
+                    }
+                    if (lastPreviewPointer) {
+                        updatePreviewHover({ ...lastPreviewPointer, shiftKey: e.shiftKey });
+                    }
+                }
+                if (e.type === 'keydown' && e.key === 'Escape') {
+                    if (isBaseMenuOpen) {
+                        setBaseMenuOpen(false);
+                        return;
+                    }
+                    const subModals = document.querySelectorAll('[data-tp-submodal="true"]');
+                    if (subModals.length > 0) {
+                        const topModal = subModals[subModals.length - 1];
+                        if (typeof topModal._tpClose === 'function') topModal._tpClose('escape');
+                        else topModal.remove();
+                    } else if (StampMode.isFlightActive) {
+                        StampMode.skipFlights();
+                    } else if (StampMode.isActive) {
+                        StampMode.exit();
+                    } else if (RecolorBar.isEditing) {
+                        RecolorBar.cancel();
+                    } else if (RecolorBar.isArmed) {
+                        RecolorBar.setToolMode(false);
+                    } else if (isInspectMode) {
+                        setInspectMode(false);
+                    } else {
+                        triggerPowerOff();
+                    }
+                    return;
+                }
+                if (e.type === 'keydown') {
+                    const tag = document.activeElement?.tagName;
+                    const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+                    const hasSub = Boolean(document.querySelector('[data-tp-submodal="true"]'));
+
+                    if ((e.ctrlKey || e.metaKey) && !inInput && !RecolorBar.isEditing && !hasSub) {
+                        const key = e.key.toLowerCase();
+                        if (key === 'z' && !e.shiftKey) {
+                            e.preventDefault();
+                            HistoryManager.undo(() => syncAllUI(false));
+                        } else if ((key === 'y' && !e.metaKey) || (key === 'z' && e.shiftKey)) {
+                            e.preventDefault();
+                            HistoryManager.redo(() => syncAllUI(false));
+                        }
+                        return;
+                    }
+
+                    if (!e.ctrlKey && !e.metaKey && !e.altKey && !inInput && !hasSub && !e.repeat) {
+                        const key = e.key.toLowerCase();
+                        if (key === 'r') {
+                            e.preventDefault();
+                            recolorToolBtn.click();
+                        } else if (key === 'c') {
+                            e.preventDefault();
+                            if (e.shiftKey && !StampMode.isActive && StampMode.lastSource) {
+                                if (RecolorBar.isToolMode) RecolorBar.close();
+                                StampMode.enter(StampMode.lastSource);
+                            } else {
+                                stampToolBtn.click();
+                            }
+                        } else if (key === 'i') {
+                            e.preventDefault();
+                            inspectToolBtn.click();
+                        }
+                    }
+                }
+            };
+            window.addEventListener('keydown', onKeyChange);
+            window.addEventListener('keyup', onKeyChange);
+
+            let cachedMainRect = null;
+            let rectTransitionUntil = 0;
+            const invalidateCanvasRects = (durationMs = 320) => {
+                cachedMainRect = null;
+                cachedPreviewRect = null;
+                if (durationMs > 0) rectTransitionUntil = Math.max(rectTransitionUntil, performance.now() + durationMs);
+            };
+            const getMainRect = () => {
+                if (performance.now() < rectTransitionUntil) return mainCanvas.getBoundingClientRect();
+                return cachedMainRect || (cachedMainRect = mainCanvas.getBoundingClientRect());
+            };
+            mainCanvas.addEventListener('pointerenter', () => { cachedMainRect = mainCanvas.getBoundingClientRect(); });
+
+            mainCanvas.addEventListener('mousemove', e => {
+                State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                if (RecolorBar.isArmed && recolorArmPrompt.style.display !== 'none') {
+                    const pr = recolorArmPrompt.getBoundingClientRect();
+                    const nearPrompt = e.clientX >= pr.left - 28 && e.clientX <= pr.right + 28
+                    && e.clientY >= pr.top - 28 && e.clientY <= pr.bottom + 28;
+                    recolorArmPrompt.style.opacity = nearPrompt ? '0.1' : '1';
+                }
+
+                const rect = getMainRect();
+                const scaleX = mainCanvas.width / rect.width;
+                const scaleY = mainCanvas.height / rect.height;
+                const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
+                const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
+
+                const changed = !State.hoveredCell || State.hoveredCell.at(0) !== col || State.hoveredCell.at(1) !== row;
+                State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
+
+                if (changed) {
+                    redrawMainCanvas();
+                    updateTooltipContent();
+                    syncPreviewExternalHighlight();
+                }
+                if (State.hoveredCell) positionTooltip(e);
+            });
+
+            mainCanvas.addEventListener('mouseleave', () => {
+                recolorArmPrompt.style.opacity = '1';
+                State.hoveredCell = null;
                 if (RecolorBar.isEditing) {
                     refreshPinnedRecolorInspect();
                 } else {
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
                 }
-                return;
-            }
-
-            const editInfo = RecolorBar.activeInfo;
-            const editCellSet = editInfo?.kind === 'cells'
-            ? new Set(editInfo.cells.map(([ex, ey]) => `${ex},${ey}`))
-            : null;
-            const isEditingThis = Boolean(
-                editCellSet && active.cells.length > 0 && active.cells.every(([ax, ay]) => editCellSet.has(`${ax},${ay}`))
-            );
-
-            const isCloneDiff = StampMode.isGhostActive
-            && StampMode.sourceCanvas
-            && !StampMode.isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, StampMode.effectiveSource);
-
-            if (isEditingThis && (editInfo.initialComposite || editInfo.unmodifiedComposite)) {
-                renderCellsInspectCard(active.title, active.cells, active.isSingle, {
-                    beforeCanvas: editInfo.initialComposite || editInfo.unmodifiedComposite,
-                    leftLabel: 'BEFORE',
-                    rightLabel: 'AFTER',
-                    accentColor: '#00e5ff'
-                });
-            } else if (isCloneDiff) {
-                const beforeSnap = document.createElement('canvas');
-                beforeSnap.width = CanvasEngine.compositeCanvas.width;
-                beforeSnap.height = CanvasEngine.compositeCanvas.height;
-                beforeSnap.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
-
-                const tempAfter = document.createElement('canvas');
-                tempAfter.width = beforeSnap.width;
-                tempAfter.height = beforeSnap.height;
-                const tCtx = tempAfter.getContext('2d');
-                tCtx.drawImage(beforeSnap, 0, 0);
-                const T = Config.TILE_SIZE;
-                active.cells.forEach(([x, y]) => {
-                    tCtx.clearRect(x * T, y * T, T, T);
-                    tCtx.drawImage(StampMode.sourceCanvas, x * T, y * T, T, T, x * T, y * T, T, T);
-                });
-
-                const uniquePacks = new Set(active.cells.map(([x, y]) => {
-                    const val = State.cellAssignments[`${x},${y}`];
-                    return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
-                }));
-                const sourceText = `${uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed'} → ${StampMode.effectiveSource?.name || 'Clone'}`;
-                const rightSpace = window.innerWidth - modalBevelShell.getBoundingClientRect().right - 44;
-                const availW = Math.max(140, Math.floor((rightSpace - 36) / 2));
-                const availH = Math.max(120, Math.floor(window.innerHeight * 0.34));
-                const zoomScale = CanvasEngine.getPreviewScale(active.cells, Math.min(availW, availH), inspectZoom);
-                const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
-                if (zoomScale < inspectZoom && active.cells.length < 24) {
-                    inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
-                }
-
-                tooltip.style.borderColor = '#7ee87e';
-                tooltip.innerHTML = '';
-                tooltip.appendChild(buildInspectHeader(active.title, '#7ee87e', sourceText, zoomScale, atMax));
-
-                const curC = CanvasEngine.renderCellsPreview(active.cells, beforeSnap, zoomScale);
-                curC.style.border = '1px solid #444';
-                curC.style.backgroundColor = '#1e1e1e';
-                const cloneC = CanvasEngine.renderCellsPreview(active.cells, tempAfter, zoomScale);
-                cloneC.style.border = '1px solid #7ee87e';
-                cloneC.style.backgroundColor = '#1e1e1e';
-
-                tooltip.appendChild(buildSplitCompareRow('CURRENT', curC, 'CLONE', cloneC, '#7ee87e'));
-                tooltip.style.visibility = 'hidden';
-                tooltip.style.display = 'flex';
-            } else if (isInspectMode || RecolorBar.isEditing) {
-                renderCellsInspectCard(active.title, active.cells, active.isSingle);
-            }
-        }
-
-        function refreshPinnedRecolorInspect() {
-            if (!RecolorBar.isEditing) return;
-            const info = RecolorBar.activeInfo;
-            if (!info) return;
-            if (info.kind === 'cells' && info.cells.length > 0) {
-                renderCellsInspectCard(info.title, info.cells, info.cells.length === 1, {
-                    beforeCanvas: info.initialComposite || info.unmodifiedComposite,
-                    leftLabel: 'BEFORE',
-                    rightLabel: 'AFTER',
-                    accentColor: '#00e5ff'
-                });
-                positionTooltip();
-            } else if (info.kind === 'extra' && info.items?.length > 0) {
-                const firstItem = info.items[0];
-                const snapImg = info.extraSnapshots?.get(firstItem.file);
-                const liveC = State.liveExtraCanvases[firstItem.file];
-                const isSplats = firstItem.file === 'splats.png';
-                const maxZ = getMaxExtraZoom(isSplats ? 340 : 110, 48, false);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-
-                tooltip.style.borderColor = '#00e5ff';
-                tooltip.innerHTML = '';
-                tooltip.appendChild(buildInspectHeader(info.title, '#00e5ff', 'Live Recolor', inspectZoom, inspectZoom >= maxZ));
-
-                const hPx = Math.round(44 * inspectZoom);
-                const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
-                const makeExtraBox = (url, isAnim, borderCol) => {
-                    if (!url) return el('div', { text: 'Default' }, { width: `${wPx}px`, height: `${hPx}px`, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e1e', border: `1px solid ${borderCol}`, fontSize: '10px', color: '#777' });
-                    if (isAnim) {
-                        const d = el('div', { className: 'tp-mixer-anim-active' }, { width: `${wPx}px`, height: `${hPx}px`, border: `1px solid ${borderCol}`, backgroundColor: '#1e1e1e' });
-                        setSafeBgUrl(d, url);
-                        return d;
-                    }
-                    return el('img', { src: url }, { width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated', border: `1px solid ${borderCol}`, background: '#1e1e1e' });
-                };
-
-                const isAnim = firstItem.file !== 'splats.png' && firstItem.file !== 'gravitywell.png';
-                const beforeUrl = info.initialUrls?.get(firstItem.file) ?? snapImg?.src ?? '';
-                const afterUrl = liveC ? liveC.toDataURL('image/png') : beforeUrl;
-                tooltip.appendChild(buildSplitCompareRow(
-                    'BEFORE',
-                    makeExtraBox(beforeUrl, isAnim, '#444'),
-                    'AFTER',
-                    makeExtraBox(afterUrl, isAnim, '#00e5ff'),
-                    '#00e5ff'
-                ));
-                tooltip.style.visibility = 'hidden';
-                tooltip.style.display = 'flex';
-                positionTooltip();
-            }
-        }
-
-        const animBar = el('div', {}, {
-            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
-            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
-        });
-        const staticExtrasBar = el('div', {}, {
-            display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px',
-            width: `${Config.COLS * Config.TILE_SIZE}px`, maxWidth: '100%', alignSelf: 'center'
-        });
-
-        async function updateAnimTooltipContent() {
-            if (!State.hoveredAnimInfo) return;
-            const { group, item } = State.hoveredAnimInfo;
-            const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
-            const scope = singleTarget ? State.hoveredAnimInfo.scope : null;
-            const targets = singleTarget ? [item] : group.items;
-            const isCloneDiff = StampMode.isGhostActive
-            && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope }, StampMode.effectiveSource);
-
-            if (!isInspectMode && !isCloneDiff) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                return;
-            }
-            tooltip.innerHTML = '';
-
-            if (isCloneDiff) {
-                const resolvedList = await Promise.all(targets.map(it => ImageLoader.resolveExtraAssignment(it.file)));
-                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
-                const sourceText = `${uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed'} → ${StampMode.effectiveSource?.name || 'Clone'}`;
-                const titleText = singleTarget
-                ? `${item.label}${scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '')}`
-                    : group.name;
-
-                const baseW = singleTarget ? (scope ? 40 : 86) : 216;
-                const maxZ = getMaxExtraZoom(baseW, 44, false);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-
-                tooltip.style.borderColor = '#7ee87e';
-                tooltip.appendChild(buildInspectHeader(titleText, '#7ee87e', sourceText, inspectZoom, inspectZoom >= maxZ));
-
-                const renderGroupOrItemPane = (urlGetter, borderCol) => {
-                    if (singleTarget) {
-                        const url = urlGetter(item);
-                        if (!url) {
-                            return el('div', { text: 'Default' }, {
-                                width: `${Math.round((scope ? 40 : 86) * inspectZoom)}px`, height: `${Math.round(40 * inspectZoom)}px`,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                background: '#1e1e1e', border: `1px dashed ${borderCol}`, fontSize: '10px', color: '#777'
-                            });
-                        }
-                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
-                        const kids = [];
-                        if (scope !== 'cooldown') {
-                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(a, url);
-                            kids.push(a);
-                        }
-                        if (scope !== 'active') {
-                            const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(b, url);
-                            kids.push(b);
-                        }
-                        return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, kids);
-                    }
-                    const pxSize = `${Math.round(28 * inspectZoom)}px`;
-                    return el('div', {}, { display: 'flex', gap: '4px', background: '#1e1e1e', border: `1px solid ${borderCol}`, padding: '3px' }, group.items.map(it => {
-                        const url = urlGetter(it);
-                        if (!url) {
-                            return el('div', { text: '—' }, { width: pxSize, height: pxSize, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#666' });
-                        }
-                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                        setSafeBgUrl(a, url);
-                        return a;
-                    }));
-                };
-
-                const curPane = renderGroupOrItemPane(it => resolvedList[targets.indexOf(it)]?.url || '', '#444');
-                const clonePane = renderGroupOrItemPane(it => StampMode.getExtraPreviewUrl(it.file) || '', '#7ee87e');
-                tooltip.appendChild(buildSplitCompareRow('CURRENT', curPane, 'CLONE', clonePane, '#7ee87e'));
-                tooltip.style.display = 'flex';
-                return;
-            }
-
-            if (State.isShiftHeld) {
-                const scope = State.hoveredAnimInfo.scope;
-                const scopeTag = scope === 'cooldown' ? ' (Cooldown)' : (scope === 'active' ? ' (Active)' : '');
-                const resolved = await ImageLoader.resolveExtraAssignment(item.file);
-                const baseW = (scope === 'all' || !scope) ? 86 : 40;
-                const maxZ = getMaxExtraZoom(baseW, 40, false);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-
-                tooltip.style.borderColor = '#7ee87e';
-                tooltip.appendChild(buildInspectHeader(
-                    `${item.label}${scopeTag} (${item.file})`,
-                    '#7ee87e',
-                    resolved.sourceName,
-                    inspectZoom,
-                    inspectZoom >= maxZ
-                ));
-                if (resolved.img) {
-                    const pxSize = `${Math.round(40 * inspectZoom)}px`;
-                    const rowChildren = [];
-                    if (scope !== 'cooldown') {
-                        const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                        setSafeBgUrl(active, resolved.url);
-                        rowChildren.push(active);
-                    }
-                    if (scope !== 'active') {
-                        const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                        setSafeBgUrl(inactive, resolved.url);
-                        rowChildren.push(inactive);
-                    }
-                    tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
-                }
-            } else {
-                const resolvedList = await Promise.all(group.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
-                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
-                const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
-                const maxZ = getMaxExtraZoom(216, 40, false);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-
-                tooltip.style.borderColor = '#d4af37';
-                tooltip.appendChild(buildInspectHeader(
-                    group.name,
-                    '#ffd700',
-                    sourceText,
-                    inspectZoom,
-                    inspectZoom >= maxZ
-                ));
-
-                const pxSize = `${Math.round(32 * inspectZoom)}px`;
-                const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
-                group.items.forEach((it, idx) => {
-                    const res = resolvedList[idx];
-                    const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
-                    if (!res.img) {
-                        col.appendChild(el('div', { text: 'Default' }, {
-                            width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
-                        }));
-                    } else {
-                        const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                        const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                        setSafeBgUrl(a, res.url);
-                        setSafeBgUrl(b, res.url);
-                        col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
-                    }
-                    col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
-                    pairsRow.appendChild(col);
-                });
-                tooltip.appendChild(pairsRow);
-            }
-            tooltip.style.display = 'flex';
-        }
-
-        function refreshAnimHighlights() {
-            document.querySelectorAll('.tp-clone-extra-ghost').forEach(node => node.remove());
-
-            const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
-            const pHit = State.previewHoveredTarget;
-            const pExtraFile = pHit?.kind === 'extra' ? pHit.file : null;
-            const pExtraGroup = pExtraFile ? Config.ANIMATED_GROUPS.find(g => g.items.some(it => it.file === pExtraFile)) : null;
-            const editFiles = RecolorBar.activeInfo?.kind === 'extra' ? RecolorBar.activeInfo.files : null;
-
-            const showExtraGhosts = StampMode.isGhostActive && State.hoveredAnimInfo;
-            const ghostFiles = new Set();
-            const noOpExtraFiles = new Set();
-            let isNoOpExtraGroup = false;
-            const ghostScope = (showExtraGhosts && singleTarget && State.hoveredAnimInfo.scope) ? State.hoveredAnimInfo.scope : null;
-            if (showExtraGhosts) {
-                const { group, item } = State.hoveredAnimInfo;
-                const targets = singleTarget ? [item] : group.items;
-                const alreadyMatches = StampMode.isTargetAlreadyMatching({ kind: 'extra', items: targets, scope: ghostScope }, StampMode.effectiveSource);
-                if (alreadyMatches) {
-                    if (singleTarget) noOpExtraFiles.add(item.file);
-                    else isNoOpExtraGroup = true;
-                } else {
-                    targets.forEach(it => ghostFiles.add(it.file));
-                }
-            }
-
-            document.querySelectorAll('.tp-anim-group-box').forEach(box => {
-                const groupObj = Config.ANIMATED_GROUPS.find(g => g.id === box.dataset.groupId);
-                const isFlashing = savedFlashExtraFiles && groupObj?.items.some(it => savedFlashExtraFiles.has(it.file));
-                const isEditingGroup = editFiles && groupObj?.items.every(it => editFiles.has(it.file));
-                const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.group.id === box.dataset.groupId && !singleTarget;
-                const isNoOpDirect = isDirect && isNoOpExtraGroup;
-                const isPreviewGroup = pExtraGroup && pExtraGroup.id === box.dataset.groupId && !singleTarget;
-                const armedHoverGroup = RecolorBar.isArmed && isDirect;
-                box.classList.toggle('tp-recolor-active-box', Boolean(isEditingGroup && !isFlashing));
-                box.style.borderColor = isFlashing ? '#5cb85c' : ((isEditingGroup || armedHoverGroup) ? '#00e5ff' : (isNoOpDirect ? '#7a8299' : ((isDirect || isPreviewGroup) ? '#ffd700' : '#444')));
-                box.style.backgroundColor = isFlashing ? '#1a2d1a' : (armedHoverGroup ? '#122830' : (isNoOpDirect ? '#1b1d24' : ((isDirect || isPreviewGroup) ? '#232015' : '#141414')));
-            });
-            document.querySelectorAll('.tp-anim-item-box').forEach(itemBox => {
-                const isFlashing = savedFlashExtraFiles?.has(itemBox.dataset.file);
-                const isEditingItem = editFiles?.size === 1 && editFiles.has(itemBox.dataset.file);
-                const isMixedSubItem = Boolean(RecolorBar.activeInfo?.mixedFiles?.has(itemBox.dataset.file));
-                const isDirect = State.hoveredAnimInfo && State.hoveredAnimInfo.item.file === itemBox.dataset.file && singleTarget;
-                const isNoOpDirect = isDirect && noOpExtraFiles.has(itemBox.dataset.file);
-                const hoveredScope = isDirect ? State.hoveredAnimInfo.scope : null;
-                const isPreviewItem = pExtraFile === itemBox.dataset.file;
-
-                itemBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingItem && !isFlashing));
-                itemBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingItem ? '#00e5ff' : (isMixedSubItem ? '#ffd166' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#7a8299' : '#7ee87e') : (isPreviewItem ? '#00e5ff' : '#2e313a'))));
-                itemBox.style.backgroundColor = isFlashing ? '#1a2d1a' : ((isDirect && !hoveredScope) ? (isNoOpDirect ? '#262933' : '#1a2a1a') : (isPreviewItem ? '#122830' : '#373c4a'));
-
-                const editScope = (editFiles && editFiles.has(itemBox.dataset.file)) ? (RecolorBar.activeInfo?.frameScope || 'all') : 'all';
-                const pulseExtra = Boolean(RecolorBar.activeInfo?.scopePulse && editFiles?.has(itemBox.dataset.file));
-
-                const activeSprite = itemBox.querySelector('.tp-mixer-anim-active');
-                const inactiveSprite = itemBox.querySelector('.tp-mixer-anim-inactive');
-                if (activeSprite) {
-                    const showActOutline = (isDirect && hoveredScope === 'active') || (editScope === 'active' || (pulseExtra && editScope === 'all'));
-                    activeSprite.style.outline = showActOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
-                    activeSprite.style.outlineOffset = '-2px';
-                }
-                if (inactiveSprite) {
-                    const showCdOutline = (isDirect && hoveredScope === 'cooldown') || (editScope === 'cooldown' || (pulseExtra && editScope === 'all'));
-                    inactiveSprite.style.outline = showCdOutline ? `2px solid ${isDirect ? '#7ee87e' : '#00e5ff'}` : 'none';
-                    inactiveSprite.style.outlineOffset = '-2px';
-                }
-
-                if (ghostFiles.has(itemBox.dataset.file)) {
-                    const ghostUrl = StampMode.getExtraPreviewUrl(itemBox.dataset.file) || `/images/${itemBox.dataset.file}`;
-                    const attachFrameGhost = (spriteEl, cls) => {
-                        const well = spriteEl?.parentElement;
-                        if (!well) return;
-                        if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
-                        const ghostDiv = el('div', { className: `tp-clone-extra-ghost ${cls}` }, {
-                            position: 'absolute',
-                            inset: '2px',
-                            opacity: '0.78',
-                            backgroundColor: '#121318',
-                            pointerEvents: 'none',
-                            zIndex: '2'
-                        });
-                        setSafeBgUrl(ghostDiv, ghostUrl);
-                        well.appendChild(ghostDiv);
-                    };
-                    if (!ghostScope || ghostScope === 'active') attachFrameGhost(activeSprite, 'tp-mixer-anim-active');
-                    if (!ghostScope || ghostScope === 'cooldown') attachFrameGhost(inactiveSprite, 'tp-mixer-anim-inactive');
-                }
-            });
-            document.querySelectorAll('.tp-static-extra-box').forEach(slotBox => {
-                const isGw = slotBox.dataset.file === 'gravitywell.png';
-                const isFlashing = savedFlashExtraFiles?.has(slotBox.dataset.file);
-                const isEditingStatic = editFiles?.has(slotBox.dataset.file);
-                slotBox.classList.toggle('tp-recolor-active-box', Boolean(isEditingStatic && !isFlashing));
-                slotBox.style.borderColor = isFlashing ? '#5cb85c' : (isEditingStatic ? '#00e5ff' : (isGw ? '#4c5161' : '#444'));
-                slotBox.style.backgroundColor = isFlashing ? '#1a2d1a' : (isGw ? '#262932' : '#141414');
-            });
-            if (StampMode.isActive) StampMode.redrawRefCanvas();
-        }
-
-        function attachFileDropZone(targetEl, expectedFiles, onDropSuccess) {
-            const file0 = expectedFiles[0];
-            const exp = Config.EXPECTED_DIMENSIONS?.[file0];
-            const dimStr = exp ? ` (${exp.w}×${exp.h})` : '';
-            const labelText = `Drop ${file0}${dimStr}`;
-
-            const overlay = el('div', { text: labelText }, {
-                position: 'absolute', inset: '0', backgroundColor: 'rgba(20, 28, 38, 0.88)',
-                border: '2px dashed #ffd700', borderRadius: '4px', color: '#ffd700',
-                fontSize: '11px', fontWeight: '700', display: 'none', alignItems: 'center',
-                justifyContent: 'center', textAlign: 'center', padding: '4px', pointerEvents: 'none', zIndex: '20'
-            });
-
-            if (!targetEl.style.position || targetEl.style.position === 'static') {
-                targetEl.style.position = 'relative';
-            }
-            targetEl.appendChild(overlay);
-
-            let dragDepth = 0;
-            targetEl.addEventListener('dragenter', e => {
-                if (!e.dataTransfer?.types?.includes('Files')) return;
-                e.preventDefault();
-                e.stopPropagation();
-                dragDepth++;
-                overlay.style.display = 'flex';
-            });
-            targetEl.addEventListener('dragover', e => {
-                if (!e.dataTransfer?.types?.includes('Files')) return;
-                e.preventDefault();
-                e.stopPropagation();
-                e.dataTransfer.dropEffect = 'copy';
-            });
-            targetEl.addEventListener('dragleave', e => {
-                e.stopPropagation();
-                dragDepth = Math.max(0, dragDepth - 1);
-                if (dragDepth === 0) overlay.style.display = 'none';
-            });
-            targetEl.addEventListener('drop', async e => {
-                e.preventDefault();
-                e.stopPropagation();
-                dragDepth = 0;
-                overlay.style.display = 'none';
-
-                const file = e.dataTransfer?.files?.[0];
-                if (!file) return;
-                const res = await ImageLoader.loadLocalImageFile(file);
-                if (!res.ok) { alert(res.error); return; }
-
-                const dimCheck = ImageLoader.checkFileDimensions(expectedFiles[0], res.img);
-                if (!dimCheck.ok) { alert(dimCheck.message); return; }
-
-                if (RecolorBar.isToolMode) RecolorBar.close();
-                await onDropSuccess(res);
-            });
-        }
-
-        function refreshBottomBars() {
-            animBar.innerHTML = '';
-
-            Config.ANIMATED_GROUPS.forEach(group => {
-                const isAllDefault = group.items.every(item => State.extraAssignments[item.file] === null);
-                const groupBox = el('div', { className: 'tp-anim-group-box', 'data-group-id': group.id });
-
-                const getHoveredInfo = e => {
-                    const hoveredCard = e.target.closest('.tp-anim-item-box');
-                    const item = hoveredCard
-                    ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
-                    : group.items[0];
-                    const scope = e.target.closest('.tp-mixer-anim-inactive')
-                    ? 'cooldown'
-                    : (e.target.closest('.tp-mixer-anim-active') ? 'active' : null);
-                    return { item, scope };
-                };
-
-                groupBox.addEventListener('mousemove', e => {
-                    const { item: targetItem, scope: targetScope } = getHoveredInfo(e);
-                    const changed = !State.hoveredAnimInfo
-                    || State.hoveredAnimInfo.group.id !== group.id
-                    || State.hoveredAnimInfo.item.file !== targetItem.file
-                    || State.hoveredAnimInfo.scope !== targetScope
-                    || e.shiftKey !== State.isShiftHeld;
-
-                    State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-                    State.hoveredAnimInfo = { group, item: targetItem, scope: targetScope };
-
-                    if (changed) {
-                        refreshAnimHighlights();
-                        updateAnimTooltipContent();
-                        syncPreviewExternalHighlight();
-                    }
-                    positionTooltip(e);
-                });
-
-                groupBox.addEventListener('mouseleave', () => {
-                    State.hoveredAnimInfo = null;
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    refreshAnimHighlights();
-                    syncPreviewExternalHighlight();
-                });
-
-                groupBox.addEventListener('click', e => {
-                    e.stopPropagation();
-                    State.isShiftHeld = e.shiftKey;
-                    const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
-                    const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
-                    const clickedScope = (singleTarget && rawScope) ? rawScope : undefined;
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    const targets = singleTarget ? [targetItem] : group.items;
-                    const scopeTag = (singleTarget && clickedScope)
-                    ? (clickedScope === 'cooldown' ? ' (Cooldown)' : ' (Active)')
-                    : '';
-                    const label = singleTarget ? `${targetItem.label}${scopeTag}` : group.name;
-
-                    if (StampMode.isActive) {
-                        StampMode.stampTarget({ kind: 'extra', title: label, items: targets, scope: singleTarget ? clickedScope : null }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    if (e.altKey) {
-                        triggerAltClone({ kind: 'extra', title: label, items: targets, scope: singleTarget ? clickedScope : null }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    if (RecolorBar.isToolMode) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    Dialogs.openExtraPickerSubwindow(
-                        label,
-                        targets,
-                        false,
-                        () => syncAllUI(true),
-                        () => RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }),
-                        singleTarget ? clickedScope : null
-                    );
-                });
-
-                groupBox.addEventListener('contextmenu', e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (StampMode.isActive) {
-                        StampMode.exit();
-                        return;
-                    }
-                    if (RecolorBar.isArmed) {
-                        RecolorBar.setToolMode(false);
-                        return;
-                    }
-                    State.isShiftHeld = e.shiftKey;
-                    const { item: targetItem, scope: rawScope } = getHoveredInfo(e);
-                    const clickedScope = (State.isShiftHeld && rawScope) ? rawScope : undefined;
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    const targets = State.isShiftHeld ? [targetItem] : group.items;
-                    const label = State.isShiftHeld ? targetItem.label : group.name;
-                    RecolorBar.openForTarget({ kind: 'extra', title: label, items: targets, initialScope: clickedScope }, { x: e.clientX, y: e.clientY });
-                });
-
-                if (isAllDefault) {
-                    Object.assign(groupBox.style, {
-                        backgroundColor: '#232631',
-                        borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
-                        borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
-                        borderRadius: '6px', padding: '6px 10px', minHeight: '46px', display: 'flex', alignItems: 'center',
-                        justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
-                        boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)'
-                    });
-
-                    attachFileDropZone(groupBox, group.items.map(it => it.file), async res => {
-                        group.items.forEach(it => { State.extraAssignments[it.file] = res.dataUrl; State.clearExtraRecolor(it.file); });
-                        syncAllUI(true);
-                    });
-
-                    groupBox.append(
-                        el('div', { text: group.name }, { fontSize: '12px', fontWeight: '600', color: '#ddd', textShadow: '0 -1px 0 rgba(0, 0, 0, 0.9)' }),
-                        el('div', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' })
-                    );
-                    animBar.appendChild(groupBox);
-                    return;
-                }
-
-                Object.assign(groupBox.style, {
-                    backgroundColor: '#121318',
-                    borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
-                    borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
-                    borderRadius: '6px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '5px', cursor: 'pointer',
-                    boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.08)'
-                });
-
-                const itemsRow = el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' });
-                group.items.forEach(item => {
-                    const makeSpecimenWell = spriteEl => el('div', { className: 'tp-specimen-well' }, {
-                        aspectRatio: '1 / 1',
-                        padding: '2px',
-                        borderRadius: '3px',
-                        backgroundColor: '#121318',
-                        borderTop: '1px solid #08090c',
-                        borderLeft: '1px solid #08090c',
-                        borderRight: '1px solid #596073',
-                        borderBottom: '1px solid #596073',
-                        boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
-                        boxSizing: 'border-box',
-                        display: 'flex'
-                    }, [spriteEl]);
-
-                    const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, { width: '100%', height: '100%' });
-                    const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '100%', height: '100%' });
-                    const caption = el('div', { text: item.short }, { fontSize: '10px', color: '#aeb5c7' });
-                    const pair = el('div', {}, {
-                        display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '3px', width: '100%', position: 'relative'
-                    }, [makeSpecimenWell(activeDiv), makeSpecimenWell(inactiveDiv)]);
-
-                    const renderDefaultSlot = () => {
-                        activeDiv.style.backgroundColor = '#181818';
-                        inactiveDiv.style.backgroundColor = '#181818';
-                        caption.style.color = '#666';
-                        pair.appendChild(el('div', { text: 'Default' }, {
-                            position: 'absolute', inset: '0', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontSize: '10px', color: '#666', pointerEvents: 'none'
-                        }));
-                    };
-
-                    ImageLoader.resolveExtraAssignment(item.file).then(res => {
-                        if (res.img) {
-                            setSafeBgUrl(activeDiv, res.url);
-                            setSafeBgUrl(inactiveDiv, res.url);
-                        } else {
-                            if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
-                            renderDefaultSlot();
-                        }
-                    });
-
-                    const itemBox = el('div', { className: 'tp-anim-item-box', 'data-file': item.file }, {
-                        backgroundColor: '#373c4a',
-                        backgroundImage: 'linear-gradient(160deg, #454b5c 0%, #313542 58%, #282b36 100%)',
-                        border: '1px solid',
-                        borderColor: '#7a8299 #14161c #101217 #687085',
-                        borderRadius: '4px', padding: '4px',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', gap: '3px',
-                        boxShadow: '0 3px 7px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.2)'
-                    }, [pair, caption]);
-
-                    attachFileDropZone(itemBox, [item.file], async res => {
-                        State.extraAssignments[item.file] = res.dataUrl;
-                        State.clearExtraRecolor(item.file);
-                        syncAllUI(true);
-                    });
-
-                    itemsRow.appendChild(itemBox);
-                });
-
-                groupBox.append(
-                    el('div', { text: group.name }, { fontSize: '11px', fontWeight: '600', color: '#ccc', textAlign: 'center' }),
-                    itemsRow
-                );
-                animBar.appendChild(groupBox);
-            });
-
-            staticExtrasBar.innerHTML = '';
-            Config.STATIC_EXTRAS.forEach(item => {
-                const thumbHolder = el('div', {}, {
-                    flex: '1', height: '46px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden'
-                });
-
-                ImageLoader.resolveExtraAssignment(item.file).then(res => {
-                    thumbHolder.innerHTML = '';
-                    if (!res.img) {
-                        if (State.extraAssignments[item.file] !== null) State.extraAssignments[item.file] = null;
-                        thumbHolder.appendChild(el('span', { text: 'Default (TagPro Vanilla)' }, { fontSize: '11px', color: '#777' }));
-                        return;
-                    }
-                    const isSplats = item.file === 'splats.png';
-                    const isGw = item.file === 'gravitywell.png';
-                    const thumb = el('div', {}, {
-                        width: '100%',
-                        height: '100%',
-                        backgroundSize: '100% 100%',
-                        backgroundRepeat: 'no-repeat',
-                        imageRendering: 'pixelated'
-                    });
-                    setSafeBgUrl(thumb, res.url);
-
-                    const thumbWell = el('div', { className: 'tp-specimen-well' }, {
-                        height: '44px',
-                        width: isSplats ? '158px' : '44px',
-                        padding: '2px',
-                        borderRadius: '4px',
-                        backgroundColor: '#121318',
-                        borderTop: '1px solid #08090c',
-                        borderLeft: '1px solid #08090c',
-                        borderRight: '1px solid #596073',
-                        borderBottom: '1px solid #596073',
-                        boxShadow: 'inset 0 1px 4px rgba(0, 0, 0, 0.92)',
-                        boxSizing: 'border-box',
-                        flexShrink: '0',
-                        display: 'flex'
-                    }, [thumb]);
-
-                    thumbHolder.appendChild(thumbWell);
-                    syncSpecimenWellBackdrops();
-                });
-
-                const labelCol = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }, [
-                    el('div', { text: item.label }, { fontSize: '12px', fontWeight: '600', color: '#ddd' }),
-                    item.badge ? el('span', { text: item.badge, title: item.legacyNote || '' }, {
-                        fontSize: '10px', fontWeight: '600', color: '#ffd166',
-                        backgroundColor: '#362b16', border: '1px solid #8a6d28',
-                        borderRadius: '3px', padding: '1px 5px'
-                    }) : null
-                ]);
-
-                const isLegacyGw = item.file === 'gravitywell.png';
-                const baseSlotBg = isLegacyGw ? '#282c38' : '#232631';
-                const slotBox = el('div', { className: 'tp-static-extra-box', 'data-file': item.file }, {
-                    backgroundColor: baseSlotBg,
-                    borderTop: '1px solid #0b0c10', borderLeft: '1px solid #0b0c10',
-                    borderRight: '1px solid #4c5263', borderBottom: '1px solid #4c5263',
-                    borderRadius: '6px',
-                    padding: '6px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', cursor: 'pointer',
-                    boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.08)',
-                    opacity: isLegacyGw ? '0.86' : '1'
-                }, [
-                    labelCol,
-                    thumbHolder
-                ]);
-
-                const getSplatsSubScope = e => {
-                    if (item.file !== 'splats.png') return null;
-                    const singleTarget = StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld;
-                    if (!singleTarget) return null;
-                    const well = thumbHolder.querySelector('.tp-specimen-well');
-                    const r = (well || slotBox).getBoundingClientRect();
-                    return (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
-                };
-
-                const updateSplatsHoverUI = async e => {
-                    const subScope = getSplatsSubScope(e);
-                    const isSub = Boolean(subScope);
-                    const isNoOpStatic = StampMode.isGhostActive
-                    && StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
-                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
-                    slotBox.style.borderColor = isNoOpStatic ? '#7a8299' : (isSub ? '#7ee87e' : '#ffd700');
-                    slotBox.style.backgroundColor = isNoOpStatic ? '#1b1d24' : (isSub ? '#1a2a1a' : '#232015');
-
-                    const well = thumbHolder.querySelector('.tp-specimen-well');
-                    if (well) {
-                        well.querySelectorAll('.tp-splat-half-ring').forEach(n => n.remove());
-                        if (isSub) {
-                            if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
-                            well.appendChild(el('div', { className: 'tp-splat-half-ring' }, {
-                                position: 'absolute',
-                                left: '2px',
-                                right: '2px',
-                                top: subScope === 'active' ? '2px' : '50%',
-                                height: 'calc(50% - 2px)',
-                                border: '2px solid #7ee87e',
-                                boxSizing: 'border-box',
-                                pointerEvents: 'none',
-                                zIndex: '3'
-                            }));
-                        }
-                    }
-
-                    MapPreview.setExternalHighlight({ cellKeys: null, files: new Set([item.file]), isSingle: isSub, scope: subScope });
-
-                    slotBox.querySelectorAll('.tp-clone-extra-ghost').forEach(n => n.remove());
-                    if (StampMode.isGhostActive && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource)) {
-                        const ghostUrl = StampMode.getExtraPreviewUrl(item.file);
-                        const isSplats = item.file === 'splats.png';
-                        if (well) {
-                            if (!well.style.position || well.style.position === 'static') well.style.position = 'relative';
-                            const ghostOverlay = el('div', { className: 'tp-clone-extra-ghost' }, {
-                                position: 'absolute',
-                                left: '2px',
-                                right: '2px',
-                                top: subScope === 'cooldown' ? '50%' : '2px',
-                                height: subScope ? 'calc(50% - 2px)' : 'calc(100% - 4px)',
-                                opacity: '0.82',
-                                backgroundColor: '#121318',
-                                backgroundSize: subScope ? '100% 200%' : '100% 100%',
-                                backgroundPosition: subScope === 'cooldown' ? '0 100%' : '0 0',
-                                backgroundRepeat: 'no-repeat',
-                                imageRendering: 'pixelated',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: '10px',
-                                color: '#9aa2b8',
-                                pointerEvents: 'none',
-                                zIndex: '2'
-                            });
-                            if (ghostUrl) setSafeBgUrl(ghostOverlay, ghostUrl);
-                            else ghostOverlay.textContent = 'Default';
-                            well.appendChild(ghostOverlay);
-                        } else if (ghostUrl) {
-                            const ghostWell = el('div', { className: 'tp-clone-extra-ghost' }, {
-                                height: '44px',
-                                width: isSplats ? '158px' : '44px',
-                                padding: '2px',
-                                borderRadius: '4px',
-                                backgroundColor: '#121318',
-                                border: '1px dashed #7ee87e',
-                                boxSizing: 'border-box',
-                                opacity: '0.82',
-                                marginLeft: '8px',
-                                flexShrink: '0',
-                                pointerEvents: 'none'
-                            }, [
-                                el('div', {}, {
-                                    width: '100%',
-                                    height: '100%',
-                                    backgroundImage: `url("${ghostUrl.replace(/"/g, '\\"')}")`,
-                                    backgroundSize: '100% 100%',
-                                    backgroundRepeat: 'no-repeat',
-                                    imageRendering: 'pixelated'
-                                })
-                            ]);
-                            thumbHolder.appendChild(ghostWell);
-                        }
-                    }
-
-                    const isCloneDiff = StampMode.isGhostActive
-                    && !StampMode.isTargetAlreadyMatching({ kind: 'extra', items: [item], scope: subScope }, StampMode.effectiveSource);
-
-                    if (!isInspectMode && !isCloneDiff) return;
-                    tooltip.style.borderColor = isSub ? '#7ee87e' : '#d4af37';
-                    tooltip.innerHTML = '';
-
-                    const isSplats = item.file === 'splats.png';
-                    const maxZ = getMaxExtraZoom(isSplats ? 168 : 48, subScope ? 24 : 48, false);
-                    if (inspectZoom > maxZ) inspectZoom = maxZ;
-
-                    const res = await ImageLoader.resolveExtraAssignment(item.file);
-
-                    const hPx = Math.round((subScope ? 24 : 48) * inspectZoom);
-                    const wPx = isSplats ? Math.round((subScope ? hPx * 7 : hPx * 3.5)) : hPx;
-
-                    const makeStaticPane = (imgObj, urlStr, borderCol) => {
-                        if (!imgObj || !urlStr) {
-                            return el('div', { text: 'Default' }, {
-                                width: `${wPx}px`, height: `${hPx}px`,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                background: '#1e1e1e', border: `1px dashed ${borderCol === '#00e5ff' || borderCol === '#7ee87e' ? borderCol : '#555'}`,
-                                fontSize: '11px', color: '#777', fontStyle: 'italic', boxSizing: 'border-box'
-                            });
-                        }
-                        if (subScope) {
-                            const halfH = Math.floor(imgObj.naturalHeight / 2);
-                            const sy = subScope === 'cooldown' ? halfH : 0;
-                            const crop = document.createElement('canvas');
-                            crop.width = imgObj.naturalWidth;
-                            crop.height = halfH;
-                            crop.getContext('2d').drawImage(imgObj, 0, sy, imgObj.naturalWidth, halfH, 0, 0, imgObj.naturalWidth, halfH);
-                            Object.assign(crop.style, { width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated', border: `1px solid ${borderCol}`, background: '#1e1e1e' });
-                            return crop;
-                        }
-                        return el('img', { src: urlStr }, {
-                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
-                            border: `1px solid ${borderCol}`, background: '#1e1e1e'
-                        });
-                    };
-
-                    if (isCloneDiff) {
-                        const cloneUrl = StampMode.getExtraPreviewUrl(item.file);
-                        const cloneImg = (cloneUrl && subScope) ? await ImageLoader.loadExternalCORS(cloneUrl) : (cloneUrl ? true : null);
-                        const sourceText = `${res.sourceName} → ${StampMode.effectiveSource?.name || 'Clone'}`;
-                        tooltip.style.borderColor = '#7ee87e';
-                        tooltip.appendChild(buildInspectHeader(
-                            `${scopeTitle} (${item.file})`,
-                            '#7ee87e',
-                            sourceText,
-                            inspectZoom,
-                            inspectZoom >= maxZ
-                        ));
-                        tooltip.appendChild(buildSplitCompareRow(
-                            'CURRENT',
-                            makeStaticPane(res.img, res.url, '#444'),
-                            'CLONE',
-                            makeStaticPane(cloneImg, cloneUrl, '#7ee87e'),
-                            '#7ee87e'
-                        ));
-                    } else {
-                        tooltip.appendChild(buildInspectHeader(
-                            `${scopeTitle} (${item.file})`,
-                            isSub ? '#7ee87e' : '#ffd700',
-                            res.sourceName,
-                            inspectZoom,
-                            inspectZoom >= maxZ
-                        ));
-                        tooltip.appendChild(makeStaticPane(res.img, res.url, '#444'));
-                    }
-                    tooltip.style.display = 'flex';
-                    positionTooltip(e);
-                };
-
-                slotBox.addEventListener('mouseenter', e => {
-                    State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-                    updateSplatsHoverUI(e);
-                });
-
-                let lastSplatSubScope = undefined;
-                slotBox.addEventListener('mousemove', e => {
-                    State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-                    const nextSub = getSplatsSubScope(e);
-                    if (nextSub !== lastSplatSubScope) {
-                        lastSplatSubScope = nextSub;
-                        updateSplatsHoverUI(e);
-                    } else {
-                        positionTooltip(e);
-                    }
-                });
-                slotBox.addEventListener('mouseleave', () => {
-                    lastSplatSubScope = undefined;
-                    slotBox.querySelectorAll('.tp-clone-extra-ghost, .tp-splat-half-ring').forEach(n => n.remove());
-                    slotBox.style.borderColor = '#0b0c10 #4c5263 #4c5263 #0b0c10';
-                    slotBox.style.backgroundColor = baseSlotBg;
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    MapPreview.setExternalHighlight(null);
-                });
-                slotBox.addEventListener('click', e => {
-                    State.isShiftHeld = e.shiftKey;
-                    const subScope = getSplatsSubScope(e);
-                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    MapPreview.setExternalHighlight(null);
-                    if (StampMode.isActive) {
-                        StampMode.stampTarget({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    if (e.altKey) {
-                        triggerAltClone({ kind: 'extra', title: scopeTitle, items: [item], scope: subScope }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    if (RecolorBar.isToolMode) {
-                        RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
-                        return;
-                    }
-                    Dialogs.openExtraPickerSubwindow(
-                        scopeTitle,
-                        [item],
-                        true,
-                        () => syncAllUI(true),
-                        () => RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }),
-                        subScope
-                    );
-                });
-                slotBox.addEventListener('contextmenu', e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (StampMode.isActive) {
-                        StampMode.exit();
-                        return;
-                    }
-                    if (RecolorBar.isArmed) {
-                        RecolorBar.setToolMode(false);
-                        return;
-                    }
-                    State.isShiftHeld = e.shiftKey;
-                    const subScope = getSplatsSubScope(e);
-                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                    MapPreview.setExternalHighlight(null);
-                    RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
-                });
-                attachFileDropZone(slotBox, [item.file], async res => {
-                    State.extraAssignments[item.file] = res.dataUrl;
-                    State.clearExtraRecolor(item.file);
-                    syncAllUI(true);
-                });
-
-                staticExtrasBar.appendChild(slotBox);
-            });
-            syncSpecimenWellBackdrops();
-            if (typeof RecolorBar !== 'undefined') RecolorBar.syncCursors();
-        }
-
-        const onKeyChange = e => {
-            const hasSubModal = Boolean(document.querySelector('[data-tp-submodal="true"]'));
-            if (e.key === 'Alt' && !hasSubModal) {
-                e.preventDefault();
-            }
-            if (e.altKey !== State.isAltHeld) {
-                State.isAltHeld = e.altKey && !hasSubModal;
-                syncApplyExportButtonLabel();
-                RecolorBar.syncCursors();
-                if (State.hoveredCell) redrawMainCanvas();
-                if (State.hoveredAnimInfo) refreshAnimHighlights();
-            }
-            const effectiveShift = e.shiftKey && !isShiftWheelZooming;
-            if (effectiveShift !== State.isShiftHeld) {
-                State.isShiftHeld = effectiveShift;
-                syncApplyExportButtonLabel();
-                if (State.hoveredCell) {
-                    redrawMainCanvas();
-                    updateTooltipContent();
-                    positionTooltip();
-                    syncPreviewExternalHighlight();
-                }
-                if (State.hoveredAnimInfo) {
-                    refreshAnimHighlights();
-                    updateAnimTooltipContent();
-                    positionTooltip();
-                    syncPreviewExternalHighlight();
-                }
-                if (lastPreviewPointer) {
-                    updatePreviewHover({ ...lastPreviewPointer, shiftKey: e.shiftKey });
-                }
-            }
-            if (e.type === 'keydown' && e.key === 'Escape') {
-                if (isBaseMenuOpen) {
-                    setBaseMenuOpen(false);
-                    return;
-                }
-                const subModals = document.querySelectorAll('[data-tp-submodal="true"]');
-                if (subModals.length > 0) {
-                    const topModal = subModals[subModals.length - 1];
-                    if (typeof topModal._tpClose === 'function') topModal._tpClose('escape');
-                    else topModal.remove();
-                } else if (StampMode.isFlightActive) {
-                    StampMode.skipFlights();
-                } else if (StampMode.isActive) {
-                    StampMode.exit();
-                } else if (RecolorBar.isEditing) {
-                    RecolorBar.cancel();
-                } else if (RecolorBar.isArmed) {
-                    RecolorBar.setToolMode(false);
-                } else if (isInspectMode) {
-                    setInspectMode(false);
-                } else {
-                    triggerPowerOff();
-                }
-                return;
-            }
-            if (e.type === 'keydown') {
-                const tag = document.activeElement?.tagName;
-                const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-                const hasSub = Boolean(document.querySelector('[data-tp-submodal="true"]'));
-
-                if ((e.ctrlKey || e.metaKey) && !inInput && !RecolorBar.isEditing && !hasSub) {
-                    const key = e.key.toLowerCase();
-                    if (key === 'z' && !e.shiftKey) {
-                        e.preventDefault();
-                        HistoryManager.undo(() => syncAllUI(false));
-                    } else if ((key === 'y' && !e.metaKey) || (key === 'z' && e.shiftKey)) {
-                        e.preventDefault();
-                        HistoryManager.redo(() => syncAllUI(false));
-                    }
-                    return;
-                }
-
-                if (!e.ctrlKey && !e.metaKey && !e.altKey && !inInput && !hasSub && !e.repeat) {
-                    const key = e.key.toLowerCase();
-                    if (key === 'r') {
-                        e.preventDefault();
-                        recolorToolBtn.click();
-                    } else if (key === 'c') {
-                        e.preventDefault();
-                        if (e.shiftKey && !StampMode.isActive && StampMode.lastSource) {
-                            if (RecolorBar.isToolMode) RecolorBar.close();
-                            StampMode.enter(StampMode.lastSource);
-                        } else {
-                            stampToolBtn.click();
-                        }
-                    } else if (key === 'i') {
-                        e.preventDefault();
-                        inspectToolBtn.click();
-                    }
-                }
-            }
-        };
-        window.addEventListener('keydown', onKeyChange);
-        window.addEventListener('keyup', onKeyChange);
-
-        let cachedMainRect = null;
-        let rectTransitionUntil = 0;
-        const invalidateCanvasRects = (durationMs = 320) => {
-            cachedMainRect = null;
-            cachedPreviewRect = null;
-            if (durationMs > 0) rectTransitionUntil = Math.max(rectTransitionUntil, performance.now() + durationMs);
-        };
-        const getMainRect = () => {
-            if (performance.now() < rectTransitionUntil) return mainCanvas.getBoundingClientRect();
-            return cachedMainRect || (cachedMainRect = mainCanvas.getBoundingClientRect());
-        };
-        mainCanvas.addEventListener('pointerenter', () => { cachedMainRect = mainCanvas.getBoundingClientRect(); });
-
-        mainCanvas.addEventListener('mousemove', e => {
-            State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            if (RecolorBar.isArmed && recolorArmPrompt.style.display !== 'none') {
-                const pr = recolorArmPrompt.getBoundingClientRect();
-                const nearPrompt = e.clientX >= pr.left - 28 && e.clientX <= pr.right + 28
-                && e.clientY >= pr.top - 28 && e.clientY <= pr.bottom + 28;
-                recolorArmPrompt.style.opacity = nearPrompt ? '0.1' : '1';
-            }
-
-            const rect = getMainRect();
-            const scaleX = mainCanvas.width / rect.width;
-            const scaleY = mainCanvas.height / rect.height;
-            const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
-            const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
-
-            const changed = !State.hoveredCell || State.hoveredCell.at(0) !== col || State.hoveredCell.at(1) !== row;
-            State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
-
-            if (changed) {
                 redrawMainCanvas();
-                updateTooltipContent();
                 syncPreviewExternalHighlight();
-            }
-            if (State.hoveredCell) positionTooltip(e);
-        });
+            });
 
-        mainCanvas.addEventListener('mouseleave', () => {
-            recolorArmPrompt.style.opacity = '1';
-            State.hoveredCell = null;
-            if (RecolorBar.isEditing) {
-                refreshPinnedRecolorInspect();
-            } else {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-            }
-            redrawMainCanvas();
-            syncPreviewExternalHighlight();
-        });
-
-        const handleMainAreaInspectWheel = async e => {
-            const isLoupeShown = isInspectMode || RecolorBar.isEditing || tooltip.style.display !== 'none';
-            if (!isLoupeShown || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const dir = e.deltaY < 0 ? 1 : -1;
-            const step = e.shiftKey ? 2.0 : 0.5;
-            if (e.shiftKey) bumpShiftWheelLock();
-            const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
-            if (nextZoom === inspectZoom) return;
-            inspectZoom = nextZoom;
-
-            if (State.hoveredCell) {
-                updateTooltipContent();
-                positionTooltip(e);
-            } else if (State.hoveredAnimInfo) {
-                await updateAnimTooltipContent();
-                positionTooltip(e);
-            } else if (RecolorBar.isEditing) {
-                refreshPinnedRecolorInspect();
-            } else {
-                const hoveredStatic = document.querySelector('.tp-static-extra-box:hover');
-                if (hoveredStatic) {
-                    hoveredStatic.dispatchEvent(new MouseEvent('mouseenter', {
-                        bubbles: false,
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                        shiftKey: e.shiftKey && !isShiftWheelZooming
-                    }));
-                }
-            }
-        };
-        mainCanvas.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
-        animBar.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
-        staticExtrasBar.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
-
-        let isCloneDragging = false;
-        let cloneDragDirty = false;
-        let suppressNextMainClick = false;
-        const clonedStrokeKeys = new Set();
-
-        const triggerAltClone = async (target, coords) => {
-            if (!StampMode.lastSource) {
-                Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
-                return;
-            }
-            await StampMode.stampTarget(target, coords, false, StampMode.lastSource);
-        };
-
-        const activeSwipePromises = new Set();
-        const applyCloneAtPointer = e => {
-            const activeSrc = StampMode.effectiveSource;
-            if (!activeSrc) return Promise.resolve();
-            State.isShiftHeld = e.shiftKey;
-            const rect = getMainRect();
-            const scaleX = mainCanvas.width / rect.width;
-            const scaleY = mainCanvas.height / rect.height;
-            const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
-            const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
-            State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
-
-            const active = getActiveSelection();
-            if (!active) return Promise.resolve();
-            const unseenCells = active.cells.filter(([x, y]) => !clonedStrokeKeys.has(x + ',' + y));
-            if (!unseenCells.length) return Promise.resolve();
-
-            unseenCells.forEach(([x, y]) => clonedStrokeKeys.add(x + ',' + y));
-            const subTarget = { kind: 'cells', title: active.title, cells: unseenCells };
-            if (StampMode.isTargetAlreadyMatching(subTarget, activeSrc)) return Promise.resolve();
-
-            cloneDragDirty = true;
-            StampMode.pulsePress();
-            redrawMainCanvas();
-
-            const isSubsequentSwipe = clonedStrokeKeys.size > unseenCells.length;
-            const coords = { x: e.clientX, y: e.clientY };
-            const p = StampMode.stampTarget(subTarget, coords, true, activeSrc, isSubsequentSwipe);
-            activeSwipePromises.add(p);
-            p.finally(() => activeSwipePromises.delete(p));
-            return p;
-        };
-
-        mainCanvas.addEventListener('pointerdown', async e => {
-            if (e.button !== 0 || (!StampMode.isActive && !e.altKey)) return;
-            if (e.altKey && !StampMode.isActive && !StampMode.lastSource) {
+            const handleMainAreaInspectWheel = async e => {
+                const isLoupeShown = isInspectMode || RecolorBar.isEditing || tooltip.style.display !== 'none';
+                if (!isLoupeShown || (!State.hoveredCell && !State.hoveredAnimInfo && !RecolorBar.isEditing && tooltip.style.display === 'none')) return;
                 e.preventDefault();
-                suppressNextMainClick = true;
-                Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
-                return;
-            }
-            e.preventDefault();
-            cachedMainRect = mainCanvas.getBoundingClientRect();
-            isCloneDragging = true;
-            cloneDragDirty = false;
-            suppressNextMainClick = true;
-            clonedStrokeKeys.clear();
-            mainCanvas.setPointerCapture(e.pointerId);
-            await applyCloneAtPointer(e);
-        });
+                e.stopPropagation();
+                const dir = e.deltaY < 0 ? 1 : -1;
+                const step = e.shiftKey ? 2.0 : 0.5;
+                if (e.shiftKey) bumpShiftWheelLock();
+                const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
+                if (nextZoom === inspectZoom) return;
+                inspectZoom = nextZoom;
 
-        mainCanvas.addEventListener('pointermove', e => {
-            if (!isCloneDragging) return;
-            applyCloneAtPointer(e);
-        });
+                if (State.hoveredCell) {
+                    updateTooltipContent();
+                    positionTooltip(e);
+                } else if (State.hoveredAnimInfo) {
+                    await updateAnimTooltipContent();
+                    positionTooltip(e);
+                } else if (RecolorBar.isEditing) {
+                    refreshPinnedRecolorInspect();
+                } else {
+                    const hoveredStatic = document.querySelector('.tp-static-extra-box:hover');
+                    if (hoveredStatic) {
+                        hoveredStatic.dispatchEvent(new MouseEvent('mouseenter', {
+                            bubbles: false,
+                            clientX: e.clientX,
+                            clientY: e.clientY,
+                            shiftKey: e.shiftKey && !isShiftWheelZooming
+                        }));
+                    }
+                }
+            };
+            mainCanvas.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
+            animBar.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
+            staticExtrasBar.addEventListener('wheel', handleMainAreaInspectWheel, { passive: false });
 
-        const endCloneDrag = async e => {
-            if (!isCloneDragging) return;
-            if (e?.pointerId !== undefined && mainCanvas.hasPointerCapture?.(e.pointerId)) {
-                mainCanvas.releasePointerCapture(e.pointerId);
-            }
-            isCloneDragging = false;
-            clonedStrokeKeys.clear();
-            if (activeSwipePromises.size > 0) {
-                await Promise.all(Array.from(activeSwipePromises));
-            }
-            if (cloneDragDirty) {
-                cloneDragDirty = false;
-                await syncAllUI(true);
-            }
-        };
-        mainCanvas.addEventListener('pointerup', endCloneDrag);
-        mainCanvas.addEventListener('pointercancel', endCloneDrag);
-        mainCanvas.addEventListener('lostpointercapture', endCloneDrag);
+            let isCloneDragging = false;
+            let cloneDragDirty = false;
+            let suppressNextMainClick = false;
+            const clonedStrokeKeys = new Set();
 
-        mainCanvas.addEventListener('click', e => {
-            if (suppressNextMainClick) {
-                suppressNextMainClick = false;
-                return;
-            }
-            State.isShiftHeld = e.shiftKey;
-            const active = getActiveSelection();
-            if (!active) return;
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-            MapPreview.setExternalHighlight(null);
-            if (StampMode.isActive) {
-                StampMode.stampTarget({ kind: 'cells', title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
-                return;
-            }
-            if (e.altKey) {
-                triggerAltClone({ kind: 'cells', title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
-                return;
-            }
-            if (RecolorBar.isToolMode) {
-                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
-                return;
-            }
-            Dialogs.openCellsPickerSubwindow(
-                active.id,
-                active.title,
-                active.cells,
-                () => syncAllUI(true),
-                () => RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells })
-            );
-        });
+            const triggerAltClone = async (target, coords) => {
+                if (!StampMode.lastSource) {
+                    Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
+                    return;
+                }
+                await StampMode.stampTarget(target, coords, false, StampMode.lastSource);
+            };
 
-        mainCanvas.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            State.isShiftHeld = e.shiftKey;
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-            MapPreview.setExternalHighlight(null);
+            const activeSwipePromises = new Set();
+            const applyCloneAtPointer = e => {
+                const activeSrc = StampMode.effectiveSource;
+                if (!activeSrc) return Promise.resolve();
+                State.isShiftHeld = e.shiftKey;
+                const rect = getMainRect();
+                const scaleX = mainCanvas.width / rect.width;
+                const scaleY = mainCanvas.height / rect.height;
+                const col = Math.floor(((e.clientX - rect.left) * scaleX) / Config.TILE_SIZE);
+                const row = Math.floor(((e.clientY - rect.top) * scaleY) / Config.TILE_SIZE);
+                State.hoveredCell = (col >= 0 && col < Config.COLS && row >= 0 && row < Config.ROWS) ? Array.of(col, row) : null;
 
-            if (StampMode.isActive) {
-                StampMode.exit();
-                return;
-            }
-            if (RecolorBar.isArmed) {
-                RecolorBar.setToolMode(false);
-                return;
-            }
+                const active = getActiveSelection();
+                if (!active) return Promise.resolve();
+                const unseenCells = active.cells.filter(([x, y]) => !clonedStrokeKeys.has(x + ',' + y));
+                if (!unseenCells.length) return Promise.resolve();
 
-            const active = getActiveSelection();
-            if (!active) return;
-            RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
-        });
+                unseenCells.forEach(([x, y]) => clonedStrokeKeys.add(x + ',' + y));
+                const subTarget = { kind: 'cells', title: active.title, cells: unseenCells };
+                if (StampMode.isTargetAlreadyMatching(subTarget, activeSrc)) return Promise.resolve();
 
-        function cleanupModal() {
-            if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
-            MapPreview.stopLoop();
-            MapPreview.clearCache();
-            MapPreview.setHoveredTile(null);
-            MapPreview.setExternalHighlight(null);
-            State.hoveredCell = null;
-            State.hoveredAnimInfo = null;
-            State.previewHoveredTarget = null;
-            window.removeEventListener('keydown', onKeyChange);
-            window.removeEventListener('keyup', onKeyChange);
-            window.removeEventListener('resize', onWinResize);
-            document.removeEventListener('click', onDocClickCloseBase);
-            window.removeEventListener('blur', onWinBlurCloseBase);
-            Storage.setOnQuotaExceeded(null);
-            RecolorBar.destroy();
-            tooltip.remove();
-            conduitResizeObs.disconnect();
-            document.getElementById('tp-stamp-wire-svg')?.remove();
-            backdrop.remove();
-            document.body.style.overflow = prevBodyOverflow;
-            document.getElementById('tp-rpg-preset-quick-select')?.dispatchEvent(new Event('focus'));
-        }
-
-        let pointerDownInsideModal = false;
-        backdrop.addEventListener('mousedown', e => e.stopPropagation());
-        backdrop.addEventListener('mousemove', e => e.stopPropagation());
-        backdrop.addEventListener('pointermove', e => e.stopPropagation());
-        backdrop.addEventListener('pointerdown', e => {
-            pointerDownInsideModal = (e.target !== backdrop);
-            if (e.button === 0 && StampMode.isActive && e.target.closest('#tp-mixer-backdrop') && !e.target.closest('button, input, select')) {
+                cloneDragDirty = true;
                 StampMode.pulsePress();
-            }
-        });
-        backdrop.addEventListener('click', e => {
-            if (!pointerDownInsideModal && e.target === backdrop) {
-                if (StampMode.isActive) {
-                    StampMode.exit();
-                    pointerDownInsideModal = false;
+                redrawMainCanvas();
+
+                const isSubsequentSwipe = clonedStrokeKeys.size > unseenCells.length;
+                const coords = { x: e.clientX, y: e.clientY };
+                const p = StampMode.stampTarget(subTarget, coords, true, activeSrc, isSubsequentSwipe);
+                activeSwipePromises.add(p);
+                p.finally(() => activeSwipePromises.delete(p));
+                return p;
+            };
+
+            mainCanvas.addEventListener('pointerdown', async e => {
+                if (e.button !== 0 || (!StampMode.isActive && !e.altKey)) return;
+                if (e.altKey && !StampMode.isActive && !StampMode.lastSource) {
+                    e.preventDefault();
+                    suppressNextMainClick = true;
+                    Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
                     return;
                 }
-                if (RecolorBar.isArmed) {
-                    RecolorBar.setToolMode(false);
-                    pointerDownInsideModal = false;
+                e.preventDefault();
+                cachedMainRect = mainCanvas.getBoundingClientRect();
+                isCloneDragging = true;
+                cloneDragDirty = false;
+                suppressNextMainClick = true;
+                clonedStrokeKeys.clear();
+                mainCanvas.setPointerCapture(e.pointerId);
+                await applyCloneAtPointer(e);
+            });
+
+            mainCanvas.addEventListener('pointermove', e => {
+                if (!isCloneDragging) return;
+                applyCloneAtPointer(e);
+            });
+
+            const endCloneDrag = async e => {
+                if (!isCloneDragging) return;
+                if (e?.pointerId !== undefined && mainCanvas.hasPointerCapture?.(e.pointerId)) {
+                    mainCanvas.releasePointerCapture(e.pointerId);
+                }
+                isCloneDragging = false;
+                clonedStrokeKeys.clear();
+                if (activeSwipePromises.size > 0) {
+                    await Promise.all(Array.from(activeSwipePromises));
+                }
+                if (cloneDragDirty) {
+                    cloneDragDirty = false;
+                    await syncAllUI(true);
+                }
+            };
+            mainCanvas.addEventListener('pointerup', endCloneDrag);
+            mainCanvas.addEventListener('pointercancel', endCloneDrag);
+            mainCanvas.addEventListener('lostpointercapture', endCloneDrag);
+
+            mainCanvas.addEventListener('click', e => {
+                if (suppressNextMainClick) {
+                    suppressNextMainClick = false;
                     return;
                 }
-                triggerPowerOff();
-            }
-            pointerDownInsideModal = false;
-        });
-        let suppressNextContextMenu = false;
-        backdrop.addEventListener('pointerdown', e => {
-            if (e.button !== 2 || !e.shiftKey) return;
-            suppressNextContextMenu = true;
-            setTimeout(() => { suppressNextContextMenu = false; }, 400);
-
-            if (StampMode.isActive) {
-                e.preventDefault();
-                e.stopPropagation();
-                StampMode.exit();
-                return;
-            }
-            if (RecolorBar.isArmed) {
-                e.preventDefault();
-                e.stopPropagation();
-                RecolorBar.setToolMode(false);
-                return;
-            }
-
-            if (e.target === mainCanvas || canvasWrap.contains(e.target)) {
-                e.preventDefault();
-                e.stopPropagation();
-                State.isShiftHeld = true;
+                State.isShiftHeld = e.shiftKey;
                 const active = getActiveSelection();
                 if (!active) return;
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 MapPreview.setExternalHighlight(null);
-                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
-                return;
-            }
-
-            const animBox = e.target.closest('.tp-anim-group-box');
-            if (animBox) {
-                e.preventDefault();
-                e.stopPropagation();
-                State.isShiftHeld = true;
-                const group = Config.ANIMATED_GROUPS.find(g => g.id === animBox.dataset.groupId);
-                if (!group) return;
-                const hoveredCard = e.target.closest('.tp-anim-item-box');
-                const targetItem = hoveredCard
-                ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
-                : group.items[0];
-                const rawScope = e.target.closest('.tp-mixer-anim-inactive')
-                ? 'cooldown'
-                : (e.target.closest('.tp-mixer-anim-active') ? 'active' : undefined);
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                RecolorBar.openForTarget({ kind: 'extra', title: targetItem.label, items: [targetItem], initialScope: rawScope }, { x: e.clientX, y: e.clientY });
-                return;
-            }
-
-            const staticBox = e.target.closest('.tp-static-extra-box');
-            if (staticBox) {
-                e.preventDefault();
-                e.stopPropagation();
-                State.isShiftHeld = true;
-                const item = Config.STATIC_EXTRAS.find(it => it.file === staticBox.dataset.file);
-                if (!item) return;
-                let subScope = null;
-                if (item.file === 'splats.png') {
-                    const well = staticBox.querySelector('.tp-specimen-well');
-                    const r = (well || staticBox).getBoundingClientRect();
-                    subScope = (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
+                if (StampMode.isActive) {
+                    StampMode.stampTarget({ kind: 'cells', title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                    return;
                 }
-                const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                if (e.altKey) {
+                    triggerAltClone({ kind: 'cells', title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
+                if (RecolorBar.isToolMode) {
+                    RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
+                Dialogs.openCellsPickerSubwindow(
+                    active.id,
+                    active.title,
+                    active.cells,
+                    () => syncAllUI(true),
+                    () => RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells })
+                );
+            });
+
+            mainCanvas.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                State.isShiftHeld = e.shiftKey;
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
                 MapPreview.setExternalHighlight(null);
-                RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
-                return;
-            }
 
-            if (e.target === MapPreview.canvas) {
-                e.preventDefault();
-                e.stopPropagation();
-                State.isShiftHeld = true;
-                const rect = MapPreview.canvas.getBoundingClientRect();
-                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-                const hit = MapPreview.getHitTarget(px, py, true);
-                if (!hit) return;
-                State.previewHoveredTarget = null;
-                MapPreview.setHoveredTile(null);
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                if (hit.kind === 'cells') {
-                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                } else if (hit.kind === 'extra') {
-                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
-                }
-            }
-        }, true);
-
-        backdrop.addEventListener('contextmenu', e => {
-            if (suppressNextContextMenu) {
-                e.preventDefault();
-                e.stopPropagation();
-                return;
-            }
-            if (StampMode.isActive) {
-                e.preventDefault();
-                e.stopPropagation();
-                StampMode.exit();
-                return;
-            }
-            if (RecolorBar.isArmed) {
-                e.preventDefault();
-                e.stopPropagation();
-                RecolorBar.setToolMode(false);
-                return;
-            }
-            if (e.target === backdrop) {
-                e.preventDefault();
-                e.stopPropagation();
-                if (RecolorBar.isEditing) {
-                    RecolorBar.cancel();
-                } else {
-                    triggerPowerOff();
-                }
-                return;
-            }
-            if (!e.target.closest('input, textarea')) {
-                e.preventDefault();
-            }
-        }, true);        backdrop.addEventListener('dragover', e => e.preventDefault());
-        backdrop.addEventListener('drop', e => e.preventDefault());
-
-        const RecolorBar = (() => {
-            let isToolMode = false;
-            let activeTarget = null;
-            let barBorderTimer = null;
-            let toastTimer = null;
-            let scopePulseActive = false;
-            let scopePulseTimer = null;
-            const triggerScopePulse = () => {
-                scopePulseActive = true;
-                if (scopePulseTimer) clearTimeout(scopePulseTimer);
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                scopePulseTimer = setTimeout(() => {
-                    scopePulseActive = false;
-                    redrawMainCanvas();
-                    refreshAnimHighlights();
-                }, 700);
-            };
-            let previewRafPending = false;
-
-            let initialParams = null;
-            let savedMetaSnapshot = null;
-            let editPulseRaf = null;
-
-            const DEFAULT_OVERLAY_COLORS = { grid: '#8c96a8', cross: '#8c96a8', diag: '#8c96a8', deg30: '#4ea8de', dots: '#8c96a8' };
-            const DEFAULT_OVERLAY_ALPHAS = { grid: 38, cross: 38, diag: 38, deg30: 38, dots: 38 };
-            const DEFAULT_OVERLAY_WIDTHS = { grid: 1, cross: 1, diag: 1, deg30: 1, dots: 1 };
-            const DEFAULT_OVERLAY_DASHES = { grid: 0, cross: 0, diag: 0, deg30: 0, dots: 0 };
-            const DEFAULT_PARAMS = {
-                hue: 0, sat: 100, bright: 100, contrast: 100,
-                tintEnabled: false, tintColor: '#00e5ff', tintStrength: 0,
-                circleMask: false, circleRadius: 19,
-                overlayMode: 'none', overlayOutline: false, overlayColor: '#8c96a8',
-                overlayColors: { ...DEFAULT_OVERLAY_COLORS },
-                overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
-                overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
-                overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
-                overlayAlpha: 38, overlayThickness: 1
-            };
-            const state = {
-                ...DEFAULT_PARAMS,
-                overlayColors: { ...DEFAULT_OVERLAY_COLORS },
-                overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
-                overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
-                overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
-                frameScope: 'all'
-            };
-            const isDefaultParams = (p = state) =>
-            p.hue === 0 && p.sat === 100 && p.bright === 100 && p.contrast === 100 && !p.tintEnabled && !p.circleMask && CanvasEngine.parseOverlayMask(p.overlayMode) === 0;
-            const areParamsEqual = (a, b) => Boolean(a && b)
-            && a.hue === b.hue
-            && a.sat === b.sat
-            && a.bright === b.bright
-            && a.contrast === b.contrast
-            && Boolean(a.tintEnabled) === Boolean(b.tintEnabled)
-            && (!a.tintEnabled || (a.tintColor === b.tintColor && a.tintStrength === b.tintStrength))
-            && Boolean(a.circleMask) === Boolean(b.circleMask)
-            && (!a.circleMask || a.circleRadius === b.circleRadius)
-            && CanvasEngine.parseOverlayMask(a.overlayMode) === CanvasEngine.parseOverlayMask(b.overlayMode)
-            && (CanvasEngine.parseOverlayMask(a.overlayMode) === 0 || (
-                Boolean(a.overlayOutline) === Boolean(b.overlayOutline)
-                && JSON.stringify(a.overlayColors || {}) === JSON.stringify(b.overlayColors || {})
-                && JSON.stringify(a.overlayAlphas || {}) === JSON.stringify(b.overlayAlphas || {})
-                && JSON.stringify(a.overlayWidths || {}) === JSON.stringify(b.overlayWidths || {})
-                && JSON.stringify(a.overlayDashes || {}) === JSON.stringify(b.overlayDashes || {})
-                && a.overlayAlpha === b.overlayAlpha
-                && a.overlayThickness === b.overlayThickness
-            ));
-            const extractColorParams = (p = state) => ({
-                hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
-                tintEnabled: p.tintEnabled, tintColor: p.tintColor, tintStrength: p.tintStrength,
-                circleMask: p.circleMask, circleRadius: p.circleRadius,
-                overlayMode: p.overlayMode, overlayOutline: p.overlayOutline, overlayColor: p.overlayColor,
-                overlayColors: { ...DEFAULT_OVERLAY_COLORS, ...(p.overlayColors || {}) },
-                overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS, ...(p.overlayAlphas || {}) },
-                overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS, ...(p.overlayWidths || {}) },
-                overlayDashes: { ...DEFAULT_OVERLAY_DASHES, ...(p.overlayDashes || {}) },
-                overlayAlpha: p.overlayAlpha, overlayThickness: p.overlayThickness
-            });
-            const toFilterOpts = p => ({
-                hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
-                tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
-            });
-
-            const targetBadge = el('span', { text: 'No target selected' }, {
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                fontSize: '11.5px',
-                fontWeight: '700',
-                letterSpacing: '0.45px',
-                lineHeight: '1.2',
-                color: '#ffe866',
-                textShadow: '0 0 6px rgba(255, 232, 102, 0.45)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                minWidth: '0'
-            });
-
-            const targetHeaderCluster = el('div', {}, {
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                flex: '1',
-                minWidth: '0'
-            }, [
-                el('span', { text: 'RECOLORING' }, {
-                    fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
-                    fontSize: '11.5px',
-                    fontWeight: '800',
-                    letterSpacing: '1.1px',
-                    color: '#9ad8e6',
-                    textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(140, 246, 255, 0.24)',
-                    userSelect: 'none',
-                    flexShrink: '0'
-                }),
-                el('div', {}, {
-                    display: 'flex',
-                    alignItems: 'center',
-                    flex: '1',
-                    backgroundColor: '#0d1117',
-                    borderTop: '1px solid #06080b',
-                    borderLeft: '1px solid #06080b',
-                    borderRight: '1px solid #3f5c6b',
-                    borderBottom: '1px solid #3f5c6b',
-                    borderRadius: '4px',
-                    padding: '3.5px 10px',
-                    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.1)',
-                    minWidth: '0'
-                }, [targetBadge])
-            ]);
-
-            const saveToast = el('span', {}, {
-                display: 'none', fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
-                border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
-                transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
-            });
-            const mixedEditBadge = el('button', {
-                type: 'button',
-                text: '⚠ Mixed edits',
-                title: 'Click to choose which existing individual edits to keep untouched'
-            }, {
-                display: 'none',
-                fontSize: '10.5px',
-                fontWeight: '600',
-                color: '#ff8a8a',
-                backgroundColor: '#3a1818',
-                border: '1px solid #b83232',
-                borderRadius: '4px',
-                padding: '2px 7px',
-                whiteSpace: 'nowrap',
-                flexShrink: '0',
-                cursor: 'pointer',
-                position: 'relative'
-            });
-
-            const mixedPopover = el('div', {}, {
-                display: 'none',
-                position: 'fixed',
-                backgroundColor: '#1b1d23',
-                border: '1px solid #b83232',
-                borderRadius: '6px',
-                padding: '8px 10px',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.85)',
-                zIndex: '10006',
-                flexDirection: 'column',
-                gap: '6px',
-                minWidth: '215px',
-                maxWidth: '290px'
-            });
-            document.body.appendChild(mixedPopover);
-
-            const closeMixedPopover = () => { mixedPopover.style.display = 'none'; };
-            const onDocClickCloseMixed = e => {
-                if (mixedPopover.style.display !== 'none' && !mixedPopover.contains(e.target) && !mixedEditBadge.contains(e.target)) {
-                    closeMixedPopover();
-                }
-            };
-            document.addEventListener('click', onDocClickCloseMixed);
-
-            const syncMixedBadgeText = () => {
-                if (!activeTarget) return;
-                const allKeys = activeTarget.mixedEntries?.flatMap(en => en.keys) || [];
-                const totalCount = allKeys.length;
-                const keptCount = activeTarget.excludedKeys?.size || 0;
-                const allKept = totalCount > 0 && keptCount >= totalCount;
-
-                mixedEditBadge.textContent = keptCount > 0
-                    ? `🛡 Keeping ${keptCount} edit${keptCount === 1 ? '' : 's'} ▾`
-                    : '⚠ Mixed edits ▾';
-
-                let fg = '#ff8a8a', bg = '#3a1818', border = '#b83232'; // Red: none protected
-                if (allKept) {
-                    fg = '#8ce68c'; bg = '#1c3320'; border = '#4c8c44'; // Green: all protected
-                } else if (keptCount > 0) {
-                    fg = '#ffd166'; bg = '#362b16'; border = '#8a6d28'; // Amber: partial protected
-                }
-
-                mixedEditBadge.style.color = fg;
-                mixedEditBadge.style.backgroundColor = bg;
-                mixedEditBadge.style.borderColor = border;
-                mixedPopover.style.borderColor = border;
-            };
-
-            mixedEditBadge.addEventListener('click', e => {
-                e.stopPropagation();
-                if (!activeTarget || !activeTarget.mixedEntries?.length) return;
-                if (mixedPopover.style.display !== 'none') {
-                    closeMixedPopover();
+                if (StampMode.isActive) {
+                    StampMode.exit();
                     return;
                 }
-                mixedPopover.innerHTML = '';
-                mixedPopover.appendChild(el('div', { text: 'Protect existing individual edits:' }, {
-                    fontSize: '11px', fontWeight: '700', color: '#ffd166', borderBottom: '1px solid #333', paddingBottom: '4px'
-                }));
+                if (RecolorBar.isArmed) {
+                    RecolorBar.setToolMode(false);
+                    return;
+                }
 
-                activeTarget.mixedEntries.forEach(entry => {
-                    const isKept = entry.keys.every(k => activeTarget.excludedKeys.has(k));
-                    const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
-                    cb.addEventListener('change', async () => {
-                        if (cb.checked) entry.keys.forEach(k => activeTarget.excludedKeys.add(k));
-                        else entry.keys.forEach(k => activeTarget.excludedKeys.delete(k));
-                        syncMixedBadgeText();
-                        await renderLivePreview();
+                const active = getActiveSelection();
+                if (!active) return;
+                RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+            });
+
+            let conduitResizeObs = null;
+            function cleanupModal() {
+                if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
+                MapPreview.stopLoop();
+                MapPreview.clearCache();
+                MapPreview.setHoveredTile(null);
+                MapPreview.setExternalHighlight(null);
+                State.hoveredCell = null;
+                State.hoveredAnimInfo = null;
+                State.previewHoveredTarget = null;
+                window.removeEventListener('keydown', onKeyChange);
+                window.removeEventListener('keyup', onKeyChange);
+                window.removeEventListener('resize', onWinResize);
+                document.removeEventListener('click', onDocClickCloseBase);
+                window.removeEventListener('blur', onWinBlurCloseBase);
+                Storage.setOnQuotaExceeded(null);
+                RecolorBar.destroy();
+                tooltip.remove();
+                conduitResizeObs?.disconnect();
+                document.getElementById('tp-stamp-wire-svg')?.remove();
+                backdrop.remove();
+                document.body.style.overflow = prevBodyOverflow;
+                document.getElementById('tp-rpg-preset-quick-select')?.dispatchEvent(new Event('focus'));
+            }
+
+            let pointerDownInsideModal = false;
+            backdrop.addEventListener('mousedown', e => e.stopPropagation());
+            backdrop.addEventListener('mousemove', e => e.stopPropagation());
+            backdrop.addEventListener('pointermove', e => e.stopPropagation());
+            backdrop.addEventListener('pointerdown', e => {
+                pointerDownInsideModal = (e.target !== backdrop);
+                if (e.button === 0 && StampMode.isActive && e.target.closest('#tp-mixer-backdrop') && !e.target.closest('button, input, select')) {
+                    StampMode.pulsePress();
+                }
+            });
+            backdrop.addEventListener('click', e => {
+                if (!pointerDownInsideModal && e.target === backdrop) {
+                    if (StampMode.isActive) {
+                        StampMode.exit();
+                        pointerDownInsideModal = false;
+                        return;
+                    }
+                    if (RecolorBar.isArmed) {
+                        RecolorBar.setToolMode(false);
+                        pointerDownInsideModal = false;
+                        return;
+                    }
+                    triggerPowerOff();
+                }
+                pointerDownInsideModal = false;
+            });
+            let suppressNextContextMenu = false;
+            backdrop.addEventListener('pointerdown', e => {
+                if (e.button !== 2 || !e.shiftKey) return;
+                suppressNextContextMenu = true;
+                setTimeout(() => { suppressNextContextMenu = false; }, 400);
+
+                if (StampMode.isActive) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    StampMode.exit();
+                    return;
+                }
+                if (RecolorBar.isArmed) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    RecolorBar.setToolMode(false);
+                    return;
+                }
+
+                if (e.target === mainCanvas || canvasWrap.contains(e.target)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    State.isShiftHeld = true;
+                    const active = getActiveSelection();
+                    if (!active) return;
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    MapPreview.setExternalHighlight(null);
+                    RecolorBar.openForTarget({ kind: 'cells', id: active.id, title: active.title, cells: active.cells }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
+
+                const animBox = e.target.closest('.tp-anim-group-box');
+                if (animBox) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    State.isShiftHeld = true;
+                    const group = Config.ANIMATED_GROUPS.find(g => g.id === animBox.dataset.groupId);
+                    if (!group) return;
+                    const hoveredCard = e.target.closest('.tp-anim-item-box');
+                    const targetItem = hoveredCard
+                    ? (group.items.find(it => it.file === hoveredCard.dataset.file) || group.items[0])
+                    : group.items[0];
+                    const rawScope = e.target.closest('.tp-mixer-anim-inactive')
+                    ? 'cooldown'
+                    : (e.target.closest('.tp-mixer-anim-active') ? 'active' : undefined);
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    RecolorBar.openForTarget({ kind: 'extra', title: targetItem.label, items: [targetItem], initialScope: rawScope }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
+
+                const staticBox = e.target.closest('.tp-static-extra-box');
+                if (staticBox) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    State.isShiftHeld = true;
+                    const item = Config.STATIC_EXTRAS.find(it => it.file === staticBox.dataset.file);
+                    if (!item) return;
+                    let subScope = null;
+                    if (item.file === 'splats.png') {
+                        const well = staticBox.querySelector('.tp-specimen-well');
+                        const r = (well || staticBox).getBoundingClientRect();
+                        subScope = (e.clientY - r.top) < (r.height * 0.5) ? 'active' : 'cooldown';
+                    }
+                    const scopeTitle = subScope === 'active' ? 'Red Splats' : (subScope === 'cooldown' ? 'Blue Splats' : item.label);
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    MapPreview.setExternalHighlight(null);
+                    RecolorBar.openForTarget({ kind: 'extra', title: scopeTitle, items: [item], initialScope: subScope || undefined }, { x: e.clientX, y: e.clientY });
+                    return;
+                }
+
+                if (e.target === MapPreview.canvas) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    State.isShiftHeld = true;
+                    const rect = MapPreview.canvas.getBoundingClientRect();
+                    const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                    const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                    const hit = MapPreview.getHitTarget(px, py, true);
+                    if (!hit) return;
+                    State.previewHoveredTarget = null;
+                    MapPreview.setHoveredTile(null);
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                    if (hit.kind === 'cells') {
+                        RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                    } else if (hit.kind === 'extra') {
+                        RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                    }
+                }
+            }, true);
+
+            backdrop.addEventListener('contextmenu', e => {
+                if (suppressNextContextMenu) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+                if (StampMode.isActive) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    StampMode.exit();
+                    return;
+                }
+                if (RecolorBar.isArmed) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    RecolorBar.setToolMode(false);
+                    return;
+                }
+                if (e.target === backdrop) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (RecolorBar.isEditing) {
+                        RecolorBar.cancel();
+                    } else {
+                        triggerPowerOff();
+                    }
+                    return;
+                }
+                if (!e.target.closest('input, textarea')) {
+                    e.preventDefault();
+                }
+            }, true);        backdrop.addEventListener('dragover', e => e.preventDefault());
+            backdrop.addEventListener('drop', e => e.preventDefault());
+
+            const RecolorBar = (() => {
+                let isToolMode = false;
+                let activeTarget = null;
+                let barBorderTimer = null;
+                let toastTimer = null;
+                let scopePulseActive = false;
+                let scopePulseTimer = null;
+                const triggerScopePulse = () => {
+                    scopePulseActive = true;
+                    if (scopePulseTimer) clearTimeout(scopePulseTimer);
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    scopePulseTimer = setTimeout(() => {
+                        scopePulseActive = false;
                         redrawMainCanvas();
                         refreshAnimHighlights();
-                    });
-                    mixedPopover.appendChild(el('label', {}, {
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-                        fontSize: '11px', color: '#ddd', cursor: 'pointer'
-                    }, [
-                        el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '6px' }, [
-                            cb,
-                            el('span', { text: `Keep ${entry.label}` })
-                        ]),
-                        el('span', { className: 'tp-badge-mod', text: 'Modified' })
-                    ]));
+                    }, 700);
+                };
+                let previewRafPending = false;
+
+                let initialParams = null;
+                let savedMetaSnapshot = null;
+                let editPulseRaf = null;
+
+                const DEFAULT_OVERLAY_COLORS = { grid: '#8c96a8', cross: '#8c96a8', diag: '#8c96a8', deg30: '#4ea8de', dots: '#8c96a8' };
+                const DEFAULT_OVERLAY_ALPHAS = { grid: 38, cross: 38, diag: 38, deg30: 38, dots: 38 };
+                const DEFAULT_OVERLAY_WIDTHS = { grid: 1, cross: 1, diag: 1, deg30: 1, dots: 1 };
+                const DEFAULT_OVERLAY_DASHES = { grid: 0, cross: 0, diag: 0, deg30: 0, dots: 0 };
+                const DEFAULT_PARAMS = {
+                    hue: 0, sat: 100, bright: 100, contrast: 100,
+                    tintEnabled: false, tintColor: '#00e5ff', tintStrength: 0,
+                    circleMask: false, circleRadius: 19,
+                    overlayMode: 'none', overlayOutline: false, overlayColor: '#8c96a8',
+                    overlayColors: { ...DEFAULT_OVERLAY_COLORS },
+                    overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
+                    overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
+                    overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
+                    overlayAlpha: 38, overlayThickness: 1
+                };
+                const state = {
+                    ...DEFAULT_PARAMS,
+                    overlayColors: { ...DEFAULT_OVERLAY_COLORS },
+                    overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS },
+                    overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS },
+                    overlayDashes: { ...DEFAULT_OVERLAY_DASHES },
+                    frameScope: 'all'
+                };
+                const isDefaultParams = (p = state) =>
+                p.hue === 0 && p.sat === 100 && p.bright === 100 && p.contrast === 100 && !p.tintEnabled && !p.circleMask && CanvasEngine.parseOverlayMask(p.overlayMode) === 0;
+                const areParamsEqual = (a, b) => Boolean(a && b)
+                && a.hue === b.hue
+                && a.sat === b.sat
+                && a.bright === b.bright
+                && a.contrast === b.contrast
+                && Boolean(a.tintEnabled) === Boolean(b.tintEnabled)
+                && (!a.tintEnabled || (a.tintColor === b.tintColor && a.tintStrength === b.tintStrength))
+                && Boolean(a.circleMask) === Boolean(b.circleMask)
+                && (!a.circleMask || a.circleRadius === b.circleRadius)
+                && CanvasEngine.parseOverlayMask(a.overlayMode) === CanvasEngine.parseOverlayMask(b.overlayMode)
+                && (CanvasEngine.parseOverlayMask(a.overlayMode) === 0 || (
+                    Boolean(a.overlayOutline) === Boolean(b.overlayOutline)
+                    && JSON.stringify(a.overlayColors || {}) === JSON.stringify(b.overlayColors || {})
+                    && JSON.stringify(a.overlayAlphas || {}) === JSON.stringify(b.overlayAlphas || {})
+                    && JSON.stringify(a.overlayWidths || {}) === JSON.stringify(b.overlayWidths || {})
+                    && JSON.stringify(a.overlayDashes || {}) === JSON.stringify(b.overlayDashes || {})
+                    && a.overlayAlpha === b.overlayAlpha
+                    && a.overlayThickness === b.overlayThickness
+                ));
+                const extractColorParams = (p = state) => ({
+                    hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
+                    tintEnabled: p.tintEnabled, tintColor: p.tintColor, tintStrength: p.tintStrength,
+                    circleMask: p.circleMask, circleRadius: p.circleRadius,
+                    overlayMode: p.overlayMode, overlayOutline: p.overlayOutline, overlayColor: p.overlayColor,
+                    overlayColors: { ...DEFAULT_OVERLAY_COLORS, ...(p.overlayColors || {}) },
+                    overlayAlphas: { ...DEFAULT_OVERLAY_ALPHAS, ...(p.overlayAlphas || {}) },
+                    overlayWidths: { ...DEFAULT_OVERLAY_WIDTHS, ...(p.overlayWidths || {}) },
+                    overlayDashes: { ...DEFAULT_OVERLAY_DASHES, ...(p.overlayDashes || {}) },
+                    overlayAlpha: p.overlayAlpha, overlayThickness: p.overlayThickness
+                });
+                const toFilterOpts = p => ({
+                    hue: p.hue, sat: p.sat, bright: p.bright, contrast: p.contrast,
+                    tintColor: p.tintColor, tintAlpha: p.tintEnabled ? (p.tintStrength / 100) : 0
                 });
 
-                const r = mixedEditBadge.getBoundingClientRect();
-                mixedPopover.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, r.left))}px`;
-                mixedPopover.style.top = `${r.bottom + 5}px`;
-                mixedPopover.style.display = 'flex';
-            });
+                const targetBadge = el('span', { text: 'No target selected' }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '11.5px',
+                    fontWeight: '700',
+                    letterSpacing: '0.45px',
+                    lineHeight: '1.2',
+                    color: '#ffe866',
+                    textShadow: '0 0 6px rgba(255, 232, 102, 0.45)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    minWidth: '0'
+                });
 
-            const revertOpenBtn = el('button', {
-                className: 'tp-btn',
-                text: '↺ Revert',
-                title: 'Revert sliders back to how this item looked when you opened Recolor',
-                disabled: true
-            }, { padding: '2px 7px', fontSize: '11px', whiteSpace: 'nowrap' });
-            const resetSlidersBtn = el('button', {
-                className: 'tp-btn',
-                text: 'Zero',
-                title: 'Reset all sliders & masks back to neutral defaults (0° / 100%)'
-            }, { padding: '2px 8px', fontSize: '11px' });
-            const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
-                padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
-                border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
-            });
-            const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '2px 8px', fontSize: '11px' });
+                const targetHeaderCluster = el('div', {}, {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    flex: '1',
+                    minWidth: '0'
+                }, [
+                    el('span', { text: 'RECOLORING' }, {
+                        fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                        fontSize: '11.5px',
+                        fontWeight: '800',
+                        letterSpacing: '1.1px',
+                        color: '#9ad8e6',
+                        textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(140, 246, 255, 0.24)',
+                        userSelect: 'none',
+                        flexShrink: '0'
+                    }),
+                    el('div', {}, {
+                        display: 'flex',
+                        alignItems: 'center',
+                        flex: '1',
+                        backgroundColor: '#0d1117',
+                        borderTop: '1px solid #06080b',
+                        borderLeft: '1px solid #06080b',
+                        borderRight: '1px solid #3f5c6b',
+                        borderBottom: '1px solid #3f5c6b',
+                        borderRadius: '4px',
+                        padding: '3.5px 10px',
+                        boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.94), 0 1px 0 rgba(255, 255, 255, 0.1)',
+                        minWidth: '0'
+                    }, [targetBadge])
+                ]);
 
-            const barInner = el('div', {}, {
-                minHeight: '0',
-                overflow: 'visible',
-                padding: '2px 0px 3px 0px',
-                position: 'relative',
-                zIndex: '2'
-            });
+                const saveToast = el('span', {}, {
+                    display: 'none', fontSize: '11px', fontWeight: '600', color: '#8ce68c', backgroundColor: '#1c3320',
+                    border: '1px solid #3c6e44', borderRadius: '4px', padding: '1px 7px', opacity: '0',
+                    transition: 'opacity 0.2s ease', pointerEvents: 'none', whiteSpace: 'nowrap', flexShrink: '0'
+                });
+                const mixedEditBadge = el('button', {
+                    type: 'button',
+                    text: '⚠ Mixed edits',
+                    title: 'Click to choose which existing individual edits to keep untouched'
+                }, {
+                    display: 'none',
+                    fontSize: '10.5px',
+                    fontWeight: '600',
+                    color: '#ff8a8a',
+                    backgroundColor: '#3a1818',
+                    border: '1px solid #b83232',
+                    borderRadius: '4px',
+                    padding: '2px 7px',
+                    whiteSpace: 'nowrap',
+                    flexShrink: '0',
+                    cursor: 'pointer',
+                    position: 'relative'
+                });
 
-            const barCastShadow = el('div', {}, {
-                position: 'absolute',
-                left: '0',
-                right: '0',
-                bottom: '-15px',
-                height: '15px',
-                // Pure neutral black shadow with 11 o'clock left-to-right directional falloff (zero teal tint)
-                background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
-                maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-                webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-                opacity: '0',
-                pointerEvents: 'none',
-                zIndex: '-1'
-            });
+                const mixedPopover = el('div', {}, {
+                    display: 'none',
+                    position: 'fixed',
+                    backgroundColor: '#1b1d23',
+                    border: '1px solid #b83232',
+                    borderRadius: '6px',
+                    padding: '8px 10px',
+                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.85)',
+                    zIndex: '10006',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    minWidth: '215px',
+                    maxWidth: '290px'
+                });
+                document.body.appendChild(mixedPopover);
 
-            const bar = el('div', { className: 'tp-metal-grain' }, {
-                position: 'relative',
-                display: 'flex', flexDirection: 'column', gap: '7px',
-                backgroundColor: '#233d4a',
-                backgroundImage: 'linear-gradient(170deg, #325769 0%, #223c49 54%, #162831 100%)',
-                borderTop: '1.5px solid #80f6ff',
-                borderLeft: '1.5px solid #4adcf0',
-                borderRight: '1.5px solid #134a54',
-                borderBottom: '3px solid #0e1015',
-                borderRadius: '4px',
-                padding: '9px 14px 8px 14px',
-                width: '100%',
-                boxSizing: 'border-box',
-                boxShadow: [
-                    'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
-                    'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
-                    'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
-                ].join(', '),
-                transformOrigin: 'center center',
-                transform: 'scale(0.985, 0.94)',
-                filter: 'brightness(0.45)',
-                opacity: '1',
-                zIndex: '10002'
-            }, [barCastShadow]);
-            bar.addEventListener('contextmenu', e => e.preventDefault());
+                const closeMixedPopover = () => { mixedPopover.style.display = 'none'; };
+                const onDocClickCloseMixed = e => {
+                    if (mixedPopover.style.display !== 'none' && !mixedPopover.contains(e.target) && !mixedEditBadge.contains(e.target)) {
+                        closeMixedPopover();
+                    }
+                };
+                document.addEventListener('click', onDocClickCloseMixed);
 
-            [
-                { top: '4px', left: '4px' },
-                { top: '4px', right: '4px' },
-                { bottom: '4px', left: '4px' },
-                { bottom: '4px', right: '4px' }
-            ].forEach(pos => {
-                bar.appendChild(el('span', {}, {
+                const syncMixedBadgeText = () => {
+                    if (!activeTarget) return;
+                    const allKeys = activeTarget.mixedEntries?.flatMap(en => en.keys) || [];
+                    const totalCount = allKeys.length;
+                    const keptCount = activeTarget.excludedKeys?.size || 0;
+                    const allKept = totalCount > 0 && keptCount >= totalCount;
+
+                    mixedEditBadge.textContent = keptCount > 0
+                        ? `🛡 Keeping ${keptCount} edit${keptCount === 1 ? '' : 's'} ▾`
+                    : '⚠ Mixed edits ▾';
+
+                    let fg = '#ff8a8a', bg = '#3a1818', border = '#b83232'; // Red: none protected
+                    if (allKept) {
+                        fg = '#8ce68c'; bg = '#1c3320'; border = '#4c8c44'; // Green: all protected
+                    } else if (keptCount > 0) {
+                        fg = '#ffd166'; bg = '#362b16'; border = '#8a6d28'; // Amber: partial protected
+                    }
+
+                    mixedEditBadge.style.color = fg;
+                    mixedEditBadge.style.backgroundColor = bg;
+                    mixedEditBadge.style.borderColor = border;
+                    mixedPopover.style.borderColor = border;
+                };
+
+                mixedEditBadge.addEventListener('click', e => {
+                    e.stopPropagation();
+                    if (!activeTarget || !activeTarget.mixedEntries?.length) return;
+                    if (mixedPopover.style.display !== 'none') {
+                        closeMixedPopover();
+                        return;
+                    }
+                    mixedPopover.innerHTML = '';
+                    mixedPopover.appendChild(el('div', { text: 'Protect existing individual edits:' }, {
+                        fontSize: '11px', fontWeight: '700', color: '#ffd166', borderBottom: '1px solid #333', paddingBottom: '4px'
+                    }));
+
+                    activeTarget.mixedEntries.forEach(entry => {
+                        const isKept = entry.keys.every(k => activeTarget.excludedKeys.has(k));
+                        const cb = el('input', { type: 'checkbox', checked: isKept }, { accentColor: '#5cb85c', cursor: 'pointer', margin: '0' });
+                        cb.addEventListener('change', async () => {
+                            if (cb.checked) entry.keys.forEach(k => activeTarget.excludedKeys.add(k));
+                            else entry.keys.forEach(k => activeTarget.excludedKeys.delete(k));
+                            syncMixedBadgeText();
+                            await renderLivePreview();
+                            redrawMainCanvas();
+                            refreshAnimHighlights();
+                        });
+                        mixedPopover.appendChild(el('label', {}, {
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                            fontSize: '11px', color: '#ddd', cursor: 'pointer'
+                        }, [
+                            el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '6px' }, [
+                                cb,
+                                el('span', { text: `Keep ${entry.label}` })
+                            ]),
+                            el('span', { className: 'tp-badge-mod', text: 'Modified' })
+                        ]));
+                    });
+
+                    const r = mixedEditBadge.getBoundingClientRect();
+                    mixedPopover.style.left = `${Math.max(8, Math.min(window.innerWidth - 240, r.left))}px`;
+                    mixedPopover.style.top = `${r.bottom + 5}px`;
+                    mixedPopover.style.display = 'flex';
+                });
+
+                const revertOpenBtn = el('button', {
+                    className: 'tp-btn',
+                    text: '↺ Revert',
+                    title: 'Revert sliders back to how this item looked when you opened Recolor',
+                    disabled: true
+                }, { padding: '2px 7px', fontSize: '11px', whiteSpace: 'nowrap' });
+                const resetSlidersBtn = el('button', {
+                    className: 'tp-btn',
+                    text: 'Zero',
+                    title: 'Reset all sliders & masks back to neutral defaults (0° / 100%)'
+                }, { padding: '2px 8px', fontSize: '11px' });
+                const applyBtn = el('button', { className: 'tp-btn tp-btn-primary', text: 'Done' }, {
+                    padding: '3px 11px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap',
+                    border: '1px solid #6ba4f8', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.45)'
+                });
+                const cancelBtn = el('button', { className: 'tp-btn', text: 'Cancel' }, { padding: '2px 8px', fontSize: '11px' });
+
+                const barInner = el('div', {}, {
+                    minHeight: '0',
+                    overflow: 'visible',
+                    padding: '2px 0px 3px 0px',
+                    position: 'relative',
+                    zIndex: '2'
+                });
+
+                const barCastShadow = el('div', {}, {
                     position: 'absolute',
-                    ...pos,
-                    width: '4px',
-                    height: '4px',
-                    borderRadius: '50%',
-                    backgroundColor: '#181b22',
-                    border: '1px solid #0c0e12',
-                    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 0 rgba(255, 255, 255, 0.1)',
-                    pointerEvents: 'none'
-                }));
-            });
-            barInner.appendChild(bar);
+                    left: '0',
+                    right: '0',
+                    bottom: '-15px',
+                    height: '15px',
+                    // Pure neutral black shadow with 11 o'clock left-to-right directional falloff (zero teal tint)
+                    background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
+                    maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+                    webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+                    opacity: '0',
+                    pointerEvents: 'none',
+                    zIndex: '-1'
+                });
 
-            const bayInnerWrap = el('div', {}, {
-                position: 'relative',
-                padding: '0px 0px 15px 0px'
-            }, [barInner]);
+                const bar = el('div', { className: 'tp-metal-grain' }, {
+                    position: 'relative',
+                    display: 'flex', flexDirection: 'column', gap: '7px',
+                    backgroundColor: '#233d4a',
+                    backgroundImage: 'linear-gradient(170deg, #325769 0%, #223c49 54%, #162831 100%)',
+                    borderTop: '1.5px solid #80f6ff',
+                    borderLeft: '1.5px solid #4adcf0',
+                    borderRight: '1.5px solid #134a54',
+                    borderBottom: '3px solid #0e1015',
+                    borderRadius: '4px',
+                    padding: '9px 14px 8px 14px',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    boxShadow: [
+                        'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+                        'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
+                        'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
+                    ].join(', '),
+                    transformOrigin: 'center center',
+                    transform: 'scale(0.985, 0.94)',
+                    filter: 'brightness(0.45)',
+                    opacity: '1',
+                    zIndex: '10002'
+                }, [barCastShadow]);
+                bar.addEventListener('contextmenu', e => e.preventDefault());
 
-            const bayWrap = el('div', {}, {
-                position: 'relative',
-                zIndex: '3',
-                display: 'none',
-                overflow: 'hidden',
-                width: 'calc(100% + 24px)',
-                marginLeft: '-12px',
-                marginRight: '-12px',
-                height: '0px',
-                marginTop: '-10px',
-                marginBottom: '0px',
-                backgroundColor: 'transparent',
-                boxSizing: 'border-box'
-            }, [bayInnerWrap]);
+                [
+                    { top: '4px', left: '4px' },
+                    { top: '4px', right: '4px' },
+                    { bottom: '4px', left: '4px' },
+                    { bottom: '4px', right: '4px' }
+                ].forEach(pos => {
+                    bar.appendChild(el('span', {}, {
+                        position: 'absolute',
+                        ...pos,
+                        width: '4px',
+                        height: '4px',
+                        borderRadius: '50%',
+                        backgroundColor: '#181b22',
+                        border: '1px solid #0c0e12',
+                        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 1px 0 rgba(255, 255, 255, 0.1)',
+                        pointerEvents: 'none'
+                    }));
+                });
+                barInner.appendChild(bar);
 
-            let bayAnims = [];
-            const cancelBayAnims = () => {
-                bayAnims.forEach(a => { try { a.cancel(); } catch (_) {} });
-                bayAnims = [];
-            };
+                const bayInnerWrap = el('div', {}, {
+                    position: 'relative',
+                    padding: '0px 0px 15px 0px'
+                }, [barInner]);
 
-            const animateBay = (opening, onComplete = null) => {
-                cancelBayAnims();
-                const DURATION = 480;
-                const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+                const bayWrap = el('div', {}, {
+                    position: 'relative',
+                    zIndex: '3',
+                    display: 'none',
+                    overflow: 'hidden',
+                    width: 'calc(100% + 24px)',
+                    marginLeft: '-12px',
+                    marginRight: '-12px',
+                    height: '0px',
+                    marginTop: '-10px',
+                    marginBottom: '0px',
+                    backgroundColor: 'transparent',
+                    boxSizing: 'border-box'
+                }, [bayInnerWrap]);
 
-                if (opening) {
-                    bayWrap.style.display = 'block';
-                    bayWrap.style.overflow = 'hidden';
-                    bayWrap.style.height = 'auto';
-                    const targetH = bayInnerWrap.offsetHeight || 139;
-                    const halfShift = Math.round((targetH - 15) / 2);
+                let bayAnims = [];
+                const cancelBayAnims = () => {
+                    bayAnims.forEach(a => { try { a.cancel(); } catch (_) {} });
+                    bayAnims = [];
+                };
 
-                    bayWrap.style.height = '0px';
-                    bayWrap.style.marginTop = '-10px';
-                    bayWrap.style.marginBottom = '0px';
-                    barInner.style.transform = `translateY(-${halfShift}px)`;
-                    bar.style.transform = 'scale(0.985, 0.94)';
-                    bar.style.filter = 'brightness(0.45)';
-                    barCastShadow.style.opacity = '0';
+                const animateBay = (opening, onComplete = null) => {
+                    cancelBayAnims();
+                    const DURATION = 480;
+                    const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-                    const a1 = bayWrap.animate([
-                        { height: '0px', marginBottom: '0px' },
-                        { height: `${targetH}px`, marginBottom: '-20px' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+                    if (opening) {
+                        bayWrap.style.display = 'block';
+                        bayWrap.style.overflow = 'hidden';
+                        bayWrap.style.height = 'auto';
+                        const targetH = bayInnerWrap.offsetHeight || 139;
+                        const halfShift = Math.round((targetH - 15) / 2);
 
-                    const a2 = barInner.animate([
-                        { transform: `translateY(-${halfShift}px)` },
-                        { transform: 'translateY(0px)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a3 = bar.animate([
-                        { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' },
-                        { transform: 'scale(1, 1)', filter: 'brightness(1)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a4 = barCastShadow.animate([
-                        { opacity: 0 },
-                        { opacity: 1 }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    bayAnims = [a1, a2, a3, a4];
-                    a1.onfinish = () => {
-                        bayAnims = [];
-                        bayWrap.style.height = `${targetH}px`;
-                        bayWrap.style.marginBottom = '-20px';
-                        bayWrap.style.overflow = 'visible';
-                        barInner.style.transform = 'translateY(0px)';
-                        bar.style.transform = 'scale(1, 1)';
-                        bar.style.filter = 'brightness(1)';
-                        barCastShadow.style.opacity = '1';
-                        try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
-                        if (onComplete) onComplete();
-                    };
-                } else {
-                    const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 139;
-                    const halfShift = Math.round((currentH - 15) / 2);
-                    bayWrap.style.overflow = 'hidden';
-
-                    const a1 = bayWrap.animate([
-                        { height: `${currentH}px`, marginBottom: '-20px' },
-                        { height: '0px', marginBottom: '0px' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a2 = barInner.animate([
-                        { transform: 'translateY(0px)' },
-                        { transform: `translateY(-${halfShift}px)` }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a3 = bar.animate([
-                        { transform: 'scale(1, 1)', filter: 'brightness(1)' },
-                        { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    const a4 = barCastShadow.animate([
-                        { opacity: 1 },
-                        { opacity: 0 }
-                    ], { duration: DURATION, easing: EASING, fill: 'forwards' });
-
-                    bayAnims = [a1, a2, a3, a4];
-                    a1.onfinish = () => {
-                        bayAnims = [];
-                        bayWrap.style.display = 'none';
                         bayWrap.style.height = '0px';
+                        bayWrap.style.marginTop = '-10px';
                         bayWrap.style.marginBottom = '0px';
                         barInner.style.transform = `translateY(-${halfShift}px)`;
                         bar.style.transform = 'scale(0.985, 0.94)';
                         bar.style.filter = 'brightness(0.45)';
                         barCastShadow.style.opacity = '0';
-                        try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
-                        if (onComplete) onComplete();
-                    };
-                }
-            };
 
-            const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
-            window.addEventListener('beforeunload', onBeforeUnloadFlush);
+                        const a1 = bayWrap.animate([
+                            { height: '0px', marginBottom: '0px' },
+                            { height: `${targetH}px`, marginBottom: '-20px' }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
-            function flashSavedFeedback(savedName, pulsePayload = null) {
-                if (pulsePayload) triggerTargetSavePulse(pulsePayload);
-                saveToast.textContent = `✓ Saved ${savedName}`;
-                saveToast.style.color = '#8ce68c';
-                saveToast.style.backgroundColor = '#1c3320';
-                saveToast.style.borderColor = '#3c6e44';
-                saveToast.style.display = 'inline-block';
-                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
-                if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => {
-                    saveToast.style.opacity = '0';
-                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
-                }, 1900);
+                        const a2 = barInner.animate([
+                            { transform: `translateY(-${halfShift}px)` },
+                            { transform: 'translateY(0px)' }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
-                bar.style.transition = 'border-color 0.15s ease, box-shadow 0.15s ease';
-                bar.style.borderColor = '#5cb85c';
-                bar.style.boxShadow = '0 0 14px rgba(92, 184, 92, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34)';
-                if (barBorderTimer) clearTimeout(barBorderTimer);
-                barBorderTimer = setTimeout(() => {
-                    bar.style.borderColor = '';
-                    bar.style.borderTop = '1.5px solid #80f6ff';
-                    bar.style.borderLeft = '1.5px solid #4adcf0';
-                    bar.style.borderRight = '1.5px solid #134a54';
-                    bar.style.borderBottom = '3px solid #0e1015';
-                    bar.style.boxShadow = [
-                        'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
-                        'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
-                        'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
-                    ].join(', ');
-                }, 700);
-            }
+                        const a3 = bar.animate([
+                            { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' },
+                            { transform: 'scale(1, 1)', filter: 'brightness(1)' }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
-            function flashInfoToast(msg) {
-                saveToast.textContent = msg;
-                saveToast.style.color = '#8ecae6';
-                saveToast.style.backgroundColor = '#182633';
-                saveToast.style.borderColor = '#3a7bd5';
-                saveToast.style.display = 'inline-block';
-                requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
-                if (toastTimer) clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => {
-                    saveToast.style.opacity = '0';
-                    setTimeout(() => { saveToast.style.display = 'none'; }, 220);
-                }, 2200);
-            }
+                        const a4 = barCastShadow.animate([
+                            { opacity: 0 },
+                            { opacity: 1 }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
 
-            const makeEditableReadout = (valSpan, { getMin, getMax, getStep, getter, onCommit, onReset }) => {
-                valSpan.style.cursor = 'text';
-                valSpan.title = 'Click to type exact value • Right-click to reset';
-                if (onReset) valSpan.addEventListener('contextmenu', onReset);
-
-                valSpan.addEventListener('pointerdown', e => e.stopPropagation());
-                valSpan.addEventListener('click', e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (!valSpan.parentNode) return;
-
-                    const rect = valSpan.getBoundingClientRect();
-                    const inp = el('input', {
-                        type: 'text',
-                        value: String(getter())
-                    }, {
-                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                        fontSize: '10px',
-                        fontWeight: '700',
-                        color: '#ffe866',
-                        backgroundColor: '#090c12',
-                        border: '1px solid #00e5ff',
-                        borderRadius: '3px',
-                        padding: '1px 2px',
-                        width: `${Math.max(38, Math.round(rect.width))}px`,
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        outline: 'none',
-                        boxShadow: '0 0 6px rgba(0, 229, 255, 0.55)'
-                    });
-
-                    let done = false;
-                    const finish = commit => {
-                        if (done) return;
-                        done = true;
-                        if (commit) {
-                            const raw = parseFloat(inp.value.trim());
-                            if (Number.isFinite(raw)) {
-                                const lo = getMin();
-                                const hi = getMax();
-                                const st = getStep();
-                                const clamped = Math.max(lo, Math.min(hi, raw));
-                                const snapped = Number((Math.round(clamped / st) * st).toFixed(4));
-                                onCommit(Math.max(lo, Math.min(hi, snapped)));
-                            }
-                        }
-                        if (inp.parentNode) inp.replaceWith(valSpan);
-                    };
-
-                    inp.addEventListener('pointerdown', ev => ev.stopPropagation());
-                    inp.addEventListener('click', ev => ev.stopPropagation());
-                    inp.addEventListener('keydown', ev => {
-                        ev.stopPropagation();
-                        if (ev.key === 'Enter') {
-                            ev.preventDefault();
-                            finish(true);
-                        } else if (ev.key === 'Escape') {
-                            ev.preventDefault();
-                            finish(false);
-                        }
-                    });
-                    inp.addEventListener('blur', () => finish(true));
-
-                    valSpan.replaceWith(inp);
-                    inp.focus();
-                    inp.select();
-                });
-            };
-
-            const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
-                const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
-                const defDeg = valToDeg(defaultVal);
-
-                const valSpan = el('span', { text: getter() + unit }, {
-                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                    fontSize: '10px', fontWeight: '700', color: '#a8dadc',
-                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
-                    padding: '1px 5px', minWidth: '40px', textAlign: 'center',
-                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)'
-                });
-
-                const arcRing = el('div', {}, {
-                    position: 'absolute', inset: '0', borderRadius: '50%', pointerEvents: 'none',
-                    webkitMaskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)',
-                    maskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)'
-                });
-
-                const pointerPip = el('div', {}, {
-                    position: 'absolute', top: '3px', left: '50%', width: '2px', height: '6px',
-                    marginLeft: '-1px', borderRadius: '1px', backgroundColor: '#80f6ff',
-                    boxShadow: '0 0 5px rgba(0, 229, 255, 0.95)', pointerEvents: 'none'
-                });
-
-                const knobCap = el('div', {}, {
-                    position: 'relative', width: '22px', height: '22px', borderRadius: '50%',
-                    backgroundColor: '#2c313d',
-                    backgroundImage: 'linear-gradient(145deg, #4b5263 0%, #2d323e 48%, #1a1d24 100%)',
-                    borderTop: '1px solid #9aa3ba', borderLeft: '1px solid #828ba3',
-                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
-                    boxShadow: '2px 3px 5px rgba(0,0,0,0.92), inset 0 1px 1px rgba(255,255,255,0.32)',
-                    transformOrigin: 'center center', pointerEvents: 'none'
-                }, [pointerPip]);
-
-                const knobWell = el('div', {
-                    title: 'Drag up/down (Shift = fine) • Scroll to nudge (Shift = fine) • Double-click or right-click to reset ' + label
-                }, {
-                    position: 'relative', width: '32px', height: '32px', borderRadius: '50%',
-                    backgroundColor: '#101218',
-                    borderTop: '1px solid #08090c', borderLeft: '1px solid #08090c',
-                    borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
-                    boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.08)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    cursor: 'grab', touchAction: 'none', flexShrink: '0'
-                }, [arcRing, knobCap]);
-
-                const renderKnobVisual = () => {
-                    const v = getter();
-                    const deg = valToDeg(v);
-                    const mod = v !== defaultVal;
-                    valSpan.textContent = v + unit;
-                    valSpan.style.color = mod ? '#ffe866' : '#9fb3c8';
-                    valSpan.style.borderColor = mod ? '#6e5a24' : '#262b36';
-                    knobCap.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
-
-                    if (isHue) {
-                        arcRing.style.background = 'conic-gradient(from 225deg, #ff3b30 0deg, #ffd60a 45deg, #34c759 90deg, #00e5ff 135deg, #0a84ff 180deg, #bf5af2 225deg, #ff3b30 270deg, transparent 270deg 360deg)';
-                        pointerPip.style.backgroundColor = mod ? '#ffe866' : '#80f6ff';
-                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(255,232,102,0.95)' : '0 0 5px rgba(0,229,255,0.85)';
+                        bayAnims = [a1, a2, a3, a4];
+                        a1.onfinish = () => {
+                            bayAnims = [];
+                            bayWrap.style.height = `${targetH}px`;
+                            bayWrap.style.marginBottom = '-20px';
+                            bayWrap.style.overflow = 'visible';
+                            barInner.style.transform = 'translateY(0px)';
+                            bar.style.transform = 'scale(1, 1)';
+                            bar.style.filter = 'brightness(1)';
+                            barCastShadow.style.opacity = '1';
+                            try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
+                            if (onComplete) onComplete();
+                        };
                     } else {
-                        const sA = (Math.min(deg, defDeg) + 135).toFixed(1);
-                        const eA = (Math.max(deg, defDeg) + 135).toFixed(1);
-                        const col = mod ? '#00e5ff' : '#4a5568';
-                        arcRing.style.background = 'conic-gradient(from 225deg, #1b202b 0deg ' + sA + 'deg, ' + col + ' ' + sA + 'deg ' + eA + 'deg, #1b202b ' + eA + 'deg 270deg, transparent 270deg 360deg)';
-                        pointerPip.style.backgroundColor = mod ? '#80f6ff' : '#9aa3ba';
-                        pointerPip.style.boxShadow = mod ? '0 0 6px rgba(0,229,255,0.95)' : 'none';
+                        const currentH = bayWrap.offsetHeight || bayInnerWrap.offsetHeight || 139;
+                        const halfShift = Math.round((currentH - 15) / 2);
+                        bayWrap.style.overflow = 'hidden';
+
+                        const a1 = bayWrap.animate([
+                            { height: `${currentH}px`, marginBottom: '-20px' },
+                            { height: '0px', marginBottom: '0px' }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                        const a2 = barInner.animate([
+                            { transform: 'translateY(0px)' },
+                            { transform: `translateY(-${halfShift}px)` }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                        const a3 = bar.animate([
+                            { transform: 'scale(1, 1)', filter: 'brightness(1)' },
+                            { transform: 'scale(0.985, 0.94)', filter: 'brightness(0.45)' }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                        const a4 = barCastShadow.animate([
+                            { opacity: 1 },
+                            { opacity: 0 }
+                        ], { duration: DURATION, easing: EASING, fill: 'forwards' });
+
+                        bayAnims = [a1, a2, a3, a4];
+                        a1.onfinish = () => {
+                            bayAnims = [];
+                            bayWrap.style.display = 'none';
+                            bayWrap.style.height = '0px';
+                            bayWrap.style.marginBottom = '0px';
+                            barInner.style.transform = `translateY(-${halfShift}px)`;
+                            bar.style.transform = 'scale(0.985, 0.94)';
+                            bar.style.filter = 'brightness(0.45)';
+                            barCastShadow.style.opacity = '0';
+                            try { a1.cancel(); a2.cancel(); a3.cancel(); a4.cancel(); } catch (_) {}
+                            if (onComplete) onComplete();
+                        };
                     }
                 };
 
-                const applyVal = raw => {
-                    const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
-                    if (clamped === getter()) return;
-                    setter(clamped);
-                    renderKnobVisual();
-                    scheduleLivePreview();
-                };
+                const onBeforeUnloadFlush = () => { if (draftSaveTimer) persistDraft(true); };
+                window.addEventListener('beforeunload', onBeforeUnloadFlush);
 
-                const resetThis = () => {
-                    if (getter() === defaultVal) return;
-                    setter(defaultVal);
-                    renderKnobVisual();
-                    scheduleLivePreview();
-                };
+                function flashSavedFeedback(savedName, pulsePayload = null) {
+                    if (pulsePayload) triggerTargetSavePulse(pulsePayload);
+                    saveToast.textContent = `✓ Saved ${savedName}`;
+                    saveToast.style.color = '#8ce68c';
+                    saveToast.style.backgroundColor = '#1c3320';
+                    saveToast.style.borderColor = '#3c6e44';
+                    saveToast.style.display = 'inline-block';
+                    requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+                    if (toastTimer) clearTimeout(toastTimer);
+                    toastTimer = setTimeout(() => {
+                        saveToast.style.opacity = '0';
+                        setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+                    }, 1900);
 
-                let drag = null;
-                knobWell.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    drag = { x: e.clientX, y: e.clientY, accum: getter() };
-                    knobWell.style.cursor = 'grabbing';
-                    knobWell.setPointerCapture(e.pointerId);
-                });
-                knobWell.addEventListener('pointermove', e => {
-                    if (!drag) return;
-                    const dy = e.clientY - drag.y;
-                    drag.y = e.clientY;
-                    drag.accum = Math.max(min, Math.min(max, drag.accum - dy * ((max - min) / 280) * (e.shiftKey ? 0.5 : 1)));
-                    applyVal(drag.accum);
-                });
-                const endDrag = e => {
-                    if (!drag) return;
-                    if (e?.pointerId !== undefined && knobWell.hasPointerCapture?.(e.pointerId)) knobWell.releasePointerCapture(e.pointerId);
-                    drag = null; knobWell.style.cursor = 'grab';
-                };
-                knobWell.addEventListener('pointerup', endDrag);
-                knobWell.addEventListener('pointercancel', endDrag);
-                knobWell.addEventListener('wheel', e => {
-                    e.preventDefault(); e.stopPropagation();
-                    applyVal(getter() + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 5));
-                }, { passive: false });
-                knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
-                knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
-                makeEditableReadout(valSpan, {
-                    getMin: () => min,
-                    getMax: () => max,
-                    getStep: () => step,
-                    getter,
-                    onCommit: applyVal,
-                    onReset: e => { e.preventDefault(); e.stopPropagation(); resetThis(); }
-                });
-
-                const infoCol = el('div', {}, {
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
-                }, [
-                    el('span', { text: label.toUpperCase() }, {
-                        fontFamily: "'Arial Narrow', 'Bahnschrift', sans-serif", fontSize: '10px', fontWeight: '800',
-                        letterSpacing: '0.7px', color: '#cbd5e1', textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
-                    }),
-                    valSpan
-                ]);
-
-                const wrap = el('div', {}, {
-                    display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
-                    padding: '5px 8px', borderRadius: '5px',
-                    backgroundColor: '#1a2029',
-                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
-                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
-                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
-                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
-                }, [knobWell, infoCol]);
-
-                renderKnobVisual();
-                return { wrap, sync: renderKnobVisual };
-            };
-
-            const hueCtl = makeKnob('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; }, { isHue: true });
-            const satCtl = makeKnob('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
-            const briCtl = makeKnob('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
-            const conCtl = makeKnob('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
-
-            const makeFader = (minInit, max, step, unit, getter, setter, onReset) => {
-                let minVal = minInit;
-                const valSpan = el('span', { text: getter() + unit }, {
-                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                    fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
-                    backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
-                    padding: '1px 0', width: '46px', boxSizing: 'border-box', textAlign: 'center',
-                    boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
-                });
-
-                const fillBar = el('div', {}, {
-                    position: 'absolute', top: '0', bottom: '0', left: '0', width: '0%',
-                    borderRadius: '3px 0 0 3px',
-                    background: 'linear-gradient(90deg, #0a6c7a 0%, #00e5ff 100%)',
-                    boxShadow: '0 0 6px rgba(0, 229, 255, 0.45)',
-                    pointerEvents: 'none'
-                });
-
-                const thumbCap = el('div', {}, {
-                    position: 'absolute', top: '50%', left: '0%', width: '14px', height: '18px',
-                    transform: 'translate(-50%, -50%)', borderRadius: '3px',
-                    backgroundColor: '#363c4a',
-                    backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
-                    borderTop: '1px solid #b4bdd4', borderLeft: '1px solid #96a0b8',
-                    borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
-                    boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    cursor: 'grab', pointerEvents: 'auto', zIndex: '2'
-                }, [
-                    el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px', pointerEvents: 'none' })
-                ]);
-
-                const hitPad = el('div', {}, {
-                    position: 'absolute',
-                    inset: '-7px -9px',
-                    cursor: 'ew-resize',
-                    zIndex: '1'
-                });
-
-                const track = el('div', {
-                    title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
-                }, {
-                    position: 'relative', flex: '1', minWidth: '58px', height: '8px', borderRadius: '4px',
-                    backgroundColor: '#0c0e13',
-                    borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
-                    borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
-                    boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
-                    cursor: 'ew-resize', touchAction: 'none', overflow: 'visible'
-                }, [hitPad, fillBar, thumbCap]);
-
-                const sync = (isActive = true) => {
-                    const v = getter();
-                    const pct = Math.max(0, Math.min(100, ((v - minVal) / Math.max(0.001, max - minVal)) * 100));
-                    fillBar.style.width = pct.toFixed(1) + '%';
-                    fillBar.style.opacity = isActive ? '1' : '0.3';
-                    thumbCap.style.left = pct.toFixed(1) + '%';
-                    valSpan.textContent = v + unit;
-                    valSpan.style.color = isActive ? '#ffe866' : '#9fb3c8';
-                    valSpan.style.borderColor = isActive ? '#6e5a24' : '#262b36';
-                };
-
-                const setFromClientX = clientX => {
-                    const r = track.getBoundingClientRect();
-                    if (!r.width) return;
-                    const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-                    const raw = minVal + ratio * (max - minVal);
-                    const snapped = Math.max(minVal, Math.min(max, Math.round(raw / step) * step));
-                    setter(snapped);
-                };
-
-                let dragging = false;
-                let thumbGrabOffset = 0;
-                track.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    dragging = true;
-                    if (e.target === thumbCap || thumbCap.contains(e.target)) {
-                        const tr = thumbCap.getBoundingClientRect();
-                        thumbGrabOffset = (tr.left + tr.width * 0.5) - e.clientX;
-                        thumbCap.style.cursor = 'grabbing';
-                    } else {
-                        thumbGrabOffset = 0;
-                        setFromClientX(e.clientX);
-                    }
-                    track.setPointerCapture(e.pointerId);
-                });
-                track.addEventListener('pointermove', e => {
-                    if (dragging) setFromClientX(e.clientX + thumbGrabOffset);
-                });
-                const endFader = e => {
-                    if (!dragging) return;
-                    if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
-                    dragging = false;
-                    thumbGrabOffset = 0;
-                    thumbCap.style.cursor = 'grab';
-                };
-                track.addEventListener('pointerup', endFader);
-                track.addEventListener('pointercancel', endFader);
-                track.addEventListener('wheel', e => {
-                    e.preventDefault(); e.stopPropagation();
-                    const dir = e.deltaY < 0 ? 1 : -1;
-                    const mult = step >= 1 ? (e.shiftKey ? 1 : 5) : 1;
-                    const next = Math.max(minVal, Math.min(max, Math.round((getter() + dir * step * mult) / step) * step));
-                    setter(next);
-                }, { passive: false });
-                if (onReset) {
-                    track.addEventListener('contextmenu', onReset);
-                    track.addEventListener('dblclick', onReset);
+                    bar.style.transition = 'border-color 0.15s ease, box-shadow 0.15s ease';
+                    bar.style.borderColor = '#5cb85c';
+                    bar.style.boxShadow = '0 0 14px rgba(92, 184, 92, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.34)';
+                    if (barBorderTimer) clearTimeout(barBorderTimer);
+                    barBorderTimer = setTimeout(() => {
+                        bar.style.borderColor = '';
+                        bar.style.borderTop = '1.5px solid #80f6ff';
+                        bar.style.borderLeft = '1.5px solid #4adcf0';
+                        bar.style.borderRight = '1.5px solid #134a54';
+                        bar.style.borderBottom = '3px solid #0e1015';
+                        bar.style.boxShadow = [
+                            'inset 0 1px 0 rgba(255, 255, 255, 0.34)',
+                            'inset 1px 0 0 rgba(255, 255, 255, 0.18)',
+                            'inset 0 -1px 0 rgba(0, 229, 255, 0.18)'
+                        ].join(', ');
+                    }, 700);
                 }
-                makeEditableReadout(valSpan, {
-                    getMin: () => minVal,
-                    getMax: () => max,
-                    getStep: () => step,
-                    getter,
-                    onCommit: setter,
-                    onReset
-                });
 
-                return {
-                    track, valSpan, sync,
-                    get min() { return minVal; },
-                    set min(v) { minVal = Number(v); sync(); }
-                };
-            };
-
-            const syncHueTintState = () => {
-                const tintActive = state.tintEnabled && state.tintStrength > 0;
-                const dimOpacity = tintActive ? '0.45' : '1';
-                hueCtl.wrap.style.opacity = dimOpacity;
-                satCtl.wrap.style.opacity = dimOpacity;
-                hueCtl.wrap.title = tintActive
-                    ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
-                : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
-                satCtl.wrap.title = tintActive
-                    ? 'Saturation has reduced/no effect while Colorize / Tint is enabled'
-                : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
-            };
-
-            const makeLedToggle = (label, tip, onToggle, onRightReset) => {
-                const led = el('span', { className: 'tp-led-dot' });
-                const lbl = el('span', { text: label }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-                const btn = el('button', { type: 'button', className: 'tp-btn', title: tip }, {
-                    height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
-                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
-                }, [led, lbl]);
-                btn.addEventListener('click', onToggle);
-                btn.addEventListener('contextmenu', onRightReset);
-                return {
-                    btn,
-                    sync(active) {
-                        btn.classList.toggle('tp-btn-latched', active);
-                        led.classList.toggle('is-cyan', active);
-                        btn.style.borderColor = active ? '#00e5ff' : '';
-                        btn.style.color = active ? '#80f6ff' : '#cbd5e1';
-                        btn.style.backgroundColor = active ? '#132830' : '';
-                        lbl.style.transform = active ? 'translate(1.5px, 1.5px)' : 'translate(0, 0)';
-                    }
-                };
-            };
-
-            const resetTintSection = e => {
-                e.preventDefault();
-                if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
-                state.tintEnabled = false;
-                state.tintColor = DEFAULT_PARAMS.tintColor;
-                state.tintStrength = 0;
-                tintPicker.value = state.tintColor;
-                tintToggle.sync(false);
-                tintFader.sync(false);
-                scheduleLivePreview();
-            };
-
-            const resetTintStrengthOnly = e => {
-                e.preventDefault();
-                e.stopPropagation();
-                const targetStr = state.tintEnabled ? 60 : 0;
-                if (state.tintStrength === targetStr) return;
-                state.tintStrength = targetStr;
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            };
-
-            const tintToggle = makeLedToggle('Colorize / Tint', 'Toggle colorize tint • Right-click to reset', () => {
-                state.tintEnabled = !state.tintEnabled;
-                if (state.tintEnabled && state.tintStrength === 0) state.tintStrength = 60;
-                else if (!state.tintEnabled) state.tintStrength = 0;
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            }, resetTintSection);
-
-            const tintSwatchFill = el('div', {}, {
-                width: '22px', height: '20px', borderRadius: '2px',
-                backgroundColor: state.tintColor, cursor: 'pointer', display: 'block'
-            });
-            const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
-                padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
-                borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
-                borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
-                boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0', cursor: 'pointer'
-            }, [tintSwatchFill]);
-            const tintPicker = {
-                get value() { return state.tintColor; },
-                set value(v) { tintSwatchFill.style.backgroundColor = v; }
-            };
-            tintSwatchWell.addEventListener('contextmenu', resetTintSection);
-
-            const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
-                state.tintStrength = v;
-                state.tintEnabled = v > 0;
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            }, resetTintStrengthOnly);
-
-            const hexToHsv = hex => {
-                const clean = String(hex || '#8c96a8').replace('#', '').padEnd(6, '0');
-                const r = (parseInt(clean.slice(0, 2), 16) || 0) / 255;
-                const g = (parseInt(clean.slice(2, 4), 16) || 0) / 255;
-                const b = (parseInt(clean.slice(4, 6), 16) || 0) / 255;
-                const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-                let h = 0;
-                if (d > 0) {
-                    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-                    else if (max === g) h = ((b - r) / d + 2) * 60;
-                    else h = ((r - g) / d + 4) * 60;
+                function flashInfoToast(msg) {
+                    saveToast.textContent = msg;
+                    saveToast.style.color = '#8ecae6';
+                    saveToast.style.backgroundColor = '#182633';
+                    saveToast.style.borderColor = '#3a7bd5';
+                    saveToast.style.display = 'inline-block';
+                    requestAnimationFrame(() => { saveToast.style.opacity = '1'; });
+                    if (toastTimer) clearTimeout(toastTimer);
+                    toastTimer = setTimeout(() => {
+                        saveToast.style.opacity = '0';
+                        setTimeout(() => { saveToast.style.display = 'none'; }, 220);
+                    }, 2200);
                 }
-                return { h, s: max === 0 ? 0 : d / max, v: max };
-            };
-            const hsvToHex = (h, s, v) => {
-                const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
-                let r = 0, g = 0, b = 0;
-                if (h < 60) { r = c; g = x; }
-                else if (h < 120) { r = x; g = c; }
-                else if (h < 180) { g = c; b = x; }
-                else if (h < 240) { g = x; b = c; }
-                else if (h < 300) { r = x; b = c; }
-                else { r = c; b = x; }
-                const toByte = n => Math.round((n + m) * 255).toString(16).padStart(2, '0');
-                return '#' + toByte(r) + toByte(g) + toByte(b);
-            };
 
-            const tintPopover = el('div', { 'data-tp-popover': 'true' }, {
-                display: 'none',
-                position: 'fixed',
-                backgroundColor: '#12161d',
-                border: '1px solid #00e5ff',
-                borderRadius: '6px',
-                padding: '8px 10px',
-                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
-                zIndex: '10007',
-                flexDirection: 'column',
-                gap: '7px',
-                width: '228px'
-            });
-            document.body.appendChild(tintPopover);
+                const makeEditableReadout = (valSpan, { getMin, getMax, getStep, getter, onCommit, onReset }) => {
+                    valSpan.style.cursor = 'text';
+                    valSpan.title = 'Click to type exact value • Right-click to reset';
+                    if (onReset) valSpan.addEventListener('contextmenu', onReset);
 
-            let tintHsv = { h: 186, s: 1, v: 1 };
-            const tintSvThumb = el('div', {}, {
-                position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
-                border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
-                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '100%', top: '0%'
-            });
-            const tintSvSquare = el('div', {}, {
-                position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
-                backgroundColor: 'hsl(186, 100%, 50%)',
-                backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
-                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
-            }, [tintSvThumb]);
+                    valSpan.addEventListener('pointerdown', e => e.stopPropagation());
+                    valSpan.addEventListener('click', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (!valSpan.parentNode) return;
 
-            const tintHueThumb = el('div', {}, {
-                position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
-                backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
-                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '51.6%'
-            });
-            const tintHueStrip = el('div', {}, {
-                position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
-                background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
-                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
-            }, [tintHueThumb]);
-
-            const tintPopPreview = el('div', {}, {
-                width: '22px', height: '20px', borderRadius: '3px', backgroundColor: state.tintColor,
-                border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
-            });
-            const tintHexInput = el('input', { type: 'text', className: 'tp-input', value: state.tintColor.toUpperCase(), maxLength: 7 }, {
-                width: '74px', padding: '2px 6px', fontSize: '11px',
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
-            });
-            const tintEyeBtn = typeof window.EyeDropper === 'function' ? el('button', {
-                type: 'button', className: 'tp-btn', text: '💉', title: 'Sample tint color from screen'
-            }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
-            const tintPopResetBtn = el('button', {
-                type: 'button', className: 'tp-btn', text: 'Reset', title: 'Reset tint color'
-            }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
-
-            const syncTintPopoverVisuals = hex => {
-                tintSvSquare.style.backgroundColor = `hsl(${Math.round(tintHsv.h)}, 100%, 50%)`;
-                tintSvThumb.style.left = `${(tintHsv.s * 100).toFixed(1)}%`;
-                tintSvThumb.style.top = `${((1 - tintHsv.v) * 100).toFixed(1)}%`;
-                tintHueThumb.style.left = `${((tintHsv.h / 360) * 100).toFixed(1)}%`;
-                tintPopPreview.style.backgroundColor = hex;
-                tintSwatchFill.style.backgroundColor = hex;
-                if (document.activeElement !== tintHexInput) tintHexInput.value = hex.toUpperCase();
-            };
-
-            const applyTintHex = hex => {
-                state.tintColor = hex;
-                syncTintPopoverVisuals(hex);
-                if (!state.tintEnabled) {
-                    state.tintEnabled = true;
-                    if (state.tintStrength === 0) state.tintStrength = 60;
-                }
-                tintToggle.sync(state.tintEnabled);
-                tintFader.sync(state.tintEnabled);
-                scheduleLivePreview();
-            };
-
-            const bindTintPad = (padEl, onMove) => {
-                let dragging = false;
-                padEl.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    dragging = true;
-                    padEl.setPointerCapture(e.pointerId);
-                    onMove(e);
-                });
-                padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
-                const stop = e => {
-                    if (!dragging) return;
-                    if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
-                    dragging = false;
-                };
-                padEl.addEventListener('pointerup', stop);
-                padEl.addEventListener('pointercancel', stop);
-            };
-
-            bindTintPad(tintSvSquare, e => {
-                const r = tintSvSquare.getBoundingClientRect();
-                tintHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-                tintHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
-                applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
-            });
-            bindTintPad(tintHueStrip, e => {
-                const r = tintHueStrip.getBoundingClientRect();
-                tintHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
-                applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
-            });
-
-            tintHexInput.addEventListener('change', () => {
-                let raw = tintHexInput.value.trim();
-                if (!raw.startsWith('#')) raw = '#' + raw;
-                if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
-                    tintHsv = hexToHsv(raw);
-                    applyTintHex(raw);
-                } else {
-                    tintHexInput.value = state.tintColor.toUpperCase();
-                }
-            });
-            if (tintEyeBtn) {
-                tintEyeBtn.addEventListener('click', async e => {
-                    e.stopPropagation();
-                    try {
-                        const res = await new window.EyeDropper().open();
-                        if (res?.sRGBHex) {
-                            tintHsv = hexToHsv(res.sRGBHex);
-                            applyTintHex(res.sRGBHex);
-                        }
-                    } catch (_) {}
-                });
-            }
-            tintPopResetBtn.addEventListener('click', e => {
-                tintHsv = hexToHsv(DEFAULT_PARAMS.tintColor);
-                resetTintSection(e);
-                syncTintPopoverVisuals(DEFAULT_PARAMS.tintColor);
-            });
-
-            tintPopover.append(
-                el('div', {}, {
-                    display: 'flex', alignItems: 'center', gap: '6px',
-                    borderBottom: '1px solid #2b3240', paddingBottom: '4px'
-                }, [
-                    el('span', { text: 'TINT COLOR' }, { fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#80f6ff' }),
-                    tintPopResetBtn
-                ]),
-                tintSvSquare,
-                tintHueStrip,
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
-                    tintPopPreview,
-                    tintHexInput,
-                    tintEyeBtn
-                ])
-            );
-
-            const closeTintPopover = () => { tintPopover.style.display = 'none'; };
-            const onDocClickCloseTint = e => {
-                if (tintPopover.style.display !== 'none' && !tintPopover.contains(e.target) && !tintSwatchWell.contains(e.target)) {
-                    closeTintPopover();
-                }
-            };
-            document.addEventListener('pointerdown', onDocClickCloseTint, true);
-
-            tintSwatchWell.addEventListener('click', e => {
-                e.stopPropagation();
-                if (tintPopover.style.display !== 'none') {
-                    closeTintPopover();
-                    return;
-                }
-                closeSightlinePopover();
-                tintHsv = hexToHsv(state.tintColor);
-                syncTintPopoverVisuals(state.tintColor);
-                tintPopover.style.display = 'flex';
-                const r = tintSwatchWell.getBoundingClientRect();
-                const popW = tintPopover.offsetWidth || 228;
-                const popH = tintPopover.offsetHeight || 168;
-                const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
-                const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
-                tintPopover.style.left = `${Math.round(left)}px`;
-                tintPopover.style.top = `${Math.round(top)}px`;
-            });
-
-            const resetMaskSection = e => {
-                e.preventDefault();
-                const defaultRad = Math.max(maskRadInput.min, DEFAULT_PARAMS.circleRadius);
-                if (!state.circleMask && state.circleRadius === defaultRad) return;
-                state.circleMask = false;
-                state.circleRadius = defaultRad;
-                maskToggle.sync(false);
-                maskRadInput.sync(false);
-                scheduleLivePreview();
-            };
-
-            const maskToggle = makeLedToggle('Circle Mask', 'Punch out square background into a transparent circle • Right-click to reset', () => {
-                state.circleMask = !state.circleMask;
-                maskToggle.sync(state.circleMask);
-                maskRadInput.sync(state.circleMask);
-                scheduleLivePreview();
-            }, resetMaskSection);
-
-            const maskRadInput = makeFader(14, 20, 0.5, 'px', () => state.circleRadius, v => {
-                state.circleRadius = v;
-                if (!state.circleMask) state.circleMask = true;
-                maskToggle.sync(true);
-                maskRadInput.sync(true);
-                scheduleLivePreview();
-            }, resetMaskSection);
-
-            const optAll = el('option', { value: 'all', text: 'Both' });
-            const optAct = el('option', { value: 'active', text: 'Active (1–4)' });
-            const optCd = el('option', { value: 'cooldown', text: 'Cooldown (5)' });
-            const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames/states to recolor' }, {
-                padding: '2px 5px', fontSize: '11px', height: '24px', cursor: 'pointer'
-            }, [optAll, optAct, optCd]);
-
-            const syncScopeLabels = mode => {
-                if (mode === 'flags') {
-                    optAll.textContent = 'All Flags';
-                    optAct.textContent = 'Regular';
-                    optCd.textContent = 'Taken';
-                } else if (mode === 'splats') {
-                    optAll.textContent = 'Both Teams';
-                    optAct.textContent = 'Red Splats';
-                    optCd.textContent = 'Blue Splats';
-                } else {
-                    optAll.textContent = 'Both';
-                    optAct.textContent = 'Active (1–4)';
-                    optCd.textContent = 'Cooldown (5)';
-                }
-            };
-
-            const frameScopeWrap = el('div', {}, {
-                display: 'none', alignItems: 'center', gap: '4px', marginLeft: '2px', flexShrink: '0'
-            }, [
-                el('span', { text: 'Scope:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '600' }),
-                frameScopeSelect
-            ]);
-
-            const getScopedCells = () => {
-                if (!activeTarget || activeTarget.kind !== 'cells') return [];
-                const excl = activeTarget.excludedKeys;
-                let cells = activeTarget.cells;
-                if (activeTarget.id === 'flags') {
-                    const sc = state.frameScope || 'all';
-                    if (sc === 'active') cells = cells.filter(([, y]) => y === 1);
-                    else if (sc === 'cooldown') cells = cells.filter(([, y]) => y === 2);
-                }
-                return excl && excl.size > 0 ? cells.filter(([x, y]) => !excl.has(`${x},${y}`)) : cells;
-            };
-
-            frameScopeSelect.addEventListener('change', async () => {
-                const nextScope = frameScopeSelect.value || 'all';
-                state.frameScope = nextScope;
-                if (activeTarget?.kind === 'extra') {
-                    const firstScoped = activeTarget.scopeParams.get(activeTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                    const p = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
-                    loadParams({ ...p, frameScope: nextScope });
-                    initialParams = extractColorParams(state);
-                } else if (activeTarget?.kind === 'cells' && activeTarget.id === 'flags') {
-                    const refKey = nextScope === 'cooldown' ? 'cell:13,2' : 'cell:13,1';
-                    const p = State.recolorMeta[refKey]?.params || DEFAULT_PARAMS;
-                    loadParams({ ...p, frameScope: nextScope });
-                    initialParams = extractColorParams(state);
-                }
-                triggerScopePulse();
-                await renderLivePreview();
-            });
-
-            const getTargetDraftKey = t => {
-                if (!t) return null;
-                if (t.kind === 'cells') return `cells:${t.cells.map(([x, y]) => `${x},${y}`).sort().join(';')}`;
-                return `extra:${t.items.map(it => it.file).sort().join(';')}`;
-            };
-
-            let draftSaveTimer = null;
-            function persistDraft(immediate = false) {
-                if (draftSaveTimer) {
-                    clearTimeout(draftSaveTimer);
-                    draftSaveTimer = null;
-                }
-                const key = getTargetDraftKey(activeTarget);
-                if (!key) return;
-                const runSave = () => {
-                    draftSaveTimer = null;
-                    if (!activeTarget) return;
-                    if (areParamsEqual(state, initialParams)) {
-                        delete State.recolorDrafts[key];
-                    } else {
-                        State.recolorDrafts[key] = { ...state };
-                    }
-                    Storage.saveState();
-                };
-                if (immediate) runSave();
-                else draftSaveTimer = setTimeout(runSave, 200);
-            }
-
-            function clearCurrentDraft() {
-                if (draftSaveTimer) {
-                    clearTimeout(draftSaveTimer);
-                    draftSaveTimer = null;
-                }
-                const key = getTargetDraftKey(activeTarget);
-                if (key && State.recolorDrafts[key]) {
-                    delete State.recolorDrafts[key];
-                    Storage.saveState();
-                }
-            }
-
-            function scheduleLivePreview() {
-                persistDraft(false);
-                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
-                syncHueTintState();
-                if (previewRafPending) return;
-                previewRafPending = true;
-                requestAnimationFrame(() => {
-                    previewRafPending = false;
-                    renderLivePreview();
-                });
-            }
-
-            const loadParams = (params = DEFAULT_PARAMS) => {
-                Object.assign(state, DEFAULT_PARAMS, params);
-                state.overlayColors = { ...DEFAULT_OVERLAY_COLORS, ...(params.overlayColors || {}) };
-                state.overlayAlphas = { ...DEFAULT_OVERLAY_ALPHAS, ...(params.overlayAlphas || {}) };
-                state.overlayWidths = { ...DEFAULT_OVERLAY_WIDTHS, ...(params.overlayWidths || {}) };
-                state.overlayDashes = { ...DEFAULT_OVERLAY_DASHES, ...(params.overlayDashes || {}) };
-                if (!params.overlayColors && params.overlayColor) {
-                    for (const k of Object.keys(state.overlayColors)) state.overlayColors[k] = params.overlayColor;
-                }
-                if (!params.overlayAlphas && params.overlayAlpha !== undefined) {
-                    for (const k of Object.keys(state.overlayAlphas)) state.overlayAlphas[k] = Number(params.overlayAlpha);
-                }
-                if (!params.overlayWidths && params.overlayThickness !== undefined) {
-                    for (const k of Object.keys(state.overlayWidths)) state.overlayWidths[k] = Number(params.overlayThickness);
-                }
-                const linkedCols = new Set(LINKED_PATTERN_IDS.map(id => state.overlayColors[id]));
-                const linkedAlphas = new Set(LINKED_PATTERN_IDS.map(id => state.overlayAlphas[id]));
-                const linkedWidths = new Set(LINKED_PATTERN_IDS.map(id => state.overlayWidths[id]));
-                isOverlayColorLinked = linkedCols.size <= 1 && linkedAlphas.size <= 1 && linkedWidths.size <= 1;
-                state.circleRadius = Math.max(maskRadInput.min, Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
-                hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
-                tintToggle.sync(state.tintEnabled);
-                tintPicker.value = state.tintColor;
-                tintFader.sync(state.tintEnabled);
-                maskToggle.sync(state.circleMask);
-                maskRadInput.sync(state.circleMask);
-                syncSightlineUI();
-                frameScopeSelect.value = state.frameScope || 'all';
-                revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
-                syncHueTintState();
-            };
-
-            const getFilterOpts = () => toFilterOpts(state);
-
-            const liveThumbCanvases = new Map();
-            const clearLiveThumbCanvases = () => {
-                liveThumbCanvases.forEach(list => list.forEach(c => c.remove()));
-                liveThumbCanvases.clear();
-            };
-
-            const paintLiveCanvasToSlot = (file, srcCanvas) => {
-                const T = Config.TILE_SIZE;
-                const is5Frame = srcCanvas.width === 5 * T && srcCanvas.height === T;
-
-                const ensureSubCanvas = (container, key, sx, sy, sw, sh) => {
-                    let c = container.querySelector(`canvas[data-live-slot="${key}"]`);
-                    if (!c) {
-                        c = el('canvas', { width: sw, height: sh, 'data-live-slot': key }, {
-                            position: 'absolute',
-                            inset: '0',
-                            width: '100%',
-                            height: '100%',
-                            imageRendering: 'pixelated',
-                            pointerEvents: 'none'
+                        const rect = valSpan.getBoundingClientRect();
+                        const inp = el('input', {
+                            type: 'text',
+                            value: String(getter())
+                        }, {
+                            fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                            fontSize: '10px',
+                            fontWeight: '700',
+                            color: '#ffe866',
+                            backgroundColor: '#090c12',
+                            border: '1px solid #00e5ff',
+                            borderRadius: '3px',
+                            padding: '1px 2px',
+                            width: `${Math.max(38, Math.round(rect.width))}px`,
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            outline: 'none',
+                            boxShadow: '0 0 6px rgba(0, 229, 255, 0.55)'
                         });
-                        if (!container.style.position || container.style.position === 'static') {
-                            container.style.position = 'relative';
-                        }
-                        container.appendChild(c);
-                        if (!liveThumbCanvases.has(file)) liveThumbCanvases.set(file, []);
-                        liveThumbCanvases.get(file).push(c);
-                    }
-                    const ctx = c.getContext('2d');
-                    ctx.clearRect(0, 0, sw, sh);
-                    ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-                };
 
-                const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
-                if (itemBox && is5Frame) {
-                    const actWell = itemBox.querySelector('.tp-mixer-anim-active')?.parentElement;
-                    const inactWell = itemBox.querySelector('.tp-mixer-anim-inactive')?.parentElement;
-                    if (actWell) ensureSubCanvas(actWell, 'act', 0, 0, T, T);
-                    if (inactWell) ensureSubCanvas(inactWell, 'cd', 4 * T, 0, T, T);
-                }
-
-                const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
-                if (staticBox) {
-                    const well = staticBox.querySelector('.tp-specimen-well');
-                    if (well) ensureSubCanvas(well, 'static', 0, 0, srcCanvas.width, srcCanvas.height);
-                }
-            };
-
-            async function renderLivePreview() {
-                if (!activeTarget) return;
-                const opts = getFilterOpts();
-                if (activeTarget.kind === 'cells') {
-                    const targetCells = getScopedCells();
-                    if (!targetCells.length) return;
-                    const T = Config.TILE_SIZE;
-                    const box = CanvasEngine.getBoundingBox(targetCells);
-                    const bw = box.w * T;
-                    const bh = box.h * T;
-
-                    const cropSrc = document.createElement('canvas');
-                    cropSrc.width = bw;
-                    cropSrc.height = bh;
-                    cropSrc.getContext('2d').drawImage(
-                        activeTarget.unmodifiedComposite,
-                        box.minX * T, box.minY * T, bw, bh,
-                        0, 0, bw, bh
-                    );
-
-                    const filtered = document.createElement('canvas');
-                    filtered.width = bw;
-                    filtered.height = bh;
-                    CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
-                    if (state.overlayMode && state.overlayMode !== 'none') {
-                        const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
-                        CanvasEngine.applyTileOverlay(filtered.getContext('2d'), bw, bh, {
-                            mode: state.overlayMode,
-                            color: state.overlayColor,
-                            colors: state.overlayColors,
-                            alpha: state.overlayAlpha,
-                            alphas: state.overlayAlphas || null,
-                            widths: state.overlayWidths || null,
-                            dashes: state.overlayDashes || null,
-                            thickness: state.overlayThickness,
-                            outline: state.overlayOutline,
-                            minX: box.minX,
-                            minY: box.minY,
-                            wallMaskImg
-                        });
-                    }
-                    if (state.circleMask) {
-                        const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                        CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
-                            radius: state.circleRadius,
-                            isMarsBall: isMars,
-                            marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
-                        });
-                    }
-
-                    const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
-                    mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
-                    mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
-                    targetCells.forEach(([x, y]) => {
-                        const lx = (x - box.minX) * T;
-                        const ly = (y - box.minY) * T;
-                        mainCompositeCtx.clearRect(x * T, y * T, T, T);
-                        mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
-                    });
-                    redrawMainCanvas();
-                    if (isPreviewOpen) MapPreview.render();
-                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                        refreshPinnedRecolorInspect();
-                    }
-                } else if (activeTarget.kind === 'extra') {
-                    const T = Config.TILE_SIZE;
-                    const scope = state.frameScope || 'all';
-                    const curColor = extractColorParams(state);
-                    const pendingThumbFiles = [];
-                    for (const item of activeTarget.items) {
-                        if (activeTarget.excludedKeys?.has(item.file)) {
-                            delete State.liveExtraCanvases[item.file];
-                            const prevVal = activeTarget.prevAssignments.get(item.file) ?? null;
-                            if (State.extraAssignments[item.file] !== prevVal) {
-                                State.extraAssignments[item.file] = prevVal;
-                                refreshBottomBars();
+                        let done = false;
+                        const finish = commit => {
+                            if (done) return;
+                            done = true;
+                            if (commit) {
+                                const raw = parseFloat(inp.value.trim());
+                                if (Number.isFinite(raw)) {
+                                    const lo = getMin();
+                                    const hi = getMax();
+                                    const st = getStep();
+                                    const clamped = Math.max(lo, Math.min(hi, raw));
+                                    const snapped = Number((Math.round(clamped / st) * st).toFixed(4));
+                                    onCommit(Math.max(lo, Math.min(hi, snapped)));
+                                }
                             }
-                            continue;
-                        }
-                        const snapImg = activeTarget.extraSnapshots.get(item.file);
-                        if (!snapImg) continue;
-                        const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        const actP = (scope === 'active' || scope === 'all') ? curColor : savedScoped.active;
-                        const cdP = (scope === 'cooldown' || scope === 'all') ? curColor : savedScoped.cooldown;
-
-                        if (isDefaultParams(actP) && isDefaultParams(cdP)) {
-                            delete State.liveExtraCanvases[item.file];
-                            liveThumbCanvases.get(item.file)?.forEach(c => c.remove());
-                            liveThumbCanvases.delete(item.file);
-                            const orig = activeTarget.origSources.get(item.file) ?? null;
-                            if (State.extraAssignments[item.file] !== orig) {
-                                const prevUrl = State.extraAssignments[item.file];
-                                if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
-                                State.extraAssignments[item.file] = orig;
-                                refreshBottomBars();
-                            }
-                            continue;
-                        }
-
-                        const w = snapImg.naturalWidth;
-                        const h = snapImg.naturalHeight;
-                        const is5FrameSheet = w === 5 * T && h === T;
-                        const isSplatsSheet = item.file === 'splats.png' && h >= 2;
-
-                        const renderPass = p => {
-                            if (isDefaultParams(p)) return snapImg;
-                            const c = document.createElement('canvas');
-                            c.width = w;
-                            c.height = h;
-                            CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), w, h, toFilterOpts(p));
-                            if (p.circleMask && item.file !== 'splats.png') {
-                                CanvasEngine.applyCircleMask(c.getContext('2d'), w, h, { radius: p.circleRadius });
-                            }
-                            return c;
+                            if (inp.parentNode) inp.replaceWith(valSpan);
                         };
 
-                        let out = State.liveExtraCanvases[item.file];
-                        if (!out || out.width !== w || out.height !== h) {
-                            out = document.createElement('canvas');
-                            out.width = w;
-                            out.height = h;
-                            State.liveExtraCanvases[item.file] = out;
-                        }
-                        const outCtx = out.getContext('2d');
-                        outCtx.clearRect(0, 0, w, h);
-                        if (is5FrameSheet) {
-                            outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
-                            outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
-                        } else if (isSplatsSheet) {
-                            const halfH = Math.floor(h / 2);
-                            outCtx.drawImage(renderPass(actP), 0, 0, w, halfH, 0, 0, w, halfH);
-                            outCtx.drawImage(renderPass(cdP), 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
-                        } else {
-                            outCtx.drawImage(renderPass(actP), 0, 0);
-                        }
-                        pendingThumbFiles.push({ file: item.file, canvas: out });
-                    }
-
-                    if (pendingThumbFiles.length > 0) {
-                        for (const { file, canvas } of pendingThumbFiles) {
-                            paintLiveCanvasToSlot(file, canvas);
-                        }
-                    }
-                    if (isPreviewOpen) MapPreview.render();
-                    if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                        refreshPinnedRecolorInspect();
-                    }
-                }
-            }
-
-            async function commitCurrent(closeAfter = false) {
-                if (!activeTarget) return false;
-                clearCurrentDraft();
-                if (areParamsEqual(state, initialParams)) {
-                    activeTarget = null;
-                    State.liveExtraCanvases = {};
-                    initialParams = null;
-                    loadParams(DEFAULT_PARAMS);
-                    syncToolButtonStyle();
-                    redrawMainCanvas();
-                    refreshAnimHighlights();
-                    if (closeAfter) close();
-                    return false;
-                }
-
-                const savedTitle = activeTarget.title;
-                const scopedCells = activeTarget.kind === 'cells' ? getScopedCells() : null;
-                const pulsePayload = activeTarget.kind === 'cells'
-                ? { cells: scopedCells }
-                : { files: activeTarget.items.map(it => it.file) };
-                const resetToOriginal = isDefaultParams();
-                const savedParams = extractColorParams(state);
-
-                if (activeTarget.kind === 'cells') {
-                    if (resetToOriginal) {
-                        scopedCells.forEach(([x, y]) => {
-                            State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
-                            State.clearCellRecolor(x, y);
+                        inp.addEventListener('pointerdown', ev => ev.stopPropagation());
+                        inp.addEventListener('click', ev => ev.stopPropagation());
+                        inp.addEventListener('keydown', ev => {
+                            ev.stopPropagation();
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                finish(true);
+                            } else if (ev.key === 'Escape') {
+                                ev.preventDefault();
+                                finish(false);
+                            }
                         });
+                        inp.addEventListener('blur', () => finish(true));
+
+                        valSpan.replaceWith(inp);
+                        inp.focus();
+                        inp.select();
+                    });
+                };
+
+                const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
+                    const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
+                    const defDeg = valToDeg(defaultVal);
+
+                    const valSpan = el('span', { text: getter() + unit }, {
+                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                        fontSize: '10px', fontWeight: '700', color: '#a8dadc',
+                        backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                        padding: '1px 5px', minWidth: '40px', textAlign: 'center',
+                        boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)'
+                    });
+
+                    const arcRing = el('div', {}, {
+                        position: 'absolute', inset: '0', borderRadius: '50%', pointerEvents: 'none',
+                        webkitMaskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)',
+                        maskImage: 'radial-gradient(transparent 11.5px, #000 12.5px)'
+                    });
+
+                    const pointerPip = el('div', {}, {
+                        position: 'absolute', top: '3px', left: '50%', width: '2px', height: '6px',
+                        marginLeft: '-1px', borderRadius: '1px', backgroundColor: '#80f6ff',
+                        boxShadow: '0 0 5px rgba(0, 229, 255, 0.95)', pointerEvents: 'none'
+                    });
+
+                    const knobCap = el('div', {}, {
+                        position: 'relative', width: '22px', height: '22px', borderRadius: '50%',
+                        backgroundColor: '#2c313d',
+                        backgroundImage: 'linear-gradient(145deg, #4b5263 0%, #2d323e 48%, #1a1d24 100%)',
+                        borderTop: '1px solid #9aa3ba', borderLeft: '1px solid #828ba3',
+                        borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                        boxShadow: '2px 3px 5px rgba(0,0,0,0.92), inset 0 1px 1px rgba(255,255,255,0.32)',
+                        transformOrigin: 'center center', pointerEvents: 'none'
+                    }, [pointerPip]);
+
+                    const knobWell = el('div', {
+                        title: 'Drag up/down (Shift = fine) • Scroll to nudge (Shift = fine) • Double-click or right-click to reset ' + label
+                    }, {
+                        position: 'relative', width: '32px', height: '32px', borderRadius: '50%',
+                        backgroundColor: '#101218',
+                        borderTop: '1px solid #08090c', borderLeft: '1px solid #08090c',
+                        borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
+                        boxShadow: 'inset 0 2px 5px rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.08)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        cursor: 'grab', touchAction: 'none', flexShrink: '0'
+                    }, [arcRing, knobCap]);
+
+                    const renderKnobVisual = () => {
+                        const v = getter();
+                        const deg = valToDeg(v);
+                        const mod = v !== defaultVal;
+                        valSpan.textContent = v + unit;
+                        valSpan.style.color = mod ? '#ffe866' : '#9fb3c8';
+                        valSpan.style.borderColor = mod ? '#6e5a24' : '#262b36';
+                        knobCap.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
+
+                        if (isHue) {
+                            arcRing.style.background = 'conic-gradient(from 225deg, #ff3b30 0deg, #ffd60a 45deg, #34c759 90deg, #00e5ff 135deg, #0a84ff 180deg, #bf5af2 225deg, #ff3b30 270deg, transparent 270deg 360deg)';
+                            pointerPip.style.backgroundColor = mod ? '#ffe866' : '#80f6ff';
+                            pointerPip.style.boxShadow = mod ? '0 0 6px rgba(255,232,102,0.95)' : '0 0 5px rgba(0,229,255,0.85)';
+                        } else {
+                            const sA = (Math.min(deg, defDeg) + 135).toFixed(1);
+                            const eA = (Math.max(deg, defDeg) + 135).toFixed(1);
+                            const col = mod ? '#00e5ff' : '#4a5568';
+                            arcRing.style.background = 'conic-gradient(from 225deg, #1b202b 0deg ' + sA + 'deg, ' + col + ' ' + sA + 'deg ' + eA + 'deg, #1b202b ' + eA + 'deg 270deg, transparent 270deg 360deg)';
+                            pointerPip.style.backgroundColor = mod ? '#80f6ff' : '#9aa3ba';
+                            pointerPip.style.boxShadow = mod ? '0 0 6px rgba(0,229,255,0.95)' : 'none';
+                        }
+                    };
+
+                    const applyVal = raw => {
+                        const clamped = Math.max(min, Math.min(max, Math.round(raw / step) * step));
+                        if (clamped === getter()) return;
+                        setter(clamped);
+                        renderKnobVisual();
+                        scheduleLivePreview();
+                    };
+
+                    const resetThis = () => {
+                        if (getter() === defaultVal) return;
+                        setter(defaultVal);
+                        renderKnobVisual();
+                        scheduleLivePreview();
+                    };
+
+                    let drag = null;
+                    knobWell.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault(); e.stopPropagation();
+                        drag = { x: e.clientX, y: e.clientY, accum: getter() };
+                        knobWell.style.cursor = 'grabbing';
+                        knobWell.setPointerCapture(e.pointerId);
+                    });
+                    knobWell.addEventListener('pointermove', e => {
+                        if (!drag) return;
+                        const dy = e.clientY - drag.y;
+                        drag.y = e.clientY;
+                        drag.accum = Math.max(min, Math.min(max, drag.accum - dy * ((max - min) / 280) * (e.shiftKey ? 0.5 : 1)));
+                        applyVal(drag.accum);
+                    });
+                    const endDrag = e => {
+                        if (!drag) return;
+                        if (e?.pointerId !== undefined && knobWell.hasPointerCapture?.(e.pointerId)) knobWell.releasePointerCapture(e.pointerId);
+                        drag = null; knobWell.style.cursor = 'grab';
+                    };
+                    knobWell.addEventListener('pointerup', endDrag);
+                    knobWell.addEventListener('pointercancel', endDrag);
+                    knobWell.addEventListener('wheel', e => {
+                        e.preventDefault(); e.stopPropagation();
+                        applyVal(getter() + (e.deltaY < 0 ? 1 : -1) * step * (e.shiftKey ? 1 : 5));
+                    }, { passive: false });
+                    knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
+                    knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
+                    makeEditableReadout(valSpan, {
+                        getMin: () => min,
+                        getMax: () => max,
+                        getStep: () => step,
+                        getter,
+                        onCommit: applyVal,
+                        onReset: e => { e.preventDefault(); e.stopPropagation(); resetThis(); }
+                    });
+
+                    const infoCol = el('div', {}, {
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
+                    }, [
+                        el('span', { text: label.toUpperCase() }, {
+                            fontFamily: "'Arial Narrow', 'Bahnschrift', sans-serif", fontSize: '10px', fontWeight: '800',
+                            letterSpacing: '0.7px', color: '#cbd5e1', textShadow: '0 1px 1px rgba(0, 0, 0, 0.95)'
+                        }),
+                        valSpan
+                    ]);
+
+                    const wrap = el('div', {}, {
+                        display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+                        padding: '5px 8px', borderRadius: '5px',
+                        backgroundColor: '#1a2029',
+                        backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                        borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                        borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                        boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+                    }, [knobWell, infoCol]);
+
+                    renderKnobVisual();
+                    return { wrap, sync: renderKnobVisual };
+                };
+
+                const hueCtl = makeKnob('Hue', -180, 180, 1, '°', 0, () => state.hue, v => { state.hue = v; }, { isHue: true });
+                const satCtl = makeKnob('Sat', 0, 400, 1, '%', 100, () => state.sat, v => { state.sat = v; });
+                const briCtl = makeKnob('Bright', 25, 300, 1, '%', 100, () => state.bright, v => { state.bright = v; });
+                const conCtl = makeKnob('Contrast', 25, 300, 1, '%', 100, () => state.contrast, v => { state.contrast = v; });
+
+                const makeFader = (minInit, max, step, unit, getter, setter, onReset) => {
+                    let minVal = minInit;
+                    const valSpan = el('span', { text: getter() + unit }, {
+                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                        fontSize: '10px', fontWeight: '700', color: '#9fb3c8',
+                        backgroundColor: '#0e1117', border: '1px solid #262b36', borderRadius: '3px',
+                        padding: '1px 0', width: '46px', boxSizing: 'border-box', textAlign: 'center',
+                        boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.9)', flexShrink: '0'
+                    });
+
+                    const fillBar = el('div', {}, {
+                        position: 'absolute', top: '0', bottom: '0', left: '0', width: '0%',
+                        borderRadius: '3px 0 0 3px',
+                        background: 'linear-gradient(90deg, #0a6c7a 0%, #00e5ff 100%)',
+                        boxShadow: '0 0 6px rgba(0, 229, 255, 0.45)',
+                        pointerEvents: 'none'
+                    });
+
+                    const thumbCap = el('div', {}, {
+                        position: 'absolute', top: '50%', left: '0%', width: '14px', height: '18px',
+                        transform: 'translate(-50%, -50%)', borderRadius: '3px',
+                        backgroundColor: '#363c4a',
+                        backgroundImage: 'linear-gradient(165deg, #626b80 0%, #373d4c 52%, #20242e 100%)',
+                        borderTop: '1px solid #b4bdd4', borderLeft: '1px solid #96a0b8',
+                        borderRight: '1px solid #12141a', borderBottom: '1px solid #0b0c10',
+                        boxShadow: '1px 2px 4px rgba(0,0,0,0.92), inset 0 1px 0 rgba(255,255,255,0.35)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        cursor: 'grab', pointerEvents: 'auto', zIndex: '2'
+                    }, [
+                        el('div', {}, { width: '1.5px', height: '8px', backgroundColor: '#80f6ff', borderRadius: '1px', pointerEvents: 'none' })
+                    ]);
+
+                    const hitPad = el('div', {}, {
+                        position: 'absolute',
+                        inset: '-7px -9px',
+                        cursor: 'ew-resize',
+                        zIndex: '1'
+                    });
+
+                    const track = el('div', {
+                        title: 'Click/drag fader • Scroll to nudge • Double-click or right-click to reset'
+                    }, {
+                        position: 'relative', flex: '1', minWidth: '58px', height: '8px', borderRadius: '4px',
+                        backgroundColor: '#0c0e13',
+                        borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+                        borderRight: '1px solid #454d5e', borderBottom: '1px solid #454d5e',
+                        boxShadow: 'inset 0 2px 4px rgba(0, 0, 0, 0.95)',
+                        cursor: 'ew-resize', touchAction: 'none', overflow: 'visible'
+                    }, [hitPad, fillBar, thumbCap]);
+
+                    const sync = (isActive = true) => {
+                        const v = getter();
+                        const pct = Math.max(0, Math.min(100, ((v - minVal) / Math.max(0.001, max - minVal)) * 100));
+                        fillBar.style.width = pct.toFixed(1) + '%';
+                        fillBar.style.opacity = isActive ? '1' : '0.3';
+                        thumbCap.style.left = pct.toFixed(1) + '%';
+                        valSpan.textContent = v + unit;
+                        valSpan.style.color = isActive ? '#ffe866' : '#9fb3c8';
+                        valSpan.style.borderColor = isActive ? '#6e5a24' : '#262b36';
+                    };
+
+                    const setFromClientX = clientX => {
+                        const r = track.getBoundingClientRect();
+                        if (!r.width) return;
+                        const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+                        const raw = minVal + ratio * (max - minVal);
+                        const snapped = Math.max(minVal, Math.min(max, Math.round(raw / step) * step));
+                        setter(snapped);
+                    };
+
+                    let dragging = false;
+                    let thumbGrabOffset = 0;
+                    track.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault(); e.stopPropagation();
+                        dragging = true;
+                        if (e.target === thumbCap || thumbCap.contains(e.target)) {
+                            const tr = thumbCap.getBoundingClientRect();
+                            thumbGrabOffset = (tr.left + tr.width * 0.5) - e.clientX;
+                            thumbCap.style.cursor = 'grabbing';
+                        } else {
+                            thumbGrabOffset = 0;
+                            setFromClientX(e.clientX);
+                        }
+                        track.setPointerCapture(e.pointerId);
+                    });
+                    track.addEventListener('pointermove', e => {
+                        if (dragging) setFromClientX(e.clientX + thumbGrabOffset);
+                    });
+                    const endFader = e => {
+                        if (!dragging) return;
+                        if (e?.pointerId !== undefined && track.hasPointerCapture?.(e.pointerId)) track.releasePointerCapture(e.pointerId);
+                        dragging = false;
+                        thumbGrabOffset = 0;
+                        thumbCap.style.cursor = 'grab';
+                    };
+                    track.addEventListener('pointerup', endFader);
+                    track.addEventListener('pointercancel', endFader);
+                    track.addEventListener('wheel', e => {
+                        e.preventDefault(); e.stopPropagation();
+                        const dir = e.deltaY < 0 ? 1 : -1;
+                        const mult = step >= 1 ? (e.shiftKey ? 1 : 5) : 1;
+                        const next = Math.max(minVal, Math.min(max, Math.round((getter() + dir * step * mult) / step) * step));
+                        setter(next);
+                    }, { passive: false });
+                    if (onReset) {
+                        track.addEventListener('contextmenu', onReset);
+                        track.addEventListener('dblclick', onReset);
+                    }
+                    makeEditableReadout(valSpan, {
+                        getMin: () => minVal,
+                        getMax: () => max,
+                        getStep: () => step,
+                        getter,
+                        onCommit: setter,
+                        onReset
+                    });
+
+                    return {
+                        track, valSpan, sync,
+                        get min() { return minVal; },
+                        set min(v) { minVal = Number(v); sync(); }
+                    };
+                };
+
+                const syncHueTintState = () => {
+                    const tintActive = state.tintEnabled && state.tintStrength > 0;
+                    const dimOpacity = tintActive ? '0.45' : '1';
+                    hueCtl.wrap.style.opacity = dimOpacity;
+                    satCtl.wrap.style.opacity = dimOpacity;
+                    hueCtl.wrap.title = tintActive
+                        ? 'Hue has reduced/no effect while Colorize / Tint is enabled'
+                    : 'Scroll to nudge (±1°, Shift ±5°) • Right-click or double-click to reset Hue';
+                    satCtl.wrap.title = tintActive
+                        ? 'Saturation has reduced/no effect while Colorize / Tint is enabled'
+                    : 'Scroll to nudge (±1%, Shift ±5%) • Right-click or double-click to reset Sat';
+                };
+
+                const makeLedToggle = (label, tip, onToggle, onRightReset) => {
+                    const led = el('span', { className: 'tp-led-dot' });
+                    const lbl = el('span', { text: label }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+                    const btn = el('button', { type: 'button', className: 'tp-btn', title: tip }, {
+                        height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
+                        display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
+                    }, [led, lbl]);
+                    btn.addEventListener('click', onToggle);
+                    btn.addEventListener('contextmenu', onRightReset);
+                    return {
+                        btn,
+                        sync(active) {
+                            btn.classList.toggle('tp-btn-latched', active);
+                            led.classList.toggle('is-cyan', active);
+                            btn.style.borderColor = active ? '#00e5ff' : '';
+                            btn.style.color = active ? '#80f6ff' : '#cbd5e1';
+                            btn.style.backgroundColor = active ? '#132830' : '';
+                            lbl.style.transform = active ? 'translate(1.5px, 1.5px)' : 'translate(0, 0)';
+                        }
+                    };
+                };
+
+                const resetTintSection = e => {
+                    e.preventDefault();
+                    if (!state.tintEnabled && state.tintColor === DEFAULT_PARAMS.tintColor && state.tintStrength === 0) return;
+                    state.tintEnabled = false;
+                    state.tintColor = DEFAULT_PARAMS.tintColor;
+                    state.tintStrength = 0;
+                    tintPicker.value = state.tintColor;
+                    tintToggle.sync(false);
+                    tintFader.sync(false);
+                    scheduleLivePreview();
+                };
+
+                const resetTintStrengthOnly = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const targetStr = state.tintEnabled ? 60 : 0;
+                    if (state.tintStrength === targetStr) return;
+                    state.tintStrength = targetStr;
+                    tintFader.sync(state.tintEnabled);
+                    scheduleLivePreview();
+                };
+
+                const tintToggle = makeLedToggle('Colorize / Tint', 'Toggle colorize tint • Right-click to reset', () => {
+                    state.tintEnabled = !state.tintEnabled;
+                    if (state.tintEnabled && state.tintStrength === 0) state.tintStrength = 60;
+                    else if (!state.tintEnabled) state.tintStrength = 0;
+                    tintToggle.sync(state.tintEnabled);
+                    tintFader.sync(state.tintEnabled);
+                    scheduleLivePreview();
+                }, resetTintSection);
+
+                const tintSwatchFill = el('div', {}, {
+                    width: '22px', height: '20px', borderRadius: '2px',
+                    backgroundColor: state.tintColor, cursor: 'pointer', display: 'block'
+                });
+                const tintSwatchWell = el('div', { title: 'Pick tint color • Right-click to reset' }, {
+                    padding: '1px', borderRadius: '4px', backgroundColor: '#0e1117',
+                    borderTop: '1px solid #06070a', borderLeft: '1px solid #06070a',
+                    borderRight: '1px solid #484f61', borderBottom: '1px solid #484f61',
+                    boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.9)', flexShrink: '0', cursor: 'pointer'
+                }, [tintSwatchFill]);
+                const tintPicker = {
+                    get value() { return state.tintColor; },
+                    set value(v) { tintSwatchFill.style.backgroundColor = v; }
+                };
+                tintSwatchWell.addEventListener('contextmenu', resetTintSection);
+
+                const tintFader = makeFader(0, 100, 1, '%', () => state.tintStrength, v => {
+                    state.tintStrength = v;
+                    state.tintEnabled = v > 0;
+                    tintToggle.sync(state.tintEnabled);
+                    tintFader.sync(state.tintEnabled);
+                    scheduleLivePreview();
+                }, resetTintStrengthOnly);
+
+                const hexToHsv = hex => {
+                    const clean = String(hex || '#8c96a8').replace('#', '').padEnd(6, '0');
+                    const r = (parseInt(clean.slice(0, 2), 16) || 0) / 255;
+                    const g = (parseInt(clean.slice(2, 4), 16) || 0) / 255;
+                    const b = (parseInt(clean.slice(4, 6), 16) || 0) / 255;
+                    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+                    let h = 0;
+                    if (d > 0) {
+                        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+                        else if (max === g) h = ((b - r) / d + 2) * 60;
+                        else h = ((r - g) / d + 4) * 60;
+                    }
+                    return { h, s: max === 0 ? 0 : d / max, v: max };
+                };
+                const hsvToHex = (h, s, v) => {
+                    const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+                    let r = 0, g = 0, b = 0;
+                    if (h < 60) { r = c; g = x; }
+                    else if (h < 120) { r = x; g = c; }
+                    else if (h < 180) { g = c; b = x; }
+                    else if (h < 240) { g = x; b = c; }
+                    else if (h < 300) { r = x; b = c; }
+                    else { r = c; b = x; }
+                    const toByte = n => Math.round((n + m) * 255).toString(16).padStart(2, '0');
+                    return '#' + toByte(r) + toByte(g) + toByte(b);
+                };
+
+                const tintPopover = el('div', { 'data-tp-popover': 'true' }, {
+                    display: 'none',
+                    position: 'fixed',
+                    backgroundColor: '#12161d',
+                    border: '1px solid #00e5ff',
+                    borderRadius: '6px',
+                    padding: '8px 10px',
+                    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
+                    zIndex: '10007',
+                    flexDirection: 'column',
+                    gap: '7px',
+                    width: '228px'
+                });
+                document.body.appendChild(tintPopover);
+
+                let tintHsv = { h: 186, s: 1, v: 1 };
+                const tintSvThumb = el('div', {}, {
+                    position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
+                    border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
+                    transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '100%', top: '0%'
+                });
+                const tintSvSquare = el('div', {}, {
+                    position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
+                    backgroundColor: 'hsl(186, 100%, 50%)',
+                    backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
+                    border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
+                }, [tintSvThumb]);
+
+                const tintHueThumb = el('div', {}, {
+                    position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
+                    backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                    transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '51.6%'
+                });
+                const tintHueStrip = el('div', {}, {
+                    position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
+                    background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
+                    border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
+                }, [tintHueThumb]);
+
+                const tintPopPreview = el('div', {}, {
+                    width: '22px', height: '20px', borderRadius: '3px', backgroundColor: state.tintColor,
+                    border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
+                });
+                const tintHexInput = el('input', { type: 'text', className: 'tp-input', value: state.tintColor.toUpperCase(), maxLength: 7 }, {
+                    width: '74px', padding: '2px 6px', fontSize: '11px',
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
+                });
+                const tintEyeBtn = typeof window.EyeDropper === 'function' ? el('button', {
+                    type: 'button', className: 'tp-btn', text: '💉', title: 'Sample tint color from screen'
+                }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
+                const tintPopResetBtn = el('button', {
+                    type: 'button', className: 'tp-btn', text: 'Reset', title: 'Reset tint color'
+                }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
+
+                const syncTintPopoverVisuals = hex => {
+                    tintSvSquare.style.backgroundColor = `hsl(${Math.round(tintHsv.h)}, 100%, 50%)`;
+                    tintSvThumb.style.left = `${(tintHsv.s * 100).toFixed(1)}%`;
+                    tintSvThumb.style.top = `${((1 - tintHsv.v) * 100).toFixed(1)}%`;
+                    tintHueThumb.style.left = `${((tintHsv.h / 360) * 100).toFixed(1)}%`;
+                    tintPopPreview.style.backgroundColor = hex;
+                    tintSwatchFill.style.backgroundColor = hex;
+                    if (document.activeElement !== tintHexInput) tintHexInput.value = hex.toUpperCase();
+                };
+
+                const applyTintHex = hex => {
+                    state.tintColor = hex;
+                    syncTintPopoverVisuals(hex);
+                    if (!state.tintEnabled) {
+                        state.tintEnabled = true;
+                        if (state.tintStrength === 0) state.tintStrength = 60;
+                    }
+                    tintToggle.sync(state.tintEnabled);
+                    tintFader.sync(state.tintEnabled);
+                    scheduleLivePreview();
+                };
+
+                const bindTintPad = (padEl, onMove) => {
+                    let dragging = false;
+                    padEl.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault(); e.stopPropagation();
+                        dragging = true;
+                        padEl.setPointerCapture(e.pointerId);
+                        onMove(e);
+                    });
+                    padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
+                    const stop = e => {
+                        if (!dragging) return;
+                        if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
+                        dragging = false;
+                    };
+                    padEl.addEventListener('pointerup', stop);
+                    padEl.addEventListener('pointercancel', stop);
+                };
+
+                bindTintPad(tintSvSquare, e => {
+                    const r = tintSvSquare.getBoundingClientRect();
+                    tintHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+                    tintHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+                    applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
+                });
+                bindTintPad(tintHueStrip, e => {
+                    const r = tintHueStrip.getBoundingClientRect();
+                    tintHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
+                    applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
+                });
+
+                tintHexInput.addEventListener('change', () => {
+                    let raw = tintHexInput.value.trim();
+                    if (!raw.startsWith('#')) raw = '#' + raw;
+                    if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+                        tintHsv = hexToHsv(raw);
+                        applyTintHex(raw);
                     } else {
+                        tintHexInput.value = state.tintColor.toUpperCase();
+                    }
+                });
+                if (tintEyeBtn) {
+                    tintEyeBtn.addEventListener('click', async e => {
+                        e.stopPropagation();
+                        try {
+                            const res = await new window.EyeDropper().open();
+                            if (res?.sRGBHex) {
+                                tintHsv = hexToHsv(res.sRGBHex);
+                                applyTintHex(res.sRGBHex);
+                            }
+                        } catch (_) {}
+                    });
+                }
+                tintPopResetBtn.addEventListener('click', e => {
+                    tintHsv = hexToHsv(DEFAULT_PARAMS.tintColor);
+                    resetTintSection(e);
+                    syncTintPopoverVisuals(DEFAULT_PARAMS.tintColor);
+                });
+
+                tintPopover.append(
+                    el('div', {}, {
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        borderBottom: '1px solid #2b3240', paddingBottom: '4px'
+                    }, [
+                        el('span', { text: 'TINT COLOR' }, { fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#80f6ff' }),
+                        tintPopResetBtn
+                    ]),
+                    tintSvSquare,
+                    tintHueStrip,
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                        tintPopPreview,
+                        tintHexInput,
+                        tintEyeBtn
+                    ])
+                );
+
+                const closeTintPopover = () => { tintPopover.style.display = 'none'; };
+                const onDocClickCloseTint = e => {
+                    if (tintPopover.style.display !== 'none' && !tintPopover.contains(e.target) && !tintSwatchWell.contains(e.target)) {
+                        closeTintPopover();
+                    }
+                };
+                document.addEventListener('pointerdown', onDocClickCloseTint, true);
+
+                tintSwatchWell.addEventListener('click', e => {
+                    e.stopPropagation();
+                    if (tintPopover.style.display !== 'none') {
+                        closeTintPopover();
+                        return;
+                    }
+                    closeSightlinePopover();
+                    tintHsv = hexToHsv(state.tintColor);
+                    syncTintPopoverVisuals(state.tintColor);
+                    tintPopover.style.display = 'flex';
+                    const r = tintSwatchWell.getBoundingClientRect();
+                    const popW = tintPopover.offsetWidth || 228;
+                    const popH = tintPopover.offsetHeight || 168;
+                    const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
+                    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
+                    tintPopover.style.left = `${Math.round(left)}px`;
+                    tintPopover.style.top = `${Math.round(top)}px`;
+                });
+
+                const resetMaskSection = e => {
+                    e.preventDefault();
+                    const defaultRad = Math.max(maskRadInput.min, DEFAULT_PARAMS.circleRadius);
+                    if (!state.circleMask && state.circleRadius === defaultRad) return;
+                    state.circleMask = false;
+                    state.circleRadius = defaultRad;
+                    maskToggle.sync(false);
+                    maskRadInput.sync(false);
+                    scheduleLivePreview();
+                };
+
+                const maskToggle = makeLedToggle('Circle Mask', 'Punch out square background into a transparent circle • Right-click to reset', () => {
+                    state.circleMask = !state.circleMask;
+                    maskToggle.sync(state.circleMask);
+                    maskRadInput.sync(state.circleMask);
+                    scheduleLivePreview();
+                }, resetMaskSection);
+
+                const maskRadInput = makeFader(14, 20, 0.5, 'px', () => state.circleRadius, v => {
+                    state.circleRadius = v;
+                    if (!state.circleMask) state.circleMask = true;
+                    maskToggle.sync(true);
+                    maskRadInput.sync(true);
+                    scheduleLivePreview();
+                }, resetMaskSection);
+
+                const optAll = el('option', { value: 'all', text: 'Both' });
+                const optAct = el('option', { value: 'active', text: 'Active (1–4)' });
+                const optCd = el('option', { value: 'cooldown', text: 'Cooldown (5)' });
+                const frameScopeSelect = el('select', { className: 'tp-input', title: 'Choose which frames/states to recolor' }, {
+                    padding: '2px 5px', fontSize: '11px', height: '24px', cursor: 'pointer'
+                }, [optAll, optAct, optCd]);
+
+                const syncScopeLabels = mode => {
+                    if (mode === 'flags') {
+                        optAll.textContent = 'All Flags';
+                        optAct.textContent = 'Regular';
+                        optCd.textContent = 'Taken';
+                    } else if (mode === 'splats') {
+                        optAll.textContent = 'Both Teams';
+                        optAct.textContent = 'Red Splats';
+                        optCd.textContent = 'Blue Splats';
+                    } else {
+                        optAll.textContent = 'Both';
+                        optAct.textContent = 'Active (1–4)';
+                        optCd.textContent = 'Cooldown (5)';
+                    }
+                };
+
+                const frameScopeWrap = el('div', {}, {
+                    display: 'none', alignItems: 'center', gap: '4px', marginLeft: '2px', flexShrink: '0'
+                }, [
+                    el('span', { text: 'Scope:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '600' }),
+                    frameScopeSelect
+                ]);
+
+                const getScopedCells = () => {
+                    if (!activeTarget || activeTarget.kind !== 'cells') return [];
+                    const excl = activeTarget.excludedKeys;
+                    let cells = activeTarget.cells;
+                    if (activeTarget.id === 'flags') {
+                        const sc = state.frameScope || 'all';
+                        if (sc === 'active') cells = cells.filter(([, y]) => y === 1);
+                        else if (sc === 'cooldown') cells = cells.filter(([, y]) => y === 2);
+                    }
+                    return excl && excl.size > 0 ? cells.filter(([x, y]) => !excl.has(`${x},${y}`)) : cells;
+                };
+
+                frameScopeSelect.addEventListener('change', async () => {
+                    const nextScope = frameScopeSelect.value || 'all';
+                    state.frameScope = nextScope;
+                    if (activeTarget?.kind === 'extra') {
+                        const firstScoped = activeTarget.scopeParams.get(activeTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        const p = nextScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                        loadParams({ ...p, frameScope: nextScope });
+                        initialParams = extractColorParams(state);
+                    } else if (activeTarget?.kind === 'cells' && activeTarget.id === 'flags') {
+                        const refKey = nextScope === 'cooldown' ? 'cell:13,2' : 'cell:13,1';
+                        const p = State.recolorMeta[refKey]?.params || DEFAULT_PARAMS;
+                        loadParams({ ...p, frameScope: nextScope });
+                        initialParams = extractColorParams(state);
+                    }
+                    triggerScopePulse();
+                    await renderLivePreview();
+                });
+
+                const getTargetDraftKey = t => {
+                    if (!t) return null;
+                    if (t.kind === 'cells') return `cells:${t.cells.map(([x, y]) => `${x},${y}`).sort().join(';')}`;
+                    return `extra:${t.items.map(it => it.file).sort().join(';')}`;
+                };
+
+                let draftSaveTimer = null;
+                function persistDraft(immediate = false) {
+                    if (draftSaveTimer) {
+                        clearTimeout(draftSaveTimer);
+                        draftSaveTimer = null;
+                    }
+                    const key = getTargetDraftKey(activeTarget);
+                    if (!key) return;
+                    const runSave = () => {
+                        draftSaveTimer = null;
+                        if (!activeTarget) return;
+                        if (areParamsEqual(state, initialParams)) {
+                            delete State.recolorDrafts[key];
+                        } else {
+                            State.recolorDrafts[key] = { ...state };
+                        }
+                        Storage.saveState();
+                    };
+                    if (immediate) runSave();
+                    else draftSaveTimer = setTimeout(runSave, 200);
+                }
+
+                function clearCurrentDraft() {
+                    if (draftSaveTimer) {
+                        clearTimeout(draftSaveTimer);
+                        draftSaveTimer = null;
+                    }
+                    const key = getTargetDraftKey(activeTarget);
+                    if (key && State.recolorDrafts[key]) {
+                        delete State.recolorDrafts[key];
+                        Storage.saveState();
+                    }
+                }
+
+                function scheduleLivePreview() {
+                    persistDraft(false);
+                    revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+                    syncHueTintState();
+                    if (previewRafPending) return;
+                    previewRafPending = true;
+                    requestAnimationFrame(() => {
+                        previewRafPending = false;
+                        renderLivePreview();
+                    });
+                }
+
+                const loadParams = (params = DEFAULT_PARAMS) => {
+                    Object.assign(state, DEFAULT_PARAMS, params);
+                    state.overlayColors = { ...DEFAULT_OVERLAY_COLORS, ...(params.overlayColors || {}) };
+                    state.overlayAlphas = { ...DEFAULT_OVERLAY_ALPHAS, ...(params.overlayAlphas || {}) };
+                    state.overlayWidths = { ...DEFAULT_OVERLAY_WIDTHS, ...(params.overlayWidths || {}) };
+                    state.overlayDashes = { ...DEFAULT_OVERLAY_DASHES, ...(params.overlayDashes || {}) };
+                    if (!params.overlayColors && params.overlayColor) {
+                        for (const k of Object.keys(state.overlayColors)) state.overlayColors[k] = params.overlayColor;
+                    }
+                    if (!params.overlayAlphas && params.overlayAlpha !== undefined) {
+                        for (const k of Object.keys(state.overlayAlphas)) state.overlayAlphas[k] = Number(params.overlayAlpha);
+                    }
+                    if (!params.overlayWidths && params.overlayThickness !== undefined) {
+                        for (const k of Object.keys(state.overlayWidths)) state.overlayWidths[k] = Number(params.overlayThickness);
+                    }
+                    const linkedCols = new Set(LINKED_PATTERN_IDS.map(id => state.overlayColors[id]));
+                    const linkedAlphas = new Set(LINKED_PATTERN_IDS.map(id => state.overlayAlphas[id]));
+                    const linkedWidths = new Set(LINKED_PATTERN_IDS.map(id => state.overlayWidths[id]));
+                    isOverlayColorLinked = linkedCols.size <= 1 && linkedAlphas.size <= 1 && linkedWidths.size <= 1;
+                    state.circleRadius = Math.max(maskRadInput.min, Number(state.circleRadius) || DEFAULT_PARAMS.circleRadius);
+                    hueCtl.sync(); satCtl.sync(); briCtl.sync(); conCtl.sync();
+                    tintToggle.sync(state.tintEnabled);
+                    tintPicker.value = state.tintColor;
+                    tintFader.sync(state.tintEnabled);
+                    maskToggle.sync(state.circleMask);
+                    maskRadInput.sync(state.circleMask);
+                    syncSightlineUI();
+                    frameScopeSelect.value = state.frameScope || 'all';
+                    revertOpenBtn.disabled = !initialParams || areParamsEqual(state, initialParams);
+                    syncHueTintState();
+                };
+
+                const getFilterOpts = () => toFilterOpts(state);
+
+                const liveThumbCanvases = new Map();
+                const clearLiveThumbCanvases = () => {
+                    liveThumbCanvases.forEach(list => list.forEach(c => c.remove()));
+                    liveThumbCanvases.clear();
+                };
+
+                const paintLiveCanvasToSlot = (file, srcCanvas) => {
+                    const T = Config.TILE_SIZE;
+                    const is5Frame = srcCanvas.width === 5 * T && srcCanvas.height === T;
+
+                    const ensureSubCanvas = (container, key, sx, sy, sw, sh) => {
+                        let c = container.querySelector(`canvas[data-live-slot="${key}"]`);
+                        if (!c) {
+                            c = el('canvas', { width: sw, height: sh, 'data-live-slot': key }, {
+                                position: 'absolute',
+                                inset: '0',
+                                width: '100%',
+                                height: '100%',
+                                imageRendering: 'pixelated',
+                                pointerEvents: 'none'
+                            });
+                            if (!container.style.position || container.style.position === 'static') {
+                                container.style.position = 'relative';
+                            }
+                            container.appendChild(c);
+                            if (!liveThumbCanvases.has(file)) liveThumbCanvases.set(file, []);
+                            liveThumbCanvases.get(file).push(c);
+                        }
+                        const ctx = c.getContext('2d');
+                        ctx.clearRect(0, 0, sw, sh);
+                        ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+                    };
+
+                    const itemBox = animBar.querySelector(`.tp-anim-item-box[data-file="${file}"]`);
+                    if (itemBox && is5Frame) {
+                        const actWell = itemBox.querySelector('.tp-mixer-anim-active')?.parentElement;
+                        const inactWell = itemBox.querySelector('.tp-mixer-anim-inactive')?.parentElement;
+                        if (actWell) ensureSubCanvas(actWell, 'act', 0, 0, T, T);
+                        if (inactWell) ensureSubCanvas(inactWell, 'cd', 4 * T, 0, T, T);
+                    }
+
+                    const staticBox = staticExtrasBar.querySelector(`.tp-static-extra-box[data-file="${file}"]`);
+                    if (staticBox) {
+                        const well = staticBox.querySelector('.tp-specimen-well');
+                        if (well) ensureSubCanvas(well, 'static', 0, 0, srcCanvas.width, srcCanvas.height);
+                    }
+                };
+
+                async function renderLivePreview() {
+                    if (!activeTarget) return;
+                    const opts = getFilterOpts();
+                    if (activeTarget.kind === 'cells') {
+                        const targetCells = getScopedCells();
+                        if (!targetCells.length) return;
                         const T = Config.TILE_SIZE;
-                        const box = CanvasEngine.getBoundingBox(scopedCells);
+                        const box = CanvasEngine.getBoundingBox(targetCells);
                         const bw = box.w * T;
                         const bh = box.h * T;
 
                         const cropSrc = document.createElement('canvas');
                         cropSrc.width = bw;
                         cropSrc.height = bh;
-                        cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
+                        cropSrc.getContext('2d').drawImage(
+                            activeTarget.unmodifiedComposite,
+                            box.minX * T, box.minY * T, bw, bh,
+                            0, 0, bw, bh
+                        );
 
                         const filtered = document.createElement('canvas');
                         filtered.width = bw;
                         filtered.height = bh;
-                        CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
+                        CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
                         if (state.overlayMode && state.overlayMode !== 'none') {
                             const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
                             CanvasEngine.applyTileOverlay(filtered.getContext('2d'), bw, bh, {
@@ -15700,7 +15642,7 @@
                             });
                         }
                         if (state.circleMask) {
-                            const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                            const isMars = activeTarget.cells.length === 4 && activeTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
                             CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
                                 radius: state.circleRadius,
                                 isMarsBall: isMars,
@@ -15708,4466 +15650,4685 @@
                             });
                         }
 
-                        const outCanvas = document.createElement('canvas');
-                        outCanvas.width = bw;
-                        outCanvas.height = bh;
-                        const outCtx = outCanvas.getContext('2d');
-                        scopedCells.forEach(([x, y]) => {
+                        const mainCompositeCtx = CanvasEngine.compositeCanvas.getContext('2d');
+                        mainCompositeCtx.clearRect(0, 0, CanvasEngine.compositeCanvas.width, CanvasEngine.compositeCanvas.height);
+                        mainCompositeCtx.drawImage(activeTarget.unmodifiedComposite, 0, 0);
+                        targetCells.forEach(([x, y]) => {
                             const lx = (x - box.minX) * T;
                             const ly = (y - box.minY) * T;
-                            outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
+                            mainCompositeCtx.clearRect(x * T, y * T, T, T);
+                            mainCompositeCtx.drawImage(filtered, lx, ly, T, T, x * T, y * T, T, T);
                         });
-
-                        const dataUrl = outCanvas.toDataURL('image/png');
-                        const img = await ImageLoader.loadExternalCORS(dataUrl);
-                        if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
-                        scopedCells.forEach(([x, y]) => {
-                            State.cellAssignments[`${x},${y}`] = dataUrl;
-                            State.recolorMeta[`cell:${x},${y}`] = {
-                                source: activeTarget.origSources.get(`${x},${y}`),
-                                params: { ...savedParams }
-                            };
-                        });
-                    }
-                } else if (activeTarget.kind === 'extra') {
-                    const scope = state.frameScope || 'all';
-                    for (const item of activeTarget.items) {
-                        if (activeTarget.excludedKeys?.has(item.file)) continue;
-                        const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        if (scope === 'active') existing.active = { ...savedParams };
-                        else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
-                        else { existing.active = { ...savedParams }; existing.cooldown = { ...savedParams }; }
-
-                        if (isDefaultParams(existing.active) && isDefaultParams(existing.cooldown)) {
-                            State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
-                            State.clearExtraRecolor(item.file);
-                        } else {
-                            const liveCanvas = State.liveExtraCanvases[item.file];
-                            if (liveCanvas) {
-                                const finalUrl = liveCanvas.toDataURL('image/png');
-                                await ImageLoader.loadExternalCORS(finalUrl);
-                                State.extraAssignments[item.file] = finalUrl;
-                            }
-                            State.recolorMeta[`extra:${item.file}`] = {
-                                source: activeTarget.origSources.get(item.file) ?? null,
-                                activeParams: { ...existing.active },
-                                cooldownParams: { ...existing.cooldown }
-                            };
-                        }
-                    }
-                }
-
-                clearLiveThumbCanvases();
-                activeTarget = null;
-                State.liveExtraCanvases = {};
-                savedMetaSnapshot = null;
-                loadParams(DEFAULT_PARAMS);
-                syncToolButtonStyle();
-                await syncAllUI(true);
-                flashSavedFeedback(savedTitle, pulsePayload);
-                if (closeAfter) close();
-                return true;
-            }
-
-            async function revertCurrent() {
-                if (!activeTarget) return;
-                clearLiveThumbCanvases();
-                State.liveExtraCanvases = {};
-                if (activeTarget.kind === 'cells') {
-                    for (const [key, val] of activeTarget.prevAssignments.entries()) {
-                        State.cellAssignments[key] = val;
-                    }
-                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
-                    CanvasEngine.rebuildComposite();
-                    redrawMainCanvas();
-                    if (isPreviewOpen) MapPreview.render();
-                } else if (activeTarget.kind === 'extra') {
-                    for (const item of activeTarget.items) {
-                        State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
-                    }
-                    if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
-                    refreshBottomBars();
-                    if (isPreviewOpen) {
-                        await MapPreview.refreshExtras();
-                        MapPreview.render();
-                    }
-                }
-            }
-
-            function isSameTarget(a, b) {
-                if (!a || !b || a.kind !== b.kind) return false;
-                if (a.kind === 'cells') {
-                    if (a.cells.length !== b.cells.length) return false;
-                    const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
-                    return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
-                }
-                if ((a.initialScope || '') !== (b.initialScope || '')) return false;
-                if (a.items.length !== b.items.length) return false;
-                const setA = new Set(a.items.map(it => it.file));
-                return b.items.every(it => setA.has(it.file));
-            }
-
-            async function openForTarget(nextTarget) {
-                if (!nextTarget) return;
-                if (isSameTarget(activeTarget, nextTarget)) {
-                    await commitCurrent(true);
-                    return;
-                }
-                if (StampMode.isActive) StampMode.exit();
-                if (activeTarget) await commitCurrent(false);
-                initialParams = null;
-                savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
-                isToolMode = true;
-
-                if (nextTarget.kind === 'cells') {
-                    const prevAssignments = new Map();
-                    const origSources = new Map();
-                    const T = Config.TILE_SIZE;
-
-                    const firstCell = nextTarget.cells.at(0);
-                    const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
-                    const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
-                    const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
-                    maskRadInput.min = isPhysicsBall ? '19' : '14';
-                    sightlineBtn.style.display = isPhysicsBall ? 'none' : 'inline-flex';
-                    const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
-                    if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
-                    if (isMars && !firstMeta?.params?.circleMask) loadedParams.circleRadius = 20;
-                    loadParams(loadedParams);
-                    initialParams = extractColorParams(state);
-
-                    const initialComposite = document.createElement('canvas');
-                    initialComposite.width = CanvasEngine.compositeCanvas.width;
-                    initialComposite.height = CanvasEngine.compositeCanvas.height;
-                    initialComposite.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
-
-                    const unmodifiedComposite = document.createElement('canvas');
-                    unmodifiedComposite.width = initialComposite.width;
-                    unmodifiedComposite.height = initialComposite.height;
-                    const uCtx = unmodifiedComposite.getContext('2d');
-                    uCtx.drawImage(initialComposite, 0, 0);
-
-                    for (const [x, y] of nextTarget.cells) {
-                        const key = `${x},${y}`;
-                        const curVal = State.cellAssignments[key];
-                        prevAssignments.set(key, curVal);
-
-                        const meta = State.recolorMeta[`cell:${key}`];
-                        let origVal = meta ? meta.source : curVal;
-                        if (typeof origVal === 'number' && !State.packs[origVal]) {
-                            origVal = State.basePackIndex;
-                        }
-                        origSources.set(key, origVal);
-
-                        if (meta) {
-                            uCtx.clearRect(x * T, y * T, T, T);
-                            if (State.isCellCustom(origVal)) {
-                                const cImg = await ImageLoader.loadExternalCORS(origVal);
-                                if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                            } else {
-                                const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
-                                if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                            }
-                        }
-                    }
-
-                    activeTarget = { ...nextTarget, prevAssignments, origSources, unmodifiedComposite, initialComposite };
-                } else {
-                    const prevAssignments = new Map();
-                    const origSources = new Map();
-                    const extraSnapshots = new Map();
-                    const initialUrls = new Map();
-                    const scopeParams = new Map();
-
-                    const getScopedFromMeta = meta => {
-                        if (!meta) return { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                        if (meta.activeParams || meta.cooldownParams) {
-                            return {
-                                active: { ...DEFAULT_PARAMS, ...(meta.activeParams || {}) },
-                                cooldown: { ...DEFAULT_PARAMS, ...(meta.cooldownParams || {}) }
-                            };
-                        }
-                        const legacy = { ...DEFAULT_PARAMS, ...(meta.params || {}) };
-                        return { active: { ...legacy }, cooldown: { ...legacy } };
-                    };
-
-                    for (const item of nextTarget.items) {
-                        const curVal = State.extraAssignments[item.file] ?? null;
-                        prevAssignments.set(item.file, curVal);
-                        const curRes = await ImageLoader.resolveExtraAssignment(item.file);
-                        initialUrls.set(item.file, curRes.url || '');
-
-                        const meta = State.recolorMeta[`extra:${item.file}`];
-                        const origVal = meta ? meta.source : curVal;
-                        origSources.set(item.file, origVal);
-                        scopeParams.set(item.file, getScopedFromMeta(meta));
-
-                        let origImg = null;
-                        if (origVal === null) {
-                            origImg = await ImageLoader.loadExternalCORS(`/images/${item.file}`);
-                        } else if (State.isCustomUrlAssignment(origVal)) {
-                            origImg = await ImageLoader.loadExternalCORS(origVal);
-                        } else if (State.packs[origVal]) {
-                            origImg = await ImageLoader.loadExtraImage(State.packs[origVal], item.file);
-                        }
-                        if (origImg) extraSnapshots.set(item.file, origImg);
-                    }
-
-                    const firstScoped = scopeParams.get(nextTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
-                    const hasSplit = !areParamsEqual(firstScoped.active, firstScoped.cooldown);
-                    const initScope = nextTarget.initialScope || (hasSplit ? 'active' : 'all');
-                    const initParams = initScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
-                    maskRadInput.min = '14';
-                    sightlineBtn.style.display = 'none';
-                    loadParams({ ...initParams, frameScope: initScope });
-                    initialParams = extractColorParams(state);
-                    activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots, initialUrls, scopeParams };
-                }
-
-                let hasMixedEdits = false;
-                const mixedCells = [];
-                const mixedFiles = new Set();
-                if (nextTarget.kind === 'cells' && nextTarget.cells.length > 1) {
-                    const firstP = State.recolorMeta[`cell:${nextTarget.cells[0][0]},${nextTarget.cells[0][1]}`]?.params || DEFAULT_PARAMS;
-                    nextTarget.cells.forEach(([cx, cy]) => {
-                        const p = State.recolorMeta[`cell:${cx},${cy}`]?.params || DEFAULT_PARAMS;
-                        if (!areParamsEqual(firstP, p)) mixedCells.push([cx, cy]);
-                    });
-                    hasMixedEdits = mixedCells.length > 0;
-                } else if (nextTarget.kind === 'extra' && nextTarget.items.length > 1) {
-                    const firstScoped = activeTarget.scopeParams.get(nextTarget.items[0].file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
-                    nextTarget.items.forEach(it => {
-                        const sc = activeTarget.scopeParams.get(it.file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
-                        if (!areParamsEqual(firstScoped.active, sc.active) || !areParamsEqual(firstScoped.cooldown, sc.cooldown)) {
-                            mixedFiles.add(it.file);
-                        }
-                    });
-                    hasMixedEdits = mixedFiles.size > 0;
-                }
-                const mixedEntries = [];
-                const recipeGroups = new Map();
-                const addGroupedRecipe = (key, label, metaObj) => {
-                    const sig = JSON.stringify(metaObj?.params || { a: metaObj?.activeParams, c: metaObj?.cooldownParams });
-                    let grp = recipeGroups.get(sig);
-                    if (!grp) {
-                        grp = { keys: [], labels: [] };
-                        recipeGroups.set(sig, grp);
-                    }
-                    grp.keys.push(key);
-                    grp.labels.push(label);
-                };
-
-                if (nextTarget.kind === 'cells' && hasMixedEdits) {
-                    nextTarget.cells.forEach(([cx, cy]) => {
-                        const key = `${cx},${cy}`;
-                        const meta = State.recolorMeta[`cell:${key}`];
-                        if (meta) {
-                            const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
-                            addGroupedRecipe(key, label, meta);
-                        }
-                    });
-                } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
-                    nextTarget.items.forEach(it => {
-                        const meta = State.recolorMeta[`extra:${it.file}`];
-                        if (meta) {
-                            addGroupedRecipe(it.file, it.label, meta);
-                        }
-                    });
-                }
-
-                for (const grp of recipeGroups.values()) {
-                    const combinedLabel = grp.labels.length === 1
-                    ? grp.labels[0]
-                    : `${grp.labels.length} items (${grp.labels.slice(0, 2).join(', ')}${grp.labels.length > 2 ? '…' : ''})`;
-                    mixedEntries.push({ keys: grp.keys, label: combinedLabel });
-                }
-
-                const totalTargetCount = nextTarget.kind === 'cells' ? nextTarget.cells.length : nextTarget.items.length;
-                const totalEditedCount = Array.from(recipeGroups.values()).reduce((sum, g) => sum + g.keys.length, 0);
-                const allItemsAlreadyEdited = totalEditedCount >= totalTargetCount;
-
-                activeTarget.mixedCells = mixedCells;
-                activeTarget.mixedFiles = mixedFiles;
-                activeTarget.mixedEntries = mixedEntries;
-                activeTarget.excludedKeys = allItemsAlreadyEdited
-                    ? new Set()
-                : new Set(mixedEntries.flatMap(en => en.keys));
-                syncMixedBadgeText();
-                mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
-                if (hasMixedEdits) {
-                    mixedEditBadge.classList.remove('tp-mixed-badge-pop');
-                    void mixedEditBadge.offsetWidth;
-                    mixedEditBadge.classList.add('tp-mixed-badge-pop');
-                }
-                const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
-                const isSplatsTarget = nextTarget.kind === 'extra' && nextTarget.items.length === 1 && nextTarget.items[0].file === 'splats.png';
-                const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
-                syncScopeLabels(isFlagsGroup ? 'flags' : (isSplatsTarget ? 'splats' : 'anim'));
-                frameScopeWrap.style.display = (((isAnimSheetTarget || isSplatsTarget) && !nextTarget.initialScope) || isFlagsGroup) ? 'inline-flex' : 'none';
-                if (isFlagsGroup) {
-                    const row1P = State.recolorMeta['cell:13,1']?.params || DEFAULT_PARAMS;
-                    const row2P = State.recolorMeta['cell:13,2']?.params || DEFAULT_PARAMS;
-                    if (!areParamsEqual(row1P, row2P)) {
-                        loadParams({ ...row1P, frameScope: 'active' });
-                        initialParams = extractColorParams(state);
-                    }
-                }
-
-                const draftKey = getTargetDraftKey(nextTarget);
-                const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
-                const hasRestoredDraft = Boolean(savedDraft && !areParamsEqual(savedDraft, initialParams));
-                if (hasRestoredDraft) {
-                    loadParams(savedDraft);
-                }
-
-                targetBadge.textContent = activeTarget.title;
-                if (bayWrap.style.display === 'none' || bayWrap.offsetHeight < 10) {
-                    animateBay(true);
-                }
-                if (nextTarget.kind === 'extra' && nextTarget.items.some(it => it.file === 'gravitywell.png')) {
-                    showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
-                }
-                syncToolButtonStyle();
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                refreshPinnedRecolorInspect();
-                if (hasRestoredDraft) {
-                    if (workshopNotice.dataset.isDraftBanner === 'true') {
-                        delete workshopNotice.dataset.isDraftBanner;
-                        workshopNotice.onclick = null;
-                        workshopNotice.style.display = 'none';
-                        if (workshopNoticeTimer) {
-                            clearTimeout(workshopNoticeTimer);
-                            workshopNoticeTimer = null;
-                        }
-                    }
-                    flashInfoToast('↺ Restored unsaved draft');
-                    renderLivePreview();
-                }
-
-                if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
-                if (activeTarget.kind === 'cells') {
-                    const tickEditPulse = () => {
-                        if (!activeTarget || activeTarget.kind !== 'cells') {
-                            editPulseRaf = null;
-                            return;
-                        }
                         redrawMainCanvas();
-                        editPulseRaf = requestAnimationFrame(tickEditPulse);
-                    };
-                    editPulseRaf = requestAnimationFrame(tickEditPulse);
-                }
-            }
-
-            let brushHue = 45;
-            let brushAnimTimer = null;
-
-            const makePaintbrushCursor = hue => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                const c1 = `hsl(${hue}, 88%, 68%)`;
-                const c2 = `hsl(${(hue + 55) % 360}, 88%, 62%)`;
-                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><path d="M18.3 2.7a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-3.4-3.4 9.2-9.2zM8.1 13.3l2.6 2.6c-.8 2.4-2.5 4.2-6.2 4.6 1.1-1.9 1.6-4.5 3.6-7.2z" fill="url(#g)" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
-            };
-
-            const TARGET_CURSOR = (() => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
-                return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, zoom-in`;
-            })();
-
-            const applyCanvasCursors = targetCursor => {
-                canvasWrap.style.cursor = targetCursor;
-                document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
-                    box.style.cursor = targetCursor;
-                });
-                MapPreview.canvas.style.cursor = targetCursor;
-            };
-
-            function syncToolButtonStyle() {
-                const isArmed = isToolMode && !activeTarget;
-                const isEditing = Boolean(activeTarget);
-
-                recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
-                recolorArmPrompt.style.display = isArmed ? 'block' : 'none';
-                syncModeLightStrip();
-                recolorLed.classList.remove('is-amber', 'is-cyan');
-                if (isArmed) {
-                    recolorLed.classList.add('is-cyan');
-                    recolorToolBtn.title = 'Recolor Tool Armed: Click any tile or group to recolor (Esc to cancel)';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'armed' });
-                } else if (isEditing) {
-                    recolorLed.classList.add('is-cyan');
-                    recolorToolBtn.title = 'Recolor Tool Active: Click Done or toggle to finish';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'active' });
-                } else {
-                    recolorToolBtn.title = 'Recolor Tool [R] (or Right-Click anywhere)';
-                    UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
-                }
-
-                if (isEditing) {
-                    undoBtn.disabled = true;
-                    redoBtn.disabled = true;
-                } else {
-                    syncUndoRedoButtons();
-                }
-
-                const altCloneActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
-
-                if (isToolMode && !StampMode.isActive) {
-                    applyCanvasCursors(makePaintbrushCursor(brushHue));
-                    if (!brushAnimTimer) {
-                        brushAnimTimer = setInterval(() => {
-                            brushHue = (brushHue + 6) % 360;
-                            applyCanvasCursors(makePaintbrushCursor(brushHue));
-                        }, 120);
-                    }
-                } else {
-                    if (brushAnimTimer) {
-                        clearInterval(brushAnimTimer);
-                        brushAnimTimer = null;
-                    }
-                    const targetCursor = (StampMode.isActive || altCloneActive)
-                    ? StampMode.cursor
-                    : (isInspectMode ? TARGET_CURSOR : 'pointer');
-                    applyCanvasCursors(targetCursor);
-                }
-            }
-
-            function close() {
-                if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
-                scopePulseActive = false;
-
-                if (editPulseRaf) {
-                    cancelAnimationFrame(editPulseRaf);
-                    editPulseRaf = null;
-                }
-                clearLiveThumbCanvases();
-                activeTarget = null;
-                State.liveExtraCanvases = {};
-                isToolMode = false;
-                syncToolButtonStyle();
-                redrawMainCanvas();
-                refreshAnimHighlights();
-                loadParams(DEFAULT_PARAMS);
-                closeMixedPopover();
-                closeTintPopover();
-                closeSightlinePopover();
-                saveToast.style.opacity = '0';
-                saveToast.style.display = 'none';
-                mixedEditBadge.style.display = 'none';
-                frameScopeWrap.style.display = 'none';
-                animateBay(false);
-                if (!State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
-                    tooltip.style.display = 'none';
-                    tooltip.style.left = '-9999px';
-                }
-            }
-
-            revertOpenBtn.addEventListener('click', async () => {
-                if (!initialParams) return;
-                loadParams({ ...initialParams, frameScope: state.frameScope });
-                persistDraft(true);
-                await renderLivePreview();
-            });
-
-            resetSlidersBtn.addEventListener('click', async () => {
-                loadParams(DEFAULT_PARAMS);
-                persistDraft(true);
-                await renderLivePreview();
-            });
-            const OVERLAY_PATTERNS = [
-                { id: 'grid', bit: 1, label: 'Border □' },
-                { id: 'cross', bit: 2, label: 'Cross +' },
-                { id: 'diag', bit: 4, label: 'Diag ×' },
-                { id: 'deg30', bit: 16, label: '30° ✳' },
-                { id: 'dots', bit: 8, label: 'Dots ⁘' }
-            ];
-
-            const maskToOverlayMode = mask => {
-                const parts = OVERLAY_PATTERNS.filter(p => mask & p.bit).map(p => p.id);
-                return parts.length ? parts.join('+') : 'none';
-            };
-
-            const sightlineLed = el('span', { className: 'tp-led-dot' });
-            const sightlineLbl = el('span', { text: 'Sightlines ▾' });
-            const sightlineBtn = el('button', {
-                type: 'button',
-                className: 'tp-btn',
-                title: 'Mix & match procedural alignment sightlines with per-pattern colors • Right-click to clear'
-            }, {
-                height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
-                display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
-            }, [sightlineLed, sightlineLbl]);
-
-            const sightlinePopover = el('div', { 'data-tp-popover': 'true' }, {
-                display: 'none',
-                position: 'fixed',
-                backgroundColor: '#171b22',
-                border: '1px solid #00e5ff',
-                borderRadius: '6px',
-                padding: '9px 11px',
-                boxShadow: '0 10px 28px rgba(0, 0, 0, 0.9)',
-                zIndex: '10006',
-                flexDirection: 'column',
-                gap: '8px',
-                width: '316px'
-            });
-            document.body.appendChild(sightlinePopover);
-
-            const patternSubPopover = el('div', { 'data-tp-popover': 'true' }, {
-                display: 'none',
-                position: 'fixed',
-                backgroundColor: '#12161d',
-                border: '1px solid #ffd166',
-                borderRadius: '6px',
-                padding: '8px 10px',
-                boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
-                zIndex: '10007',
-                flexDirection: 'column',
-                gap: '7px',
-                width: '240px'
-            });
-            document.body.appendChild(patternSubPopover);
-
-            const closePatternSubPopover = () => {
-                patternSubPopover.style.display = 'none';
-                patternSubPopover.dataset.openPattern = '';
-                syncSightlineUI();
-            };
-
-            const closeSightlinePopover = () => {
-                closePatternSubPopover();
-                sightlinePopover.style.display = 'none';
-            };
-            const onDocClickCloseSightline = e => {
-                if (patternSubPopover.style.display !== 'none' && !patternSubPopover.contains(e.target) && !e.target.closest?.('[data-pat-swatch]')) {
-                    closePatternSubPopover();
-                }
-                if (sightlinePopover.style.display !== 'none' && !sightlinePopover.contains(e.target) && !patternSubPopover.contains(e.target) && !sightlineBtn.contains(e.target)) {
-                    closeSightlinePopover();
-                }
-            };
-            document.addEventListener('pointerdown', onDocClickCloseSightline, true);
-
-            const LINKED_PATTERN_IDS = ['grid', 'cross', 'diag', 'dots'];
-            let isOverlayColorLinked = true;
-            let focusedOverlayId = 'grid';
-
-            const syncSightlineUI = () => {
-                const mask = CanvasEngine.parseOverlayMask(state.overlayMode);
-                const active = mask > 0;
-                const cyanRecessShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 0 0 14px rgba(0, 229, 255, 0.36), inset -1px -1px 0 rgba(128, 246, 255, 0.28), 0 0 8px rgba(0, 229, 255, 0.24)';
-                const applyCyanLatchStyle = (targetBtn, isLit, extraRing = '') => {
-                    targetBtn.style.borderTopColor = isLit ? '#090d11' : '';
-                    targetBtn.style.borderLeftColor = isLit ? '#090d11' : '';
-                    targetBtn.style.borderRightColor = isLit ? '#4ea8b8' : '';
-                    targetBtn.style.borderBottomColor = isLit ? '#4ea8b8' : '';
-                    targetBtn.style.color = isLit ? '#9af8ff' : '#cbd5e1';
-                    targetBtn.style.backgroundColor = isLit ? '#102730' : '';
-                    targetBtn.style.backgroundImage = isLit ? 'linear-gradient(155deg, #0d2028 0%, #163642 100%)' : '';
-                    targetBtn.style.textShadow = isLit ? '0 0 8px rgba(0, 229, 255, 0.55)' : '';
-                    targetBtn.style.boxShadow = extraRing
-                        ? (isLit ? `${cyanRecessShadow}, ${extraRing}` : extraRing)
-                    : (isLit ? cyanRecessShadow : '');
-                };
-
-                sightlineBtn.classList.toggle('tp-btn-latched', active);
-                sightlineLed.classList.toggle('is-cyan', active);
-                applyCyanLatchStyle(sightlineBtn, active);
-
-                const activePats = OVERLAY_PATTERNS.filter(p => mask & p.bit);
-                sightlineLbl.textContent = activePats.length === 1
-                    ? (activePats[0].label + ' ▾')
-                : (activePats.length > 1 ? ('Sightlines (' + activePats.length + ') ▾') : 'Sightlines ▾');
-
-                ovLinkBtn.classList.toggle('tp-btn-latched', isOverlayColorLinked);
-                ovLinkLed.classList.toggle('is-cyan', isOverlayColorLinked);
-                applyCyanLatchStyle(ovLinkBtn, isOverlayColorLinked);
-
-                ovOutlineBtn.classList.toggle('tp-btn-latched', Boolean(state.overlayOutline));
-                ovOutlineLed.classList.toggle('is-cyan', Boolean(state.overlayOutline));
-                applyCyanLatchStyle(ovOutlineBtn, Boolean(state.overlayOutline));
-
-                if (typeof syncSubPopoverFields === 'function') syncSubPopoverFields();
-
-                const openPatId = patternSubPopover.dataset.openPattern || '';
-                ovModeBtns.forEach(({ id, bit, btn, led, swatch }) => {
-                    const isOn = Boolean(mask & bit);
-                    const isSubOpen = openPatId === id;
-                    const col = (state.overlayColors && state.overlayColors[id]) || DEFAULT_OVERLAY_COLORS[id] || '#8c96a8';
-                    swatch.style.backgroundColor = col;
-                    btn.classList.toggle('tp-btn-latched', isOn);
-                    led.classList.toggle('is-cyan', isOn);
-                    applyCyanLatchStyle(btn, isOn, isSubOpen ? '0 0 0 1px #ffd166' : '');
-                    if (isSubOpen) btn.style.borderColor = '#ffd166';
-                });
-            };
-
-            const subTitleEl = el('span', { text: 'Pattern' }, {
-                fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#ffd166'
-            });
-            const subLinkedNote = el('span', { text: 'Linked' }, {
-                fontSize: '9.5px', fontWeight: '700', color: '#80f6ff',
-                backgroundColor: '#132830', border: '1px solid #2b6777', borderRadius: '3px', padding: '0 5px'
-            });
-            let pickerHsv = { h: 218, s: 0.17, v: 0.66 };
-            const svThumb = el('div', {}, {
-                position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
-                border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
-                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '17%', top: '34%'
-            });
-            const svSquare = el('div', {}, {
-                position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
-                backgroundColor: 'hsl(218, 100%, 50%)',
-                backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
-                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
-            }, [svThumb]);
-
-            const hueThumb = el('div', {}, {
-                position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
-                backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
-                transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '60%'
-            });
-            const hueStrip = el('div', {}, {
-                position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
-                background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
-                border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
-            }, [hueThumb]);
-
-            const subColorPreview = el('div', {}, {
-                width: '22px', height: '20px', borderRadius: '3px', backgroundColor: '#8c96a8',
-                border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
-            });
-            const subHexInput = el('input', { type: 'text', className: 'tp-input', value: '#8C96A8', maxLength: 7 }, {
-                width: '74px', padding: '2px 6px', fontSize: '11px',
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
-            });
-            const eyeDropBtn = typeof window.EyeDropper === 'function' ? el('button', {
-                type: 'button', className: 'tp-btn', text: '💉', title: 'Sample color from screen'
-            }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
-            const subResetBtn = el('button', {
-                type: 'button', className: 'tp-btn', text: 'Reset',
-                title: 'Reset this pattern color, width, and alpha to defaults'
-            }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
-
-            const applyPatternProp = (patId, propKey, val) => {
-                const targets = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(patId)) ? LINKED_PATTERN_IDS : [patId];
-                for (const tid of targets) {
-                    if (propKey === 'color') state.overlayColors[tid] = val;
-                    else if (propKey === 'width') state.overlayWidths[tid] = val;
-                    else if (propKey === 'alpha') state.overlayAlphas[tid] = val;
-                    else if (propKey === 'dash') state.overlayDashes[tid] = val;
-                }
-                if (propKey === 'color') state.overlayColor = val;
-                else if (propKey === 'width') state.overlayThickness = val;
-                else if (propKey === 'alpha') state.overlayAlpha = val;
-
-                const patObj = OVERLAY_PATTERNS.find(p => p.id === patId);
-                if (patObj) {
-                    const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
-                    if (!(curMask & patObj.bit)) state.overlayMode = maskToOverlayMode(curMask | patObj.bit);
-                }
-                syncSightlineUI();
-                scheduleLivePreview();
-            };
-
-            const updateInlinePickerVisuals = hex => {
-                svSquare.style.backgroundColor = `hsl(${Math.round(pickerHsv.h)}, 100%, 50%)`;
-                svThumb.style.left = `${(pickerHsv.s * 100).toFixed(1)}%`;
-                svThumb.style.top = `${((1 - pickerHsv.v) * 100).toFixed(1)}%`;
-                hueThumb.style.left = `${((pickerHsv.h / 360) * 100).toFixed(1)}%`;
-                subColorPreview.style.backgroundColor = hex;
-                if (document.activeElement !== subHexInput) subHexInput.value = hex.toUpperCase();
-            };
-
-            const commitInlineHsv = () => {
-                const hex = hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v);
-                updateInlinePickerVisuals(hex);
-                applyPatternProp(focusedOverlayId, 'color', hex);
-            };
-
-            const bindDragPad = (padEl, onMove) => {
-                let dragging = false;
-                padEl.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault(); e.stopPropagation();
-                    dragging = true;
-                    padEl.setPointerCapture(e.pointerId);
-                    onMove(e);
-                });
-                padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
-                const stop = e => {
-                    if (!dragging) return;
-                    if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
-                    dragging = false;
-                };
-                padEl.addEventListener('pointerup', stop);
-                padEl.addEventListener('pointercancel', stop);
-            };
-
-            bindDragPad(svSquare, e => {
-                const r = svSquare.getBoundingClientRect();
-                pickerHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
-                pickerHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
-                commitInlineHsv();
-            });
-            bindDragPad(hueStrip, e => {
-                const r = hueStrip.getBoundingClientRect();
-                pickerHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
-                commitInlineHsv();
-            });
-
-            subHexInput.addEventListener('change', () => {
-                let raw = subHexInput.value.trim();
-                if (!raw.startsWith('#')) raw = '#' + raw;
-                if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
-                    pickerHsv = hexToHsv(raw);
-                    commitInlineHsv();
-                } else {
-                    const cur = (state.overlayColors && state.overlayColors[focusedOverlayId]) || '#8c96a8';
-                    subHexInput.value = cur.toUpperCase();
-                }
-            });
-            if (eyeDropBtn) {
-                eyeDropBtn.addEventListener('click', async e => {
-                    e.stopPropagation();
-                    try {
-                        const res = await new window.EyeDropper().open();
-                        if (res?.sRGBHex) {
-                            pickerHsv = hexToHsv(res.sRGBHex);
-                            commitInlineHsv();
+                        if (isPreviewOpen) MapPreview.render();
+                        if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                            refreshPinnedRecolorInspect();
                         }
-                    } catch (_) {}
-                });
-            }
+                    } else if (activeTarget.kind === 'extra') {
+                        const T = Config.TILE_SIZE;
+                        const scope = state.frameScope || 'all';
+                        const curColor = extractColorParams(state);
+                        const pendingThumbFiles = [];
+                        for (const item of activeTarget.items) {
+                            if (activeTarget.excludedKeys?.has(item.file)) {
+                                delete State.liveExtraCanvases[item.file];
+                                const prevVal = activeTarget.prevAssignments.get(item.file) ?? null;
+                                if (State.extraAssignments[item.file] !== prevVal) {
+                                    State.extraAssignments[item.file] = prevVal;
+                                    refreshBottomBars();
+                                }
+                                continue;
+                            }
+                            const snapImg = activeTarget.extraSnapshots.get(item.file);
+                            if (!snapImg) continue;
+                            const savedScoped = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                            const actP = (scope === 'active' || scope === 'all') ? curColor : savedScoped.active;
+                            const cdP = (scope === 'cooldown' || scope === 'all') ? curColor : savedScoped.cooldown;
 
-            const openPatternSubPopover = (patObj, anchorEl) => {
-                if (patternSubPopover.style.display !== 'none' && patternSubPopover.dataset.openPattern === patObj.id) {
-                    closePatternSubPopover();
-                    return;
+                            if (isDefaultParams(actP) && isDefaultParams(cdP)) {
+                                delete State.liveExtraCanvases[item.file];
+                                liveThumbCanvases.get(item.file)?.forEach(c => c.remove());
+                                liveThumbCanvases.delete(item.file);
+                                const orig = activeTarget.origSources.get(item.file) ?? null;
+                                if (State.extraAssignments[item.file] !== orig) {
+                                    const prevUrl = State.extraAssignments[item.file];
+                                    if (State.isLocalDataUrl(prevUrl)) ImageLoader.evictExternalCache(prevUrl);
+                                    State.extraAssignments[item.file] = orig;
+                                    refreshBottomBars();
+                                }
+                                continue;
+                            }
+
+                            const w = snapImg.naturalWidth;
+                            const h = snapImg.naturalHeight;
+                            const is5FrameSheet = w === 5 * T && h === T;
+                            const isSplatsSheet = item.file === 'splats.png' && h >= 2;
+
+                            const renderPass = p => {
+                                if (isDefaultParams(p)) return snapImg;
+                                const c = document.createElement('canvas');
+                                c.width = w;
+                                c.height = h;
+                                CanvasEngine.applyColorFilterToCanvas(snapImg, c.getContext('2d'), w, h, toFilterOpts(p));
+                                if (p.circleMask && item.file !== 'splats.png') {
+                                    CanvasEngine.applyCircleMask(c.getContext('2d'), w, h, { radius: p.circleRadius });
+                                }
+                                return c;
+                            };
+
+                            let out = State.liveExtraCanvases[item.file];
+                            if (!out || out.width !== w || out.height !== h) {
+                                out = document.createElement('canvas');
+                                out.width = w;
+                                out.height = h;
+                                State.liveExtraCanvases[item.file] = out;
+                            }
+                            const outCtx = out.getContext('2d');
+                            outCtx.clearRect(0, 0, w, h);
+                            if (is5FrameSheet) {
+                                outCtx.drawImage(renderPass(actP), 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                                outCtx.drawImage(renderPass(cdP), 4 * T, 0, T, T, 4 * T, 0, T, T);
+                            } else if (isSplatsSheet) {
+                                const halfH = Math.floor(h / 2);
+                                outCtx.drawImage(renderPass(actP), 0, 0, w, halfH, 0, 0, w, halfH);
+                                outCtx.drawImage(renderPass(cdP), 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                            } else {
+                                outCtx.drawImage(renderPass(actP), 0, 0);
+                            }
+                            pendingThumbFiles.push({ file: item.file, canvas: out });
+                        }
+
+                        if (pendingThumbFiles.length > 0) {
+                            for (const { file, canvas } of pendingThumbFiles) {
+                                paintLiveCanvasToSlot(file, canvas);
+                            }
+                        }
+                        if (isPreviewOpen) MapPreview.render();
+                        if ((isInspectMode || RecolorBar.isEditing) && !State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                            refreshPinnedRecolorInspect();
+                        }
+                    }
                 }
-                focusedOverlayId = patObj.id;
-                patternSubPopover.dataset.openPattern = patObj.id;
-                patternSubPopover.style.display = 'flex';
-                syncSightlineUI();
-                const r = anchorEl.getBoundingClientRect();
-                const popW = patternSubPopover.offsetWidth || 240;
-                const popH = patternSubPopover.offsetHeight || 132;
-                const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
-                const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
-                patternSubPopover.style.left = Math.round(left) + 'px';
-                patternSubPopover.style.top = Math.round(top) + 'px';
-            };
 
-            const ovModeGrid = el('div', {}, {
-                display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px'
-            });
-            const ovModeBtns = OVERLAY_PATTERNS.map(m => {
-                const led = el('span', { className: 'tp-led-dot' });
-                const swatch = el('span', {
-                    'data-pat-swatch': m.id,
-                    title: 'Click to customize ' + m.label + ' color, width & alpha'
-                }, {
-                    display: 'inline-block', width: '13px', height: '13px',
-                    borderRadius: '2px', border: '1px solid rgba(255,255,255,0.65)',
-                    backgroundColor: DEFAULT_OVERLAY_COLORS[m.id], flexShrink: '0',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.85)', cursor: 'pointer'
+                async function commitCurrent(closeAfter = false) {
+                    if (!activeTarget) return false;
+                    clearCurrentDraft();
+                    if (areParamsEqual(state, initialParams)) {
+                        activeTarget = null;
+                        State.liveExtraCanvases = {};
+                        initialParams = null;
+                        loadParams(DEFAULT_PARAMS);
+                        syncToolButtonStyle();
+                        redrawMainCanvas();
+                        refreshAnimHighlights();
+                        if (closeAfter) close();
+                        return false;
+                    }
+
+                    const savedTitle = activeTarget.title;
+                    const scopedCells = activeTarget.kind === 'cells' ? getScopedCells() : null;
+                    const pulsePayload = activeTarget.kind === 'cells'
+                    ? { cells: scopedCells }
+                    : { files: activeTarget.items.map(it => it.file) };
+                    const resetToOriginal = isDefaultParams();
+                    const savedParams = extractColorParams(state);
+
+                    if (activeTarget.kind === 'cells') {
+                        if (resetToOriginal) {
+                            scopedCells.forEach(([x, y]) => {
+                                State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
+                                State.clearCellRecolor(x, y);
+                            });
+                        } else {
+                            const T = Config.TILE_SIZE;
+                            const box = CanvasEngine.getBoundingBox(scopedCells);
+                            const bw = box.w * T;
+                            const bh = box.h * T;
+
+                            const cropSrc = document.createElement('canvas');
+                            cropSrc.width = bw;
+                            cropSrc.height = bh;
+                            cropSrc.getContext('2d').drawImage(activeTarget.unmodifiedComposite, box.minX * T, box.minY * T, bw, bh, 0, 0, bw, bh);
+
+                            const filtered = document.createElement('canvas');
+                            filtered.width = bw;
+                            filtered.height = bh;
+                            CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
+                            if (state.overlayMode && state.overlayMode !== 'none') {
+                                const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
+                                CanvasEngine.applyTileOverlay(filtered.getContext('2d'), bw, bh, {
+                                    mode: state.overlayMode,
+                                    color: state.overlayColor,
+                                    colors: state.overlayColors,
+                                    alpha: state.overlayAlpha,
+                                    alphas: state.overlayAlphas || null,
+                                    widths: state.overlayWidths || null,
+                                    dashes: state.overlayDashes || null,
+                                    thickness: state.overlayThickness,
+                                    outline: state.overlayOutline,
+                                    minX: box.minX,
+                                    minY: box.minY,
+                                    wallMaskImg
+                                });
+                            }
+                            if (state.circleMask) {
+                                const isMars = scopedCells.length === 4 && scopedCells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                                CanvasEngine.applyCircleMask(filtered.getContext('2d'), bw, bh, {
+                                    radius: state.circleRadius,
+                                    isMarsBall: isMars,
+                                    marsOrigin: isMars ? { x: (13 - box.minX) * T, y: (10 - box.minY) * T } : null
+                                });
+                            }
+
+                            const outCanvas = document.createElement('canvas');
+                            outCanvas.width = bw;
+                            outCanvas.height = bh;
+                            const outCtx = outCanvas.getContext('2d');
+                            scopedCells.forEach(([x, y]) => {
+                                const lx = (x - box.minX) * T;
+                                const ly = (y - box.minY) * T;
+                                outCtx.drawImage(filtered, lx, ly, T, T, lx, ly, T, T);
+                            });
+
+                            const dataUrl = outCanvas.toDataURL('image/png');
+                            const img = await ImageLoader.loadExternalCORS(dataUrl);
+                            if (img) CanvasEngine.registerCustomCellImage(dataUrl, img, box);
+                            scopedCells.forEach(([x, y]) => {
+                                State.cellAssignments[`${x},${y}`] = dataUrl;
+                                State.recolorMeta[`cell:${x},${y}`] = {
+                                    source: activeTarget.origSources.get(`${x},${y}`),
+                                    params: { ...savedParams }
+                                };
+                            });
+                        }
+                    } else if (activeTarget.kind === 'extra') {
+                        const scope = state.frameScope || 'all';
+                        for (const item of activeTarget.items) {
+                            if (activeTarget.excludedKeys?.has(item.file)) continue;
+                            const existing = activeTarget.scopeParams.get(item.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                            if (scope === 'active') existing.active = { ...savedParams };
+                            else if (scope === 'cooldown') existing.cooldown = { ...savedParams };
+                            else { existing.active = { ...savedParams }; existing.cooldown = { ...savedParams }; }
+
+                            if (isDefaultParams(existing.active) && isDefaultParams(existing.cooldown)) {
+                                State.extraAssignments[item.file] = activeTarget.origSources.get(item.file) ?? null;
+                                State.clearExtraRecolor(item.file);
+                            } else {
+                                const liveCanvas = State.liveExtraCanvases[item.file];
+                                if (liveCanvas) {
+                                    const finalUrl = liveCanvas.toDataURL('image/png');
+                                    await ImageLoader.loadExternalCORS(finalUrl);
+                                    State.extraAssignments[item.file] = finalUrl;
+                                }
+                                State.recolorMeta[`extra:${item.file}`] = {
+                                    source: activeTarget.origSources.get(item.file) ?? null,
+                                    activeParams: { ...existing.active },
+                                    cooldownParams: { ...existing.cooldown }
+                                };
+                            }
+                        }
+                    }
+
+                    clearLiveThumbCanvases();
+                    activeTarget = null;
+                    State.liveExtraCanvases = {};
+                    savedMetaSnapshot = null;
+                    loadParams(DEFAULT_PARAMS);
+                    syncToolButtonStyle();
+                    await syncAllUI(true);
+                    flashSavedFeedback(savedTitle, pulsePayload);
+                    if (closeAfter) close();
+                    return true;
+                }
+
+                async function revertCurrent() {
+                    if (!activeTarget) return;
+                    clearLiveThumbCanvases();
+                    State.liveExtraCanvases = {};
+                    if (activeTarget.kind === 'cells') {
+                        for (const [key, val] of activeTarget.prevAssignments.entries()) {
+                            State.cellAssignments[key] = val;
+                        }
+                        if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
+                        CanvasEngine.rebuildComposite();
+                        redrawMainCanvas();
+                        if (isPreviewOpen) MapPreview.render();
+                    } else if (activeTarget.kind === 'extra') {
+                        for (const item of activeTarget.items) {
+                            State.extraAssignments[item.file] = activeTarget.prevAssignments.get(item.file) ?? null;
+                        }
+                        if (savedMetaSnapshot) State.recolorMeta = JSON.parse(JSON.stringify(savedMetaSnapshot));
+                        refreshBottomBars();
+                        if (isPreviewOpen) {
+                            await MapPreview.refreshExtras();
+                            MapPreview.render();
+                        }
+                    }
+                }
+
+                function isSameTarget(a, b) {
+                    if (!a || !b || a.kind !== b.kind) return false;
+                    if (a.kind === 'cells') {
+                        if (a.cells.length !== b.cells.length) return false;
+                        const setA = new Set(a.cells.map(([x, y]) => `${x},${y}`));
+                        return b.cells.every(([x, y]) => setA.has(`${x},${y}`));
+                    }
+                    if ((a.initialScope || '') !== (b.initialScope || '')) return false;
+                    if (a.items.length !== b.items.length) return false;
+                    const setA = new Set(a.items.map(it => it.file));
+                    return b.items.every(it => setA.has(it.file));
+                }
+
+                async function openForTarget(nextTarget) {
+                    if (!nextTarget) return;
+                    if (isSameTarget(activeTarget, nextTarget)) {
+                        await commitCurrent(true);
+                        return;
+                    }
+                    if (StampMode.isActive) StampMode.exit();
+                    if (activeTarget) await commitCurrent(false);
+                    initialParams = null;
+                    savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
+                    isToolMode = true;
+
+                    if (nextTarget.kind === 'cells') {
+                        const prevAssignments = new Map();
+                        const origSources = new Map();
+                        const T = Config.TILE_SIZE;
+
+                        const firstCell = nextTarget.cells.at(0);
+                        const firstMeta = firstCell ? State.recolorMeta[`cell:${firstCell.at(0)},${firstCell.at(1)}`] : null;
+                        const isMars = nextTarget.cells.length === 4 && nextTarget.cells.every(([cx, cy]) => (cx === 12 || cx === 13) && (cy === 9 || cy === 10));
+                        const isPhysicsBall = isMars || nextTarget.cells.every(([cx, cy]) => (cx === 14 || cx === 15) && cy === 0);
+                        maskRadInput.min = isPhysicsBall ? '19' : '14';
+                        sightlineBtn.style.display = isPhysicsBall ? 'none' : 'inline-flex';
+                        const loadedParams = { ...DEFAULT_PARAMS, ...(firstMeta?.params || {}) };
+                        if (isPhysicsBall && loadedParams.circleRadius < 19) loadedParams.circleRadius = 19;
+                        if (isMars && !firstMeta?.params?.circleMask) loadedParams.circleRadius = 20;
+                        loadParams(loadedParams);
+                        initialParams = extractColorParams(state);
+
+                        const initialComposite = document.createElement('canvas');
+                        initialComposite.width = CanvasEngine.compositeCanvas.width;
+                        initialComposite.height = CanvasEngine.compositeCanvas.height;
+                        initialComposite.getContext('2d').drawImage(CanvasEngine.compositeCanvas, 0, 0);
+
+                        const unmodifiedComposite = document.createElement('canvas');
+                        unmodifiedComposite.width = initialComposite.width;
+                        unmodifiedComposite.height = initialComposite.height;
+                        const uCtx = unmodifiedComposite.getContext('2d');
+                        uCtx.drawImage(initialComposite, 0, 0);
+
+                        for (const [x, y] of nextTarget.cells) {
+                            const key = `${x},${y}`;
+                            const curVal = State.cellAssignments[key];
+                            prevAssignments.set(key, curVal);
+
+                            const meta = State.recolorMeta[`cell:${key}`];
+                            let origVal = meta ? meta.source : curVal;
+                            if (typeof origVal === 'number' && !State.packs[origVal]) {
+                                origVal = State.basePackIndex;
+                            }
+                            origSources.set(key, origVal);
+
+                            if (meta) {
+                                uCtx.clearRect(x * T, y * T, T, T);
+                                if (State.isCellCustom(origVal)) {
+                                    const cImg = await ImageLoader.loadExternalCORS(origVal);
+                                    if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                } else {
+                                    const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
+                                    if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                }
+                            }
+                        }
+
+                        activeTarget = { ...nextTarget, prevAssignments, origSources, unmodifiedComposite, initialComposite };
+                    } else {
+                        const prevAssignments = new Map();
+                        const origSources = new Map();
+                        const extraSnapshots = new Map();
+                        const initialUrls = new Map();
+                        const scopeParams = new Map();
+
+                        const getScopedFromMeta = meta => {
+                            if (!meta) return { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                            if (meta.activeParams || meta.cooldownParams) {
+                                return {
+                                    active: { ...DEFAULT_PARAMS, ...(meta.activeParams || {}) },
+                                    cooldown: { ...DEFAULT_PARAMS, ...(meta.cooldownParams || {}) }
+                                };
+                            }
+                            const legacy = { ...DEFAULT_PARAMS, ...(meta.params || {}) };
+                            return { active: { ...legacy }, cooldown: { ...legacy } };
+                        };
+
+                        for (const item of nextTarget.items) {
+                            const curVal = State.extraAssignments[item.file] ?? null;
+                            prevAssignments.set(item.file, curVal);
+                            const curRes = await ImageLoader.resolveExtraAssignment(item.file);
+                            initialUrls.set(item.file, curRes.url || '');
+
+                            const meta = State.recolorMeta[`extra:${item.file}`];
+                            const origVal = meta ? meta.source : curVal;
+                            origSources.set(item.file, origVal);
+                            scopeParams.set(item.file, getScopedFromMeta(meta));
+
+                            let origImg = null;
+                            if (origVal === null) {
+                                origImg = await ImageLoader.loadExternalCORS(`/images/${item.file}`);
+                            } else if (State.isCustomUrlAssignment(origVal)) {
+                                origImg = await ImageLoader.loadExternalCORS(origVal);
+                            } else if (State.packs[origVal]) {
+                                origImg = await ImageLoader.loadExtraImage(State.packs[origVal], item.file);
+                            }
+                            if (origImg) extraSnapshots.set(item.file, origImg);
+                        }
+
+                        const firstScoped = scopeParams.get(nextTarget.items[0]?.file) || { active: { ...DEFAULT_PARAMS }, cooldown: { ...DEFAULT_PARAMS } };
+                        const hasSplit = !areParamsEqual(firstScoped.active, firstScoped.cooldown);
+                        const initScope = nextTarget.initialScope || (hasSplit ? 'active' : 'all');
+                        const initParams = initScope === 'cooldown' ? firstScoped.cooldown : firstScoped.active;
+                        maskRadInput.min = '14';
+                        sightlineBtn.style.display = 'none';
+                        loadParams({ ...initParams, frameScope: initScope });
+                        initialParams = extractColorParams(state);
+                        activeTarget = { ...nextTarget, prevAssignments, origSources, extraSnapshots, initialUrls, scopeParams };
+                    }
+
+                    let hasMixedEdits = false;
+                    const mixedCells = [];
+                    const mixedFiles = new Set();
+                    if (nextTarget.kind === 'cells' && nextTarget.cells.length > 1) {
+                        const firstP = State.recolorMeta[`cell:${nextTarget.cells[0][0]},${nextTarget.cells[0][1]}`]?.params || DEFAULT_PARAMS;
+                        nextTarget.cells.forEach(([cx, cy]) => {
+                            const p = State.recolorMeta[`cell:${cx},${cy}`]?.params || DEFAULT_PARAMS;
+                            if (!areParamsEqual(firstP, p)) mixedCells.push([cx, cy]);
+                        });
+                        hasMixedEdits = mixedCells.length > 0;
+                    } else if (nextTarget.kind === 'extra' && nextTarget.items.length > 1) {
+                        const firstScoped = activeTarget.scopeParams.get(nextTarget.items[0].file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                        nextTarget.items.forEach(it => {
+                            const sc = activeTarget.scopeParams.get(it.file) || { active: DEFAULT_PARAMS, cooldown: DEFAULT_PARAMS };
+                            if (!areParamsEqual(firstScoped.active, sc.active) || !areParamsEqual(firstScoped.cooldown, sc.cooldown)) {
+                                mixedFiles.add(it.file);
+                            }
+                        });
+                        hasMixedEdits = mixedFiles.size > 0;
+                    }
+                    const mixedEntries = [];
+                    const recipeGroups = new Map();
+                    const addGroupedRecipe = (key, label, metaObj) => {
+                        const sig = JSON.stringify(metaObj?.params || { a: metaObj?.activeParams, c: metaObj?.cooldownParams });
+                        let grp = recipeGroups.get(sig);
+                        if (!grp) {
+                            grp = { keys: [], labels: [] };
+                            recipeGroups.set(sig, grp);
+                        }
+                        grp.keys.push(key);
+                        grp.labels.push(label);
+                    };
+
+                    if (nextTarget.kind === 'cells' && hasMixedEdits) {
+                        nextTarget.cells.forEach(([cx, cy]) => {
+                            const key = `${cx},${cy}`;
+                            const meta = State.recolorMeta[`cell:${key}`];
+                            if (meta) {
+                                const label = Config.SINGLE_TILE_NAMES[key] || `Tile (${cy + 1},${cx + 1})`;
+                                addGroupedRecipe(key, label, meta);
+                            }
+                        });
+                    } else if (nextTarget.kind === 'extra' && hasMixedEdits) {
+                        nextTarget.items.forEach(it => {
+                            const meta = State.recolorMeta[`extra:${it.file}`];
+                            if (meta) {
+                                addGroupedRecipe(it.file, it.label, meta);
+                            }
+                        });
+                    }
+
+                    for (const grp of recipeGroups.values()) {
+                        const combinedLabel = grp.labels.length === 1
+                        ? grp.labels[0]
+                        : `${grp.labels.length} items (${grp.labels.slice(0, 2).join(', ')}${grp.labels.length > 2 ? '…' : ''})`;
+                        mixedEntries.push({ keys: grp.keys, label: combinedLabel });
+                    }
+
+                    const totalTargetCount = nextTarget.kind === 'cells' ? nextTarget.cells.length : nextTarget.items.length;
+                    const totalEditedCount = Array.from(recipeGroups.values()).reduce((sum, g) => sum + g.keys.length, 0);
+                    const allItemsAlreadyEdited = totalEditedCount >= totalTargetCount;
+
+                    activeTarget.mixedCells = mixedCells;
+                    activeTarget.mixedFiles = mixedFiles;
+                    activeTarget.mixedEntries = mixedEntries;
+                    activeTarget.excludedKeys = allItemsAlreadyEdited
+                        ? new Set()
+                    : new Set(mixedEntries.flatMap(en => en.keys));
+                    syncMixedBadgeText();
+                    mixedEditBadge.style.display = hasMixedEdits ? 'inline-block' : 'none';
+                    if (hasMixedEdits) {
+                        mixedEditBadge.classList.remove('tp-mixed-badge-pop');
+                        void mixedEditBadge.offsetWidth;
+                        mixedEditBadge.classList.add('tp-mixed-badge-pop');
+                    }
+                    const isAnimSheetTarget = nextTarget.kind === 'extra' && nextTarget.items.every(it => it.file !== 'splats.png' && it.file !== 'gravitywell.png');
+                    const isSplatsTarget = nextTarget.kind === 'extra' && nextTarget.items.length === 1 && nextTarget.items[0].file === 'splats.png';
+                    const isFlagsGroup = nextTarget.kind === 'cells' && nextTarget.id === 'flags';
+                    syncScopeLabels(isFlagsGroup ? 'flags' : (isSplatsTarget ? 'splats' : 'anim'));
+                    frameScopeWrap.style.display = (((isAnimSheetTarget || isSplatsTarget) && !nextTarget.initialScope) || isFlagsGroup) ? 'inline-flex' : 'none';
+                    if (isFlagsGroup) {
+                        const row1P = State.recolorMeta['cell:13,1']?.params || DEFAULT_PARAMS;
+                        const row2P = State.recolorMeta['cell:13,2']?.params || DEFAULT_PARAMS;
+                        if (!areParamsEqual(row1P, row2P)) {
+                            loadParams({ ...row1P, frameScope: 'active' });
+                            initialParams = extractColorParams(state);
+                        }
+                    }
+
+                    const draftKey = getTargetDraftKey(nextTarget);
+                    const savedDraft = draftKey ? State.recolorDrafts[draftKey] : null;
+                    const hasRestoredDraft = Boolean(savedDraft && !areParamsEqual(savedDraft, initialParams));
+                    if (hasRestoredDraft) {
+                        loadParams(savedDraft);
+                    }
+
+                    targetBadge.textContent = activeTarget.title;
+                    if (bayWrap.style.display === 'none' || bayWrap.offsetHeight < 10) {
+                        animateBay(true);
+                    }
+                    if (nextTarget.kind === 'extra' && nextTarget.items.some(it => it.file === 'gravitywell.png')) {
+                        showWorkshopNotice('TagPro no longer renders gravitywell.png in-game — applying changes will upload a file with no visual effect (recolor the Gravity Well Center Tile in tiles.png instead).', null, 7000);
+                    }
+                    syncToolButtonStyle();
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    refreshPinnedRecolorInspect();
+                    if (hasRestoredDraft) {
+                        if (workshopNotice.dataset.isDraftBanner === 'true') {
+                            delete workshopNotice.dataset.isDraftBanner;
+                            workshopNotice.onclick = null;
+                            workshopNotice.style.display = 'none';
+                            if (workshopNoticeTimer) {
+                                clearTimeout(workshopNoticeTimer);
+                                workshopNoticeTimer = null;
+                            }
+                        }
+                        flashInfoToast('↺ Restored unsaved draft');
+                        renderLivePreview();
+                    }
+
+                    if (editPulseRaf) cancelAnimationFrame(editPulseRaf);
+                    if (activeTarget.kind === 'cells') {
+                        const tickEditPulse = () => {
+                            if (!activeTarget || activeTarget.kind !== 'cells') {
+                                editPulseRaf = null;
+                                return;
+                            }
+                            redrawMainCanvas();
+                            editPulseRaf = requestAnimationFrame(tickEditPulse);
+                        };
+                        editPulseRaf = requestAnimationFrame(tickEditPulse);
+                    }
+                }
+
+                let brushHue = 45;
+                let brushAnimTimer = null;
+
+                const makePaintbrushCursor = hue => {
+                    const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                    const c1 = `hsl(${hue}, 88%, 68%)`;
+                    const c2 = `hsl(${(hue + 55) % 360}, 88%, 62%)`;
+                    const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><path d="M18.3 2.7a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-3.4-3.4 9.2-9.2zM8.1 13.3l2.6 2.6c-.8 2.4-2.5 4.2-6.2 4.6 1.1-1.9 1.6-4.5 3.6-7.2z" fill="url(#g)" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+                    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
+                };
+
+                const TARGET_CURSOR = (() => {
+                    const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                    const svg = `<svg xmlns="${ns}" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#000" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="#ffd700" stroke-width="1.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="#ffd700"/></svg>`;
+                    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 12, zoom-in`;
+                })();
+
+                const applyCanvasCursors = targetCursor => {
+                    canvasWrap.style.cursor = targetCursor;
+                    document.querySelectorAll('.tp-anim-group-box, .tp-static-extra-box').forEach(box => {
+                        box.style.cursor = targetCursor;
+                    });
+                    MapPreview.canvas.style.cursor = targetCursor;
+                };
+
+                function syncToolButtonStyle() {
+                    const isArmed = isToolMode && !activeTarget;
+                    const isEditing = Boolean(activeTarget);
+
+                    recolorToolBtn.classList.toggle('tp-recolor-armed', isArmed);
+                    recolorArmPrompt.style.display = isArmed ? 'block' : 'none';
+                    syncModeLightStrip();
+                    recolorLed.classList.remove('is-amber', 'is-cyan');
+                    if (isArmed) {
+                        recolorLed.classList.add('is-cyan');
+                        recolorToolBtn.title = 'Recolor Tool Armed: Click any tile or group to recolor (Esc to cancel)';
+                        UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'armed' });
+                    } else if (isEditing) {
+                        recolorLed.classList.add('is-cyan');
+                        recolorToolBtn.title = 'Recolor Tool Active: Click Done or toggle to finish';
+                        UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'active' });
+                    } else {
+                        recolorToolBtn.title = 'Recolor Tool [R] (or Right-Click anywhere)';
+                        UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
+                    }
+
+                    if (isEditing) {
+                        undoBtn.disabled = true;
+                        redoBtn.disabled = true;
+                    } else {
+                        syncUndoRedoButtons();
+                    }
+
+                    const altCloneActive = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
+
+                    if (isToolMode && !StampMode.isActive) {
+                        applyCanvasCursors(makePaintbrushCursor(brushHue));
+                        if (!brushAnimTimer) {
+                            brushAnimTimer = setInterval(() => {
+                                brushHue = (brushHue + 6) % 360;
+                                applyCanvasCursors(makePaintbrushCursor(brushHue));
+                            }, 120);
+                        }
+                    } else {
+                        if (brushAnimTimer) {
+                            clearInterval(brushAnimTimer);
+                            brushAnimTimer = null;
+                        }
+                        const targetCursor = (StampMode.isActive || altCloneActive)
+                        ? StampMode.cursor
+                        : (isInspectMode ? TARGET_CURSOR : 'pointer');
+                        applyCanvasCursors(targetCursor);
+                    }
+                }
+
+                function close() {
+                    if (scopePulseTimer) { clearTimeout(scopePulseTimer); scopePulseTimer = null; }
+                    scopePulseActive = false;
+
+                    if (editPulseRaf) {
+                        cancelAnimationFrame(editPulseRaf);
+                        editPulseRaf = null;
+                    }
+                    clearLiveThumbCanvases();
+                    activeTarget = null;
+                    State.liveExtraCanvases = {};
+                    isToolMode = false;
+                    syncToolButtonStyle();
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                    loadParams(DEFAULT_PARAMS);
+                    closeMixedPopover();
+                    closeTintPopover();
+                    closeSightlinePopover();
+                    saveToast.style.opacity = '0';
+                    saveToast.style.display = 'none';
+                    mixedEditBadge.style.display = 'none';
+                    frameScopeWrap.style.display = 'none';
+                    animateBay(false);
+                    if (!State.hoveredCell && !State.hoveredAnimInfo && !State.previewHoveredTarget) {
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                    }
+                }
+
+                revertOpenBtn.addEventListener('click', async () => {
+                    if (!initialParams) return;
+                    loadParams({ ...initialParams, frameScope: state.frameScope });
+                    persistDraft(true);
+                    await renderLivePreview();
                 });
 
-                const innerRow = el('span', { className: 'tp-btn-inner' }, {
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between',
-                    width: '100%', gap: '4px', pointerEvents: 'auto'
-                }, [
-                    el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: '0', pointerEvents: 'none' }, [led, el('span', { text: m.label })]),
-                    swatch
-                ]);
+                resetSlidersBtn.addEventListener('click', async () => {
+                    loadParams(DEFAULT_PARAMS);
+                    persistDraft(true);
+                    await renderLivePreview();
+                });
+                const OVERLAY_PATTERNS = [
+                    { id: 'grid', bit: 1, label: 'Border □' },
+                    { id: 'cross', bit: 2, label: 'Cross +' },
+                    { id: 'diag', bit: 4, label: 'Diag ×' },
+                    { id: 'deg30', bit: 16, label: '30° ✳' },
+                    { id: 'dots', bit: 8, label: 'Dots ⁘' }
+                ];
 
-                const b = el('button', {
+                const maskToOverlayMode = mask => {
+                    const parts = OVERLAY_PATTERNS.filter(p => mask & p.bit).map(p => p.id);
+                    return parts.length ? parts.join('+') : 'none';
+                };
+
+                const sightlineLed = el('span', { className: 'tp-led-dot' });
+                const sightlineLbl = el('span', { text: 'Sightlines ▾' });
+                const sightlineBtn = el('button', {
                     type: 'button',
                     className: 'tp-btn',
-                    title: 'Click to toggle ' + m.label + ' • Click swatch (or right-click) for Color / Width / Alpha'
+                    title: 'Mix & match procedural alignment sightlines with per-pattern colors • Right-click to clear'
                 }, {
-                    padding: '4px 6px', fontSize: '10.5px', fontWeight: '700', width: '100%'
-                }, [innerRow]);
+                    height: '24px', padding: '0 8px', fontSize: '11px', fontWeight: '700',
+                    display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: '0', outline: 'none'
+                }, [sightlineLed, sightlineLbl]);
 
-                swatch.addEventListener('pointerdown', e => e.stopPropagation());
-                swatch.addEventListener('click', e => {
-                    e.stopPropagation();
-                    openPatternSubPopover(m, b);
+                const sightlinePopover = el('div', { 'data-tp-popover': 'true' }, {
+                    display: 'none',
+                    position: 'fixed',
+                    backgroundColor: '#171b22',
+                    border: '1px solid #00e5ff',
+                    borderRadius: '6px',
+                    padding: '9px 11px',
+                    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.9)',
+                    zIndex: '10006',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    width: '316px'
+                });
+                document.body.appendChild(sightlinePopover);
+
+                const patternSubPopover = el('div', { 'data-tp-popover': 'true' }, {
+                    display: 'none',
+                    position: 'fixed',
+                    backgroundColor: '#12161d',
+                    border: '1px solid #ffd166',
+                    borderRadius: '6px',
+                    padding: '8px 10px',
+                    boxShadow: '0 12px 30px rgba(0, 0, 0, 0.95)',
+                    zIndex: '10007',
+                    flexDirection: 'column',
+                    gap: '7px',
+                    width: '240px'
+                });
+                document.body.appendChild(patternSubPopover);
+
+                const closePatternSubPopover = () => {
+                    patternSubPopover.style.display = 'none';
+                    patternSubPopover.dataset.openPattern = '';
+                    syncSightlineUI();
+                };
+
+                const closeSightlinePopover = () => {
+                    closePatternSubPopover();
+                    sightlinePopover.style.display = 'none';
+                };
+                const onDocClickCloseSightline = e => {
+                    if (patternSubPopover.style.display !== 'none' && !patternSubPopover.contains(e.target) && !e.target.closest?.('[data-pat-swatch]')) {
+                        closePatternSubPopover();
+                    }
+                    if (sightlinePopover.style.display !== 'none' && !sightlinePopover.contains(e.target) && !patternSubPopover.contains(e.target) && !sightlineBtn.contains(e.target)) {
+                        closeSightlinePopover();
+                    }
+                };
+                document.addEventListener('pointerdown', onDocClickCloseSightline, true);
+
+                const LINKED_PATTERN_IDS = ['grid', 'cross', 'diag', 'dots'];
+                let isOverlayColorLinked = true;
+                let focusedOverlayId = 'grid';
+
+                const syncSightlineUI = () => {
+                    const mask = CanvasEngine.parseOverlayMask(state.overlayMode);
+                    const active = mask > 0;
+                    const cyanRecessShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 0 0 14px rgba(0, 229, 255, 0.36), inset -1px -1px 0 rgba(128, 246, 255, 0.28), 0 0 8px rgba(0, 229, 255, 0.24)';
+                    const applyCyanLatchStyle = (targetBtn, isLit, extraRing = '') => {
+                        targetBtn.style.borderTopColor = isLit ? '#090d11' : '';
+                        targetBtn.style.borderLeftColor = isLit ? '#090d11' : '';
+                        targetBtn.style.borderRightColor = isLit ? '#4ea8b8' : '';
+                        targetBtn.style.borderBottomColor = isLit ? '#4ea8b8' : '';
+                        targetBtn.style.color = isLit ? '#9af8ff' : '#cbd5e1';
+                        targetBtn.style.backgroundColor = isLit ? '#102730' : '';
+                        targetBtn.style.backgroundImage = isLit ? 'linear-gradient(155deg, #0d2028 0%, #163642 100%)' : '';
+                        targetBtn.style.textShadow = isLit ? '0 0 8px rgba(0, 229, 255, 0.55)' : '';
+                        targetBtn.style.boxShadow = extraRing
+                            ? (isLit ? `${cyanRecessShadow}, ${extraRing}` : extraRing)
+                        : (isLit ? cyanRecessShadow : '');
+                    };
+
+                    sightlineBtn.classList.toggle('tp-btn-latched', active);
+                    sightlineLed.classList.toggle('is-cyan', active);
+                    applyCyanLatchStyle(sightlineBtn, active);
+
+                    const activePats = OVERLAY_PATTERNS.filter(p => mask & p.bit);
+                    sightlineLbl.textContent = activePats.length === 1
+                        ? (activePats[0].label + ' ▾')
+                    : (activePats.length > 1 ? ('Sightlines (' + activePats.length + ') ▾') : 'Sightlines ▾');
+
+                    ovLinkBtn.classList.toggle('tp-btn-latched', isOverlayColorLinked);
+                    ovLinkLed.classList.toggle('is-cyan', isOverlayColorLinked);
+                    applyCyanLatchStyle(ovLinkBtn, isOverlayColorLinked);
+
+                    ovOutlineBtn.classList.toggle('tp-btn-latched', Boolean(state.overlayOutline));
+                    ovOutlineLed.classList.toggle('is-cyan', Boolean(state.overlayOutline));
+                    applyCyanLatchStyle(ovOutlineBtn, Boolean(state.overlayOutline));
+
+                    if (typeof syncSubPopoverFields === 'function') syncSubPopoverFields();
+
+                    const openPatId = patternSubPopover.dataset.openPattern || '';
+                    ovModeBtns.forEach(({ id, bit, btn, led, swatch }) => {
+                        const isOn = Boolean(mask & bit);
+                        const isSubOpen = openPatId === id;
+                        const col = (state.overlayColors && state.overlayColors[id]) || DEFAULT_OVERLAY_COLORS[id] || '#8c96a8';
+                        swatch.style.backgroundColor = col;
+                        btn.classList.toggle('tp-btn-latched', isOn);
+                        led.classList.toggle('is-cyan', isOn);
+                        applyCyanLatchStyle(btn, isOn, isSubOpen ? '0 0 0 1px #ffd166' : '');
+                        if (isSubOpen) btn.style.borderColor = '#ffd166';
+                    });
+                };
+
+                const subTitleEl = el('span', { text: 'Pattern' }, {
+                    fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.5px', color: '#ffd166'
+                });
+                const subLinkedNote = el('span', { text: 'Linked' }, {
+                    fontSize: '9.5px', fontWeight: '700', color: '#80f6ff',
+                    backgroundColor: '#132830', border: '1px solid #2b6777', borderRadius: '3px', padding: '0 5px'
+                });
+                let pickerHsv = { h: 218, s: 0.17, v: 0.66 };
+                const svThumb = el('div', {}, {
+                    position: 'absolute', width: '10px', height: '10px', borderRadius: '50%',
+                    border: '1.5px solid #fff', boxShadow: '0 0 0 1px #000, 0 1px 3px rgba(0,0,0,0.9)',
+                    transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '17%', top: '34%'
+                });
+                const svSquare = el('div', {}, {
+                    position: 'relative', width: '100%', height: '86px', borderRadius: '4px',
+                    backgroundColor: 'hsl(218, 100%, 50%)',
+                    backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)',
+                    border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'crosshair', touchAction: 'none'
+                }, [svThumb]);
+
+                const hueThumb = el('div', {}, {
+                    position: 'absolute', top: '50%', width: '8px', height: '13px', borderRadius: '2px',
+                    backgroundColor: '#fff', border: '1px solid #000', boxShadow: '0 1px 3px rgba(0,0,0,0.9)',
+                    transform: 'translate(-50%, -50%)', pointerEvents: 'none', left: '60%'
+                });
+                const hueStrip = el('div', {}, {
+                    position: 'relative', width: '100%', height: '10px', borderRadius: '4px',
+                    background: 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)',
+                    border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
+                }, [hueThumb]);
+
+                const subColorPreview = el('div', {}, {
+                    width: '22px', height: '20px', borderRadius: '3px', backgroundColor: '#8c96a8',
+                    border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
+                });
+                const subHexInput = el('input', { type: 'text', className: 'tp-input', value: '#8C96A8', maxLength: 7 }, {
+                    width: '74px', padding: '2px 6px', fontSize: '11px',
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace", fontWeight: '700'
+                });
+                const eyeDropBtn = typeof window.EyeDropper === 'function' ? el('button', {
+                    type: 'button', className: 'tp-btn', text: '💉', title: 'Sample color from screen'
+                }, { padding: '2px 6px', fontSize: '11px', lineHeight: '1' }) : null;
+                const subResetBtn = el('button', {
+                    type: 'button', className: 'tp-btn', text: 'Reset',
+                    title: 'Reset this pattern color, width, and alpha to defaults'
+                }, { padding: '1px 6px', fontSize: '10px', marginLeft: 'auto' });
+
+                const applyPatternProp = (patId, propKey, val) => {
+                    const targets = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(patId)) ? LINKED_PATTERN_IDS : [patId];
+                    for (const tid of targets) {
+                        if (propKey === 'color') state.overlayColors[tid] = val;
+                        else if (propKey === 'width') state.overlayWidths[tid] = val;
+                        else if (propKey === 'alpha') state.overlayAlphas[tid] = val;
+                        else if (propKey === 'dash') state.overlayDashes[tid] = val;
+                    }
+                    if (propKey === 'color') state.overlayColor = val;
+                    else if (propKey === 'width') state.overlayThickness = val;
+                    else if (propKey === 'alpha') state.overlayAlpha = val;
+
+                    const patObj = OVERLAY_PATTERNS.find(p => p.id === patId);
+                    if (patObj) {
+                        const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
+                        if (!(curMask & patObj.bit)) state.overlayMode = maskToOverlayMode(curMask | patObj.bit);
+                    }
+                    syncSightlineUI();
+                    scheduleLivePreview();
+                };
+
+                const updateInlinePickerVisuals = hex => {
+                    svSquare.style.backgroundColor = `hsl(${Math.round(pickerHsv.h)}, 100%, 50%)`;
+                    svThumb.style.left = `${(pickerHsv.s * 100).toFixed(1)}%`;
+                    svThumb.style.top = `${((1 - pickerHsv.v) * 100).toFixed(1)}%`;
+                    hueThumb.style.left = `${((pickerHsv.h / 360) * 100).toFixed(1)}%`;
+                    subColorPreview.style.backgroundColor = hex;
+                    if (document.activeElement !== subHexInput) subHexInput.value = hex.toUpperCase();
+                };
+
+                const commitInlineHsv = () => {
+                    const hex = hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v);
+                    updateInlinePickerVisuals(hex);
+                    applyPatternProp(focusedOverlayId, 'color', hex);
+                };
+
+                const bindDragPad = (padEl, onMove) => {
+                    let dragging = false;
+                    padEl.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault(); e.stopPropagation();
+                        dragging = true;
+                        padEl.setPointerCapture(e.pointerId);
+                        onMove(e);
+                    });
+                    padEl.addEventListener('pointermove', e => { if (dragging) onMove(e); });
+                    const stop = e => {
+                        if (!dragging) return;
+                        if (e?.pointerId !== undefined && padEl.hasPointerCapture?.(e.pointerId)) padEl.releasePointerCapture(e.pointerId);
+                        dragging = false;
+                    };
+                    padEl.addEventListener('pointerup', stop);
+                    padEl.addEventListener('pointercancel', stop);
+                };
+
+                bindDragPad(svSquare, e => {
+                    const r = svSquare.getBoundingClientRect();
+                    pickerHsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+                    pickerHsv.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+                    commitInlineHsv();
+                });
+                bindDragPad(hueStrip, e => {
+                    const r = hueStrip.getBoundingClientRect();
+                    pickerHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
+                    commitInlineHsv();
                 });
 
-                b.addEventListener('click', () => {
-                    const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
-                    const nextMask = curMask ^ m.bit;
-                    if (nextMask & m.bit) focusedOverlayId = m.id;
-                    else if (nextMask > 0) {
-                        const nextActive = OVERLAY_PATTERNS.find(p => nextMask & p.bit);
-                        if (nextActive) focusedOverlayId = nextActive.id;
+                subHexInput.addEventListener('change', () => {
+                    let raw = subHexInput.value.trim();
+                    if (!raw.startsWith('#')) raw = '#' + raw;
+                    if (/^#[0-9a-fA-F]{6}$/.test(raw)) {
+                        pickerHsv = hexToHsv(raw);
+                        commitInlineHsv();
+                    } else {
+                        const cur = (state.overlayColors && state.overlayColors[focusedOverlayId]) || '#8c96a8';
+                        subHexInput.value = cur.toUpperCase();
                     }
-                    state.overlayMode = maskToOverlayMode(nextMask);
+                });
+                if (eyeDropBtn) {
+                    eyeDropBtn.addEventListener('click', async e => {
+                        e.stopPropagation();
+                        try {
+                            const res = await new window.EyeDropper().open();
+                            if (res?.sRGBHex) {
+                                pickerHsv = hexToHsv(res.sRGBHex);
+                                commitInlineHsv();
+                            }
+                        } catch (_) {}
+                    });
+                }
+
+                const openPatternSubPopover = (patObj, anchorEl) => {
+                    if (patternSubPopover.style.display !== 'none' && patternSubPopover.dataset.openPattern === patObj.id) {
+                        closePatternSubPopover();
+                        return;
+                    }
+                    focusedOverlayId = patObj.id;
+                    patternSubPopover.dataset.openPattern = patObj.id;
+                    patternSubPopover.style.display = 'flex';
+                    syncSightlineUI();
+                    const r = anchorEl.getBoundingClientRect();
+                    const popW = patternSubPopover.offsetWidth || 240;
+                    const popH = patternSubPopover.offsetHeight || 132;
+                    const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
+                    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.left + r.width / 2 - popW / 2));
+                    patternSubPopover.style.left = Math.round(left) + 'px';
+                    patternSubPopover.style.top = Math.round(top) + 'px';
+                };
+
+                const ovModeGrid = el('div', {}, {
+                    display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px'
+                });
+                const ovModeBtns = OVERLAY_PATTERNS.map(m => {
+                    const led = el('span', { className: 'tp-led-dot' });
+                    const swatch = el('span', {
+                        'data-pat-swatch': m.id,
+                        title: 'Click to customize ' + m.label + ' color, width & alpha'
+                    }, {
+                        display: 'inline-block', width: '13px', height: '13px',
+                        borderRadius: '2px', border: '1px solid rgba(255,255,255,0.65)',
+                        backgroundColor: DEFAULT_OVERLAY_COLORS[m.id], flexShrink: '0',
+                        boxShadow: '0 1px 2px rgba(0,0,0,0.85)', cursor: 'pointer'
+                    });
+
+                    const innerRow = el('span', { className: 'tp-btn-inner' }, {
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between',
+                        width: '100%', gap: '4px', pointerEvents: 'auto'
+                    }, [
+                        el('span', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: '0', pointerEvents: 'none' }, [led, el('span', { text: m.label })]),
+                        swatch
+                    ]);
+
+                    const b = el('button', {
+                        type: 'button',
+                        className: 'tp-btn',
+                        title: 'Click to toggle ' + m.label + ' • Click swatch (or right-click) for Color / Width / Alpha'
+                    }, {
+                        padding: '4px 6px', fontSize: '10.5px', fontWeight: '700', width: '100%'
+                    }, [innerRow]);
+
+                    swatch.addEventListener('pointerdown', e => e.stopPropagation());
+                    swatch.addEventListener('click', e => {
+                        e.stopPropagation();
+                        openPatternSubPopover(m, b);
+                    });
+
+                    b.addEventListener('click', () => {
+                        const curMask = CanvasEngine.parseOverlayMask(state.overlayMode);
+                        const nextMask = curMask ^ m.bit;
+                        if (nextMask & m.bit) focusedOverlayId = m.id;
+                        else if (nextMask > 0) {
+                            const nextActive = OVERLAY_PATTERNS.find(p => nextMask & p.bit);
+                            if (nextActive) focusedOverlayId = nextActive.id;
+                        }
+                        state.overlayMode = maskToOverlayMode(nextMask);
+                        syncSightlineUI();
+                        scheduleLivePreview();
+                    });
+                    b.addEventListener('contextmenu', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openPatternSubPopover(m, b);
+                    });
+
+                    ovModeGrid.appendChild(b);
+                    return { id: m.id, bit: m.bit, btn: b, led, swatch };
+                });
+
+                const ovLinkLed = el('span', { className: 'tp-led-dot is-cyan' });
+                const ovLinkBtn = el('button', {
+                    type: 'button', className: 'tp-btn tp-btn-latched',
+                    title: 'Link Border, Cross, Diag & Dots colors together (30° stays independent)'
+                }, {
+                    height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
+                    display: 'inline-flex', alignItems: 'center', gap: '4px'
+                }, [ovLinkLed, el('span', { text: 'Link' })]);
+                ovLinkBtn.addEventListener('click', () => {
+                    isOverlayColorLinked = !isOverlayColorLinked;
+                    if (isOverlayColorLinked) {
+                        const refId = LINKED_PATTERN_IDS.includes(focusedOverlayId) ? focusedOverlayId : 'grid';
+                        const sharedCol = state.overlayColors[refId] || '#8c96a8';
+                        const sharedAlpha = state.overlayAlphas[refId] ?? 38;
+                        const sharedWidth = state.overlayWidths[refId] ?? 1;
+                        for (const lid of LINKED_PATTERN_IDS) {
+                            state.overlayColors[lid] = sharedCol;
+                            state.overlayAlphas[lid] = sharedAlpha;
+                            state.overlayWidths[lid] = sharedWidth;
+                        }
+                        state.overlayAlpha = sharedAlpha;
+                        state.overlayThickness = sharedWidth;
+                        scheduleLivePreview();
+                    }
+                    syncSightlineUI();
+                });
+
+                const ovOutlineLed = el('span', { className: 'tp-led-dot' });
+                const ovOutlineBtn = el('button', {
+                    type: 'button', className: 'tp-btn', title: 'Add a 1px dark contrast outline behind lines so they stay readable on any floor'
+                }, {
+                    height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
+                    display: 'inline-flex', alignItems: 'center', gap: '4px'
+                }, [ovOutlineLed, el('span', { text: 'Outline' })]);
+                ovOutlineBtn.addEventListener('click', () => {
+                    state.overlayOutline = !state.overlayOutline;
+                    if (state.overlayOutline && !CanvasEngine.parseOverlayMask(state.overlayMode)) state.overlayMode = 'grid';
                     syncSightlineUI();
                     scheduleLivePreview();
                 });
-                b.addEventListener('contextmenu', e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openPatternSubPopover(m, b);
+
+                const ovThickFader = makeFader(0.5, 3, 0.5, 'px', () => state.overlayWidths[focusedOverlayId] ?? state.overlayThickness, v => {
+                    applyPatternProp(focusedOverlayId, 'width', v);
+                });
+                ovThickFader.track.style.minWidth = '60px';
+                ovThickFader.valSpan.style.width = '40px';
+
+                const ovAlphaFader = makeFader(5, 100, 1, '%', () => state.overlayAlphas[focusedOverlayId] ?? state.overlayAlpha, v => {
+                    applyPatternProp(focusedOverlayId, 'alpha', v);
+                });
+                ovAlphaFader.track.style.minWidth = '60px';
+                ovAlphaFader.valSpan.style.width = '40px';
+
+                const ovDashLed = el('span', { className: 'tp-led-dot' });
+                const ovDashBtn = el('button', {
+                    type: 'button', className: 'tp-btn',
+                    title: 'Toggle dotted line style for this mask'
+                }, {
+                    height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
+                    display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0'
+                }, [ovDashLed, el('span', { text: 'Dotted' })]);
+
+                const ovDashFader = makeFader(5, 100, 5, '%', () => (state.overlayDashes[focusedOverlayId] || 50), v => {
+                    applyPatternProp(focusedOverlayId, 'dash', v);
+                });
+                ovDashFader.track.style.minWidth = '48px';
+                ovDashFader.valSpan.style.width = '38px';
+
+                ovDashBtn.addEventListener('click', () => {
+                    const isCurDotted = (state.overlayDashes[focusedOverlayId] || 0) > 0;
+                    applyPatternProp(focusedOverlayId, 'dash', isCurDotted ? 0 : 50);
                 });
 
-                ovModeGrid.appendChild(b);
-                return { id: m.id, bit: m.bit, btn: b, led, swatch };
-            });
+                const ovDashRow = el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                    ovDashBtn,
+                    ovDashFader.track,
+                    ovDashFader.valSpan
+                ]);
 
-            const ovLinkLed = el('span', { className: 'tp-led-dot is-cyan' });
-            const ovLinkBtn = el('button', {
-                type: 'button', className: 'tp-btn tp-btn-latched',
-                title: 'Link Border, Cross, Diag & Dots colors together (30° stays independent)'
-            }, {
-                height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
-                display: 'inline-flex', alignItems: 'center', gap: '4px'
-            }, [ovLinkLed, el('span', { text: 'Link' })]);
-            ovLinkBtn.addEventListener('click', () => {
-                isOverlayColorLinked = !isOverlayColorLinked;
-                if (isOverlayColorLinked) {
-                    const refId = LINKED_PATTERN_IDS.includes(focusedOverlayId) ? focusedOverlayId : 'grid';
-                    const sharedCol = state.overlayColors[refId] || '#8c96a8';
-                    const sharedAlpha = state.overlayAlphas[refId] ?? 38;
-                    const sharedWidth = state.overlayWidths[refId] ?? 1;
-                    for (const lid of LINKED_PATTERN_IDS) {
-                        state.overlayColors[lid] = sharedCol;
-                        state.overlayAlphas[lid] = sharedAlpha;
-                        state.overlayWidths[lid] = sharedWidth;
+                subResetBtn.addEventListener('click', () => {
+                    applyPatternProp(focusedOverlayId, 'color', DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8');
+                    applyPatternProp(focusedOverlayId, 'width', 1);
+                    applyPatternProp(focusedOverlayId, 'alpha', 38);
+                    applyPatternProp(focusedOverlayId, 'dash', 0);
+                });
+
+                function syncSubPopoverFields() {
+                    const focusedObj = OVERLAY_PATTERNS.find(p => p.id === focusedOverlayId);
+                    subTitleEl.textContent = (focusedObj?.label || 'Pattern') + ' Settings';
+                    subLinkedNote.style.display = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(focusedOverlayId)) ? 'inline-block' : 'none';
+                    const fCol = (state.overlayColors && state.overlayColors[focusedOverlayId]) || DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8';
+                    if (hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v).toLowerCase() !== fCol.toLowerCase()) {
+                        pickerHsv = hexToHsv(fCol);
                     }
-                    state.overlayAlpha = sharedAlpha;
-                    state.overlayThickness = sharedWidth;
-                    scheduleLivePreview();
+                    updateInlinePickerVisuals(fCol);
+                    ovThickFader.sync(true);
+                    ovAlphaFader.sync(true);
+                    const isDots = focusedOverlayId === 'dots';
+                    ovDashRow.style.display = isDots ? 'none' : 'flex';
+                    const dashVal = state.overlayDashes[focusedOverlayId] || 0;
+                    const isDotted = dashVal > 0;
+                    ovDashBtn.classList.toggle('tp-btn-latched', isDotted);
+                    ovDashLed.classList.toggle('is-cyan', isDotted);
+                    ovDashBtn.style.color = isDotted ? '#80f6ff' : '#cbd5e1';
+                    ovDashBtn.style.backgroundColor = isDotted ? '#132830' : '';
+                    ovDashFader.sync(isDotted);
                 }
-                syncSightlineUI();
-            });
 
-            const ovOutlineLed = el('span', { className: 'tp-led-dot' });
-            const ovOutlineBtn = el('button', {
-                type: 'button', className: 'tp-btn', title: 'Add a 1px dark contrast outline behind lines so they stay readable on any floor'
-            }, {
-                height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
-                display: 'inline-flex', alignItems: 'center', gap: '4px'
-            }, [ovOutlineLed, el('span', { text: 'Outline' })]);
-            ovOutlineBtn.addEventListener('click', () => {
-                state.overlayOutline = !state.overlayOutline;
-                if (state.overlayOutline && !CanvasEngine.parseOverlayMask(state.overlayMode)) state.overlayMode = 'grid';
-                syncSightlineUI();
-                scheduleLivePreview();
-            });
+                patternSubPopover.append(
+                    el('div', {}, {
+                        display: 'flex', alignItems: 'center', gap: '6px',
+                        borderBottom: '1px solid #2b3240', paddingBottom: '4px'
+                    }, [subTitleEl, subLinkedNote, subResetBtn]),
+                    svSquare,
+                    hueStrip,
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
+                        subColorPreview,
+                        subHexInput,
+                        eyeDropBtn
+                    ]),
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
+                        el('span', { text: 'Width:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
+                        ovThickFader.track,
+                        ovThickFader.valSpan
+                    ]),
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
+                        el('span', { text: 'Alpha:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
+                        ovAlphaFader.track,
+                        ovAlphaFader.valSpan
+                    ]),
+                    ovDashRow
+                );
 
-            const ovThickFader = makeFader(0.5, 3, 0.5, 'px', () => state.overlayWidths[focusedOverlayId] ?? state.overlayThickness, v => {
-                applyPatternProp(focusedOverlayId, 'width', v);
-            });
-            ovThickFader.track.style.minWidth = '60px';
-            ovThickFader.valSpan.style.width = '40px';
-
-            const ovAlphaFader = makeFader(5, 100, 1, '%', () => state.overlayAlphas[focusedOverlayId] ?? state.overlayAlpha, v => {
-                applyPatternProp(focusedOverlayId, 'alpha', v);
-            });
-            ovAlphaFader.track.style.minWidth = '60px';
-            ovAlphaFader.valSpan.style.width = '40px';
-
-            const ovDashLed = el('span', { className: 'tp-led-dot' });
-            const ovDashBtn = el('button', {
-                type: 'button', className: 'tp-btn',
-                title: 'Toggle dotted line style for this mask'
-            }, {
-                height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
-                display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0'
-            }, [ovDashLed, el('span', { text: 'Dotted' })]);
-
-            const ovDashFader = makeFader(5, 100, 5, '%', () => (state.overlayDashes[focusedOverlayId] || 50), v => {
-                applyPatternProp(focusedOverlayId, 'dash', v);
-            });
-            ovDashFader.track.style.minWidth = '48px';
-            ovDashFader.valSpan.style.width = '38px';
-
-            ovDashBtn.addEventListener('click', () => {
-                const isCurDotted = (state.overlayDashes[focusedOverlayId] || 0) > 0;
-                applyPatternProp(focusedOverlayId, 'dash', isCurDotted ? 0 : 50);
-            });
-
-            const ovDashRow = el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
-                ovDashBtn,
-                ovDashFader.track,
-                ovDashFader.valSpan
-            ]);
-
-            subResetBtn.addEventListener('click', () => {
-                applyPatternProp(focusedOverlayId, 'color', DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8');
-                applyPatternProp(focusedOverlayId, 'width', 1);
-                applyPatternProp(focusedOverlayId, 'alpha', 38);
-                applyPatternProp(focusedOverlayId, 'dash', 0);
-            });
-
-            function syncSubPopoverFields() {
-                const focusedObj = OVERLAY_PATTERNS.find(p => p.id === focusedOverlayId);
-                subTitleEl.textContent = (focusedObj?.label || 'Pattern') + ' Settings';
-                subLinkedNote.style.display = (isOverlayColorLinked && LINKED_PATTERN_IDS.includes(focusedOverlayId)) ? 'inline-block' : 'none';
-                const fCol = (state.overlayColors && state.overlayColors[focusedOverlayId]) || DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8';
-                if (hsvToHex(pickerHsv.h, pickerHsv.s, pickerHsv.v).toLowerCase() !== fCol.toLowerCase()) {
-                    pickerHsv = hexToHsv(fCol);
-                }
-                updateInlinePickerVisuals(fCol);
-                ovThickFader.sync(true);
-                ovAlphaFader.sync(true);
-                const isDots = focusedOverlayId === 'dots';
-                ovDashRow.style.display = isDots ? 'none' : 'flex';
-                const dashVal = state.overlayDashes[focusedOverlayId] || 0;
-                const isDotted = dashVal > 0;
-                ovDashBtn.classList.toggle('tp-btn-latched', isDotted);
-                ovDashLed.classList.toggle('is-cyan', isDotted);
-                ovDashBtn.style.color = isDotted ? '#80f6ff' : '#cbd5e1';
-                ovDashBtn.style.backgroundColor = isDotted ? '#132830' : '';
-                ovDashFader.sync(isDotted);
-            }
-
-            patternSubPopover.append(
-                el('div', {}, {
-                    display: 'flex', alignItems: 'center', gap: '6px',
-                    borderBottom: '1px solid #2b3240', paddingBottom: '4px'
-                }, [subTitleEl, subLinkedNote, subResetBtn]),
-                svSquare,
-                hueStrip,
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
-                    subColorPreview,
-                    subHexInput,
-                    eyeDropBtn
-                ]),
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
-                    el('span', { text: 'Width:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
-                    ovThickFader.track,
-                    ovThickFader.valSpan
-                ]),
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '7px' }, [
-                    el('span', { text: 'Alpha:' }, { fontSize: '10.5px', color: '#9fb3c8', fontWeight: '700', width: '38px' }),
-                    ovAlphaFader.track,
-                    ovAlphaFader.valSpan
-                ]),
-                ovDashRow
-            );
-
-            sightlinePopover.append(
-                el('div', {}, {
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                    borderBottom: '1px solid #2b3240', paddingBottom: '5px'
-                }, [
-                    el('span', { text: 'SIGHTLINES' }, {
-                        fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.6px', color: '#80f6ff'
-                    }),
-                    el('div', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px' }, [ovLinkBtn, ovOutlineBtn])
-                ]),
-                ovModeGrid
-            );
-            sightlineBtn.addEventListener('click', e => {
-                e.stopPropagation();
-                if (sightlinePopover.style.display !== 'none') {
+                sightlinePopover.append(
+                    el('div', {}, {
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                        borderBottom: '1px solid #2b3240', paddingBottom: '5px'
+                    }, [
+                        el('span', { text: 'SIGHTLINES' }, {
+                            fontSize: '10.5px', fontWeight: '800', letterSpacing: '0.6px', color: '#80f6ff'
+                        }),
+                        el('div', {}, { display: 'inline-flex', alignItems: 'center', gap: '4px' }, [ovLinkBtn, ovOutlineBtn])
+                    ]),
+                    ovModeGrid
+                );
+                sightlineBtn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    if (sightlinePopover.style.display !== 'none') {
+                        closeSightlinePopover();
+                        return;
+                    }
+                    syncSightlineUI();
+                    sightlinePopover.style.display = 'flex';
+                    const r = sightlineBtn.getBoundingClientRect();
+                    const popH = sightlinePopover.offsetHeight || 175;
+                    const popW = sightlinePopover.offsetWidth || 268;
+                    const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
+                    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.right - popW));
+                    sightlinePopover.style.left = `${left}px`;
+                    sightlinePopover.style.top = `${top}px`;
+                });
+                sightlineBtn.addEventListener('contextmenu', e => {
+                    e.preventDefault();
+                    state.overlayMode = 'none';
                     closeSightlinePopover();
-                    return;
-                }
-                syncSightlineUI();
-                sightlinePopover.style.display = 'flex';
-                const r = sightlineBtn.getBoundingClientRect();
-                const popH = sightlinePopover.offsetHeight || 175;
-                const popW = sightlinePopover.offsetWidth || 268;
-                const top = (r.top - popH - 6 >= 8) ? (r.top - popH - 6) : Math.min(window.innerHeight - popH - 8, r.bottom + 6);
-                const left = Math.max(8, Math.min(window.innerWidth - popW - 8, r.right - popW));
-                sightlinePopover.style.left = `${left}px`;
-                sightlinePopover.style.top = `${top}px`;
-            });
-            sightlineBtn.addEventListener('contextmenu', e => {
-                e.preventDefault();
-                state.overlayMode = 'none';
-                closeSightlinePopover();
-                syncSightlineUI();
-                scheduleLivePreview();
-            });
+                    syncSightlineUI();
+                    scheduleLivePreview();
+                });
 
-            applyBtn.addEventListener('click', () => commitCurrent(true));
-            cancelBtn.addEventListener('click', async () => {
-                clearCurrentDraft();
-                await revertCurrent();
-                close();
-            });
-
-            bar.append(
-                el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
-                    targetHeaderCluster,
-                    saveToast,
-                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: '4px', flexShrink: '0' }, [
-                        mixedEditBadge, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
-                    ])
-                ]),
-                el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }, [
-                    hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
-                ]),
-                el('div', {}, {
-                    display: 'flex', alignItems: 'center', gap: '8px',
-                    padding: '5px 8px', borderRadius: '5px',
-                    backgroundColor: '#1a2029',
-                    backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
-                    borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
-                    borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
-                    boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
-                }, [
-                    tintToggle.btn,
-                    tintSwatchWell,
-                    tintFader.track,
-                    tintFader.valSpan,
-                    el('div', {}, { width: '1px', height: '18px', backgroundColor: '#2d3542', margin: '0 2px', flexShrink: '0' }),
-                    maskToggle.btn,
-                    maskRadInput.track,
-                    maskRadInput.valSpan,
-                    sightlineBtn,
-                    frameScopeWrap
-                ])
-            );
-
-            return {
-                bar,
-                bay: bayWrap,
-                get isToolMode() { return isToolMode || Boolean(activeTarget); },
-                get isArmed() { return isToolMode && !activeTarget; },
-                get isEditing() { return Boolean(activeTarget); },
-                get activeInfo() {
-                    if (!activeTarget) return null;
-                    return activeTarget.kind === 'cells'
-                        ? { kind: 'cells', title: activeTarget.title, cells: getScopedCells(), unmodifiedComposite: activeTarget.unmodifiedComposite, initialComposite: activeTarget.initialComposite, mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
-                    : { kind: 'extra', title: activeTarget.title, items: activeTarget.items, extraSnapshots: activeTarget.extraSnapshots, initialUrls: activeTarget.initialUrls, files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
-                },
-                setToolMode(val) {
-                    if (val && StampMode.isActive) StampMode.exit();
-                    isToolMode = Boolean(val);
-                    syncToolButtonStyle();
-                    if (!isToolMode && activeTarget) {
-                        commitCurrent(true);
-                    }
-                },
-                syncCursors: syncToolButtonStyle,
-                openForTarget,
-                commit: () => commitCurrent(true),
-                async cancel() {
+                applyBtn.addEventListener('click', () => commitCurrent(true));
+                cancelBtn.addEventListener('click', async () => {
                     clearCurrentDraft();
                     await revertCurrent();
                     close();
-                },
-                close,
-                destroy() {
-                    closeMixedPopover();
-                    mixedPopover.remove();
-                    closeTintPopover();
-                    tintPopover.remove();
-                    document.removeEventListener('pointerdown', onDocClickCloseTint, true);
-                    closeSightlinePopover();
-                    patternSubPopover.remove();
-                    sightlinePopover.remove();
-                    if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
-                    document.removeEventListener('click', onDocClickCloseMixed);
-                    document.removeEventListener('pointerdown', onDocClickCloseSightline, true);
-                    window.removeEventListener('beforeunload', onBeforeUnloadFlush);
-                }
-            };
-        })();
+                });
 
-        const StampMode = (() => {
-            let source = null;
-            let sourceComposite = null;
-            let sourceExtrasMap = new Map();
-            let pressStage = 0;
-            let pressResetTimer = null;
-            let pressRecoilTimer = null;
-            let renderSeq = 0;
-            let lastSource = null;
+                bar.append(
+                    el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [
+                        targetHeaderCluster,
+                        saveToast,
+                        el('div', {}, { display: 'flex', alignItems: 'center', gap: '5px', marginLeft: '4px', flexShrink: '0' }, [
+                            mixedEditBadge, revertOpenBtn, resetSlidersBtn, cancelBtn, applyBtn
+                        ])
+                    ]),
+                    el('div', {}, { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }, [
+                        hueCtl.wrap, satCtl.wrap, briCtl.wrap, conCtl.wrap
+                    ]),
+                    el('div', {}, {
+                        display: 'flex', alignItems: 'center', gap: '8px',
+                        padding: '5px 8px', borderRadius: '5px',
+                        backgroundColor: '#1a2029',
+                        backgroundImage: 'linear-gradient(160deg, #222936 0%, #171c24 100%)',
+                        borderTop: '1px solid #485b69', borderLeft: '1px solid #3b4b57',
+                        borderRight: '1px solid #090b0f', borderBottom: '1.5px solid #07090c',
+                        boxShadow: '1px 2px 5px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)'
+                    }, [
+                        tintToggle.btn,
+                        tintSwatchWell,
+                        tintFader.track,
+                        tintFader.valSpan,
+                        el('div', {}, { width: '1px', height: '18px', backgroundColor: '#2d3542', margin: '0 2px', flexShrink: '0' }),
+                        maskToggle.btn,
+                        maskRadInput.track,
+                        maskRadInput.valSpan,
+                        sightlineBtn,
+                        frameScopeWrap
+                    ])
+                );
 
-            let drawerWidth = 310;
-            try {
-                const w = Number(localStorage.getItem(Config.STAMP_DRAWER_WIDTH_KEY));
-                if (Number.isFinite(w) && w >= 220 && w <= 660) drawerWidth = w;
-            } catch (_) {}
+                return {
+                    bar,
+                    bay: bayWrap,
+                    get isToolMode() { return isToolMode || Boolean(activeTarget); },
+                    get isArmed() { return isToolMode && !activeTarget; },
+                    get isEditing() { return Boolean(activeTarget); },
+                    get activeInfo() {
+                        if (!activeTarget) return null;
+                        return activeTarget.kind === 'cells'
+                            ? { kind: 'cells', title: activeTarget.title, cells: getScopedCells(), unmodifiedComposite: activeTarget.unmodifiedComposite, initialComposite: activeTarget.initialComposite, mixedCells: activeTarget.mixedCells || [], scopePulse: scopePulseActive }
+                        : { kind: 'extra', title: activeTarget.title, items: activeTarget.items, extraSnapshots: activeTarget.extraSnapshots, initialUrls: activeTarget.initialUrls, files: new Set(activeTarget.items.map(it => it.file)), mixedFiles: activeTarget.mixedFiles || new Set(), frameScope: state.frameScope || 'all', scopePulse: scopePulseActive };
+                    },
+                    setToolMode(val) {
+                        if (val && StampMode.isActive) StampMode.exit();
+                        isToolMode = Boolean(val);
+                        syncToolButtonStyle();
+                        if (!isToolMode && activeTarget) {
+                            commitCurrent(true);
+                        }
+                    },
+                    syncCursors: syncToolButtonStyle,
+                    openForTarget,
+                    commit: () => commitCurrent(true),
+                    async cancel() {
+                        clearCurrentDraft();
+                        await revertCurrent();
+                        close();
+                    },
+                    close,
+                    destroy() {
+                        closeMixedPopover();
+                        mixedPopover.remove();
+                        closeTintPopover();
+                        tintPopover.remove();
+                        document.removeEventListener('pointerdown', onDocClickCloseTint, true);
+                        closeSightlinePopover();
+                        patternSubPopover.remove();
+                        sightlinePopover.remove();
+                        if (brushAnimTimer) { clearInterval(brushAnimTimer); brushAnimTimer = null; }
+                        document.removeEventListener('click', onDocClickCloseMixed);
+                        document.removeEventListener('pointerdown', onDocClickCloseSightline, true);
+                        window.removeEventListener('beforeunload', onBeforeUnloadFlush);
+                    }
+                };
+            })();
 
-            let drawerOffsetY = 0;
-            try {
-                const y = Number(localStorage.getItem(Config.STAMP_DRAWER_TOP_KEY));
-                if (Number.isFinite(y)) drawerOffsetY = y;
-            } catch (_) {}
+            const StampMode = (() => {
+                let source = null;
+                let sourceComposite = null;
+                let sourceExtrasMap = new Map();
+                let pressStage = 0;
+                let pressResetTimer = null;
+                let pressRecoilTimer = null;
+                let renderSeq = 0;
+                let lastSource = null;
 
-            const makeStampCursor = (fillHex, stage = 0) => {
-                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-                let svg;
-                if (stage === 1) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="10" height="10" fill="#000"/><rect x="2" y="5" width="9" height="9" fill="#ffffff"/><rect x="3.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
-                } else if (stage === 2) {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></g></svg>';
-                } else {
-                    svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></g></svg>';
-                }
-                return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
-            };
+                let drawerWidth = 310;
+                try {
+                    const w = Number(localStorage.getItem(Config.STAMP_DRAWER_WIDTH_KEY));
+                    if (Number.isFinite(w) && w >= 220 && w <= 660) drawerWidth = w;
+                } catch (_) {}
 
-            const pulsePress = () => {
-                if (pressResetTimer) clearTimeout(pressResetTimer);
-                if (pressRecoilTimer) clearTimeout(pressRecoilTimer);
-                pressStage = 1;
-                RecolorBar.syncCursors();
+                let drawerOffsetY = 0;
+                try {
+                    const y = Number(localStorage.getItem(Config.STAMP_DRAWER_TOP_KEY));
+                    if (Number.isFinite(y)) drawerOffsetY = y;
+                } catch (_) {}
 
-                pressRecoilTimer = setTimeout(() => {
-                    pressStage = 2;
+                const makeStampCursor = (fillHex, stage = 0) => {
+                    const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                    let svg;
+                    if (stage === 1) {
+                        svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="10" height="10" fill="#000"/><rect x="2" y="5" width="9" height="9" fill="#ffffff"/><rect x="3.5" y="6.5" width="6" height="6" fill="' + fillHex + '"/></svg>';
+                    } else if (stage === 2) {
+                        svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 3.5h7v7h-7v-7zm7 2.5h3.5v8H6v-3.5h2V12h4V8h-1.5V6z" fill="' + fillHex + '"/></g></svg>';
+                    } else {
+                        svg = '<svg xmlns="' + ns + '" width="26" height="26" viewBox="0 0 16 16"><g transform="rotate(90 8 8)"><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="#000" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/><path d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z" fill="' + fillHex + '"/></g></svg>';
+                    }
+                    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '") 7 17, crosshair';
+                };
+
+                const pulsePress = () => {
+                    if (pressResetTimer) clearTimeout(pressResetTimer);
+                    if (pressRecoilTimer) clearTimeout(pressRecoilTimer);
+                    pressStage = 1;
                     RecolorBar.syncCursors();
-                    pressResetTimer = setTimeout(() => {
-                        pressStage = 0;
+
+                    pressRecoilTimer = setTimeout(() => {
+                        pressStage = 2;
                         RecolorBar.syncCursors();
-                    }, 75);
-                }, 80);
-            };
+                        pressResetTimer = setTimeout(() => {
+                            pressStage = 0;
+                            RecolorBar.syncCursors();
+                        }, 75);
+                    }, 80);
+                };
 
-            const stampModePill = el('span', { text: 'CLONE' }, {
-                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-                fontSize: '9.5px',
-                fontWeight: '800',
-                letterSpacing: '0.6px',
-                color: '#0e1a11',
-                backgroundColor: '#7ee87e',
-                borderRadius: '3px',
-                padding: '1.5px 5px',
-                flexShrink: '0',
-                boxShadow: '0 0 6px rgba(126, 232, 126, 0.5)'
-            });
-            const drawerTitle = el('strong', { text: 'Stamp Source' }, {
-                fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
-            });
-            const changeBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Change...' }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0' });
-            const doneBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-green', text: 'Done' }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
-
-            const drawerHeader = el('div', {
-                title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
-            }, {
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
-                borderBottom: '1px solid #2e4a32', paddingBottom: '6px',
-                cursor: 'ns-resize', userSelect: 'none', touchAction: 'none'
-            }, [stampModePill, drawerTitle, changeBtn, doneBtn]);
-
-            let headerSlideDrag = null;
-            drawerHeader.addEventListener('pointerdown', e => {
-                if (e.button !== 0 || e.target.closest('button')) return;
-                e.preventDefault();
-                e.stopPropagation();
-                headerSlideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
-                drawerHeader.style.cursor = 'grabbing';
-                drawerHeader.setPointerCapture(e.pointerId);
-            });
-            drawerHeader.addEventListener('pointermove', e => {
-                if (!headerSlideDrag) return;
-                applyDrawerPosition(drawerWidth, headerSlideDrag.startOffset + (e.clientY - headerSlideDrag.startY));
-            });
-            const endHeaderSlide = e => {
-                if (!headerSlideDrag) return;
-                if (e && e.pointerId !== undefined && drawerHeader.hasPointerCapture && drawerHeader.hasPointerCapture(e.pointerId)) {
-                    drawerHeader.releasePointerCapture(e.pointerId);
-                }
-                headerSlideDrag = null;
-                drawerHeader.style.cursor = 'ns-resize';
-                try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
-            };
-            drawerHeader.addEventListener('pointerup', endHeaderSlide);
-            drawerHeader.addEventListener('pointercancel', endHeaderSlide);
-
-            const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
-                display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
-            });
-            const refCtx = refCanvas.getContext('2d');
-
-            const refCanvasWrap = el('div', {}, {
-                border: '1px solid #3c5c40', borderRadius: '4px', overflow: 'hidden',
-                backgroundColor: '#121212', lineHeight: '0',
-                boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.75)'
-            }, [refCanvas]);
-
-            const refExtrasGrid = el('div', {}, {
-                display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px'
-            });
-
-            const drawerHint = el('div', {
-                text: 'Drag top/bottom rail tabs to slide • Drag outer edges to resize'
-            }, {
-                fontSize: '10px', color: '#9eb8a2', textAlign: 'center', lineHeight: '1.3'
-            });
-
-            const makeRailTab = isTop => {
-                const arrow = el('span', { text: isTop ? '▲' : '▼' }, {
-                    fontSize: '8px', lineHeight: '1', color: '#8ce68c', pointerEvents: 'none'
+                const stampModePill = el('span', { text: 'CLONE' }, {
+                    fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                    fontSize: '9.5px',
+                    fontWeight: '800',
+                    letterSpacing: '0.6px',
+                    color: '#0e1a11',
+                    backgroundColor: '#7ee87e',
+                    borderRadius: '3px',
+                    padding: '1.5px 5px',
+                    flexShrink: '0',
+                    boxShadow: '0 0 6px rgba(126, 232, 126, 0.5)'
                 });
-                const gripDots = el('span', { text: '•••' }, {
-                    fontSize: '8px', letterSpacing: '1px', lineHeight: '1', color: '#6b9c71', pointerEvents: 'none'
+                const drawerTitle = el('strong', { text: 'Stamp Source' }, {
+                    fontSize: '12px', color: '#8ce68c', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '1', minWidth: '0'
                 });
-                const tab = el('div', {
+                const changeBtn = el('button', { type: 'button', className: 'tp-btn', text: 'Change...' }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0' });
+                const doneBtn = el('button', { type: 'button', className: 'tp-btn tp-btn-green', text: 'Done' }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
+
+                const drawerHeader = el('div', {
                     title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
                 }, {
-                    position: 'absolute',
-                    left: '3px',
-                    ...(isTop ? { top: '-15px', borderRadius: '0 6px 0 0', borderBottom: 'none' } : { bottom: '-15px', borderRadius: '0 0 6px 0', borderTop: 'none' }),
-                    width: '38px',
-                    height: '15px',
-                    backgroundColor: '#1d2920',
-                    backgroundImage: 'linear-gradient(180deg, #27382b 0%, #17211a 100%)',
-                    border: '1px solid #4c8c44',
-                    boxShadow: isTop
-                    ? '0 -2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(160, 255, 165, 0.2)'
-                    : '0 3px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(0, 0, 0, 0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '3px',
-                    cursor: 'ns-resize',
-                    zIndex: '12',
-                    userSelect: 'none',
-                    touchAction: 'none'
-                }, [arrow, gripDots]);
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px',
+                    borderBottom: '1px solid #2e4a32', paddingBottom: '6px',
+                    cursor: 'ns-resize', userSelect: 'none', touchAction: 'none'
+                }, [stampModePill, drawerTitle, changeBtn, doneBtn]);
 
-                tab.addEventListener('mouseenter', () => {
-                    arrow.style.color = '#ffd700';
-                    tab.style.borderColor = '#7ee87e';
-                });
-                tab.addEventListener('mouseleave', () => {
-                    arrow.style.color = '#8ce68c';
-                    tab.style.borderColor = '#4c8c44';
-                });
-
-                let slideDrag = null;
-                tab.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
+                let headerSlideDrag = null;
+                drawerHeader.addEventListener('pointerdown', e => {
+                    if (e.button !== 0 || e.target.closest('button')) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    slideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
-                    tab.style.cursor = 'grabbing';
-                    tab.setPointerCapture(e.pointerId);
+                    headerSlideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
+                    drawerHeader.style.cursor = 'grabbing';
+                    drawerHeader.setPointerCapture(e.pointerId);
                 });
-                tab.addEventListener('pointermove', e => {
-                    if (!slideDrag) return;
-                    applyDrawerPosition(drawerWidth, slideDrag.startOffset + (e.clientY - slideDrag.startY));
+                drawerHeader.addEventListener('pointermove', e => {
+                    if (!headerSlideDrag) return;
+                    applyDrawerPosition(drawerWidth, headerSlideDrag.startOffset + (e.clientY - headerSlideDrag.startY));
                 });
-                const endSlide = e => {
-                    if (!slideDrag) return;
-                    if (e && e.pointerId !== undefined && tab.hasPointerCapture && tab.hasPointerCapture(e.pointerId)) {
-                        tab.releasePointerCapture(e.pointerId);
+                const endHeaderSlide = e => {
+                    if (!headerSlideDrag) return;
+                    if (e && e.pointerId !== undefined && drawerHeader.hasPointerCapture && drawerHeader.hasPointerCapture(e.pointerId)) {
+                        drawerHeader.releasePointerCapture(e.pointerId);
                     }
-                    slideDrag = null;
-                    tab.style.cursor = 'ns-resize';
+                    headerSlideDrag = null;
+                    drawerHeader.style.cursor = 'ns-resize';
                     try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
                 };
-                tab.addEventListener('pointerup', endSlide);
-                tab.addEventListener('pointercancel', endSlide);
-                return tab;
+                drawerHeader.addEventListener('pointerup', endHeaderSlide);
+                drawerHeader.addEventListener('pointercancel', endHeaderSlide);
+
+                const refCanvas = el('canvas', { width: Config.COLS * Config.TILE_SIZE, height: Config.ROWS * Config.TILE_SIZE }, {
+                    display: 'block', width: '100%', height: 'auto', imageRendering: 'pixelated'
+                });
+                const refCtx = refCanvas.getContext('2d');
+
+                const refCanvasWrap = el('div', {}, {
+                    border: '1px solid #3c5c40', borderRadius: '4px', overflow: 'hidden',
+                    backgroundColor: '#121212', lineHeight: '0',
+                    boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.75)'
+                }, [refCanvas]);
+
+                const refExtrasGrid = el('div', {}, {
+                    display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '4px'
+                });
+
+                const drawerHint = el('div', {
+                    text: 'Drag top/bottom rail tabs to slide • Drag outer edges to resize'
+                }, {
+                    fontSize: '10px', color: '#9eb8a2', textAlign: 'center', lineHeight: '1.3'
+                });
+
+                const makeRailTab = isTop => {
+                    const arrow = el('span', { text: isTop ? '▲' : '▼' }, {
+                        fontSize: '8px', lineHeight: '1', color: '#8ce68c', pointerEvents: 'none'
+                    });
+                    const gripDots = el('span', { text: '•••' }, {
+                        fontSize: '8px', letterSpacing: '1px', lineHeight: '1', color: '#6b9c71', pointerEvents: 'none'
+                    });
+                    const tab = el('div', {
+                        title: 'Drag vertically to slide Clone Reference Tray along the workshop edge'
+                    }, {
+                        position: 'absolute',
+                        left: '3px',
+                        ...(isTop ? { top: '-15px', borderRadius: '0 6px 0 0', borderBottom: 'none' } : { bottom: '-15px', borderRadius: '0 0 6px 0', borderTop: 'none' }),
+                        width: '38px',
+                        height: '15px',
+                        backgroundColor: '#1d2920',
+                        backgroundImage: 'linear-gradient(180deg, #27382b 0%, #17211a 100%)',
+                        border: '1px solid #4c8c44',
+                        boxShadow: isTop
+                        ? '0 -2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(160, 255, 165, 0.2)'
+                        : '0 3px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(0, 0, 0, 0.5)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '3px',
+                        cursor: 'ns-resize',
+                        zIndex: '12',
+                        userSelect: 'none',
+                        touchAction: 'none'
+                    }, [arrow, gripDots]);
+
+                    tab.addEventListener('mouseenter', () => {
+                        arrow.style.color = '#ffd700';
+                        tab.style.borderColor = '#7ee87e';
+                    });
+                    tab.addEventListener('mouseleave', () => {
+                        arrow.style.color = '#8ce68c';
+                        tab.style.borderColor = '#4c8c44';
+                    });
+
+                    let slideDrag = null;
+                    tab.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        slideDrag = { startY: e.clientY, startOffset: drawerOffsetY };
+                        tab.style.cursor = 'grabbing';
+                        tab.setPointerCapture(e.pointerId);
+                    });
+                    tab.addEventListener('pointermove', e => {
+                        if (!slideDrag) return;
+                        applyDrawerPosition(drawerWidth, slideDrag.startOffset + (e.clientY - slideDrag.startY));
+                    });
+                    const endSlide = e => {
+                        if (!slideDrag) return;
+                        if (e && e.pointerId !== undefined && tab.hasPointerCapture && tab.hasPointerCapture(e.pointerId)) {
+                            tab.releasePointerCapture(e.pointerId);
+                        }
+                        slideDrag = null;
+                        tab.style.cursor = 'ns-resize';
+                        try { localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY)); } catch (_) {}
+                    };
+                    tab.addEventListener('pointerup', endSlide);
+                    tab.addEventListener('pointercancel', endSlide);
+                    return tab;
+                };
+
+                const topRailTab = makeRailTab(true);
+                const bottomRailTab = makeRailTab(false);
+
+                const drawerBody = el('div', { className: 'tp-metal-grain' }, {
+                    position: 'relative',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    width: drawerWidth + 'px',
+                    backgroundColor: '#1a241c',
+                    backgroundImage: 'linear-gradient(168deg, #27382b 0%, #1b261e 48%, #121a14 100%)',
+                    borderTop: '2px solid #75bd6c',
+                    borderRight: '3px solid #356330',
+                    borderBottom: '3px solid #0e1710',
+                    borderLeft: 'none',
+                    borderRadius: '0 11px 11px 0',
+                    padding: '10px 13px 10px 15px',
+                    boxShadow: [
+                        'inset 12px 0 18px -8px rgba(0, 0, 0, 0.94)',
+                        'inset 0 1px 1px rgba(195, 255, 200, 0.28)',
+                        'inset -1px -2px 2px rgba(0, 0, 0, 0.8)',
+                        'inset 0 0 0 2px rgba(16, 24, 18, 0.65)',
+                        '14px 18px 38px rgba(0, 0, 0, 0.9)',
+                        '0 4px 10px rgba(0, 0, 0, 0.7)'
+                    ].join(', '),
+                    boxSizing: 'border-box',
+                    flexShrink: '0',
+                    transform: 'translateX(-100%)',
+                    transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+                }, [topRailTab, bottomRailTab, drawerHeader, refCanvasWrap, refExtrasGrid, drawerHint]);
+
+                const drawerWrap = el('div', {}, {
+                    position: 'absolute',
+                    left: '100%',
+                    top: '50%',
+                    transform: 'translateY(calc(-50% + ' + drawerOffsetY + 'px))',
+                    marginLeft: '-3px',
+                    overflow: 'hidden',
+                    padding: '22px 18px 24px 0',
+                    pointerEvents: 'none',
+                    zIndex: '4',
+                    maxWidth: '0px',
+                    opacity: '0',
+                    transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
+                }, [drawerBody]);
+                let conduitActivity = 0.06; // 0..1 ambient signal level (0.04-0.10 idle, 0.6-1.0 burst)
+                let conduitBurstUntil = 0;
+                let conduitFill = 0; // 0..1 progressive power fill from Clone button (0) to tablet dock (1)
+                let conduitFillStartTs = 0;
+                let conduitRaf = null;
+                const conduitMotes = Array.from({ length: 14 }, (_, idx) => ({
+                    t: (idx / 14),
+                    dir: -1,
+                    speed: 0.11 + (idx % 4) * 0.032,
+                    phase: idx * 1.9,
+                    size: 0.75 + (idx % 3) * 0.2
+                }));
+                const conduitPackets = []; // { t, dir, speed, alpha }
+
+                const conduitCanvas = el('canvas', { id: 'tp-stamp-wire-svg' }, {
+                    position: 'fixed',
+                    inset: '0',
+                    width: '100vw',
+                    height: '100vh',
+                    pointerEvents: 'none',
+                    zIndex: '6'
+                });
+                const cCtx = conduitCanvas.getContext('2d');
+
+                let smoothedYDock = null;
+
+                const getConduitPoints = (dt = 0) => {
+                    if (typeof stampToolBtn === 'undefined' || !stampToolBtn.isConnected || !modalBevelShell.isConnected) return null;
+                    const btnR = stampToolBtn.getBoundingClientRect();
+                    const shellR = modalBevelShell.getBoundingClientRect();
+                    const faceR = modal.getBoundingClientRect();
+                    const deckR = topBar.getBoundingClientRect();
+                    const bodyR = drawerBody.getBoundingClientRect();
+                    if (!btnR.width || !shellR.width || !faceR.width || !deckR.width) return null;
+
+                    const xStart = Math.round(btnR.left + btnR.width * 0.5);
+                    const yStart = Math.round(btnR.top);
+                    const yChannel = yStart - 10;
+                    const deckRight = Math.round(deckR.right - 1);
+                    const xLower = Math.round(faceR.right + (shellR.right - faceR.right) * 0.52);
+                    const yLowerChannel = yChannel + 9;
+
+                    const parkedY = Math.max(yLowerChannel + 88, Math.round(shellR.top + 208));
+                    const activeY = bodyR.height
+                    ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
+                    : parkedY;
+                    const targetY = source ? activeY : parkedY;
+
+                    if (smoothedYDock === null || dt <= 0) {
+                        smoothedYDock = targetY;
+                    } else {
+                        const diff = targetY - smoothedYDock;
+                        if (Math.abs(diff) < 0.5) {
+                            smoothedYDock = targetY;
+                        } else {
+                            smoothedYDock += diff * Math.min(1, dt * 14);
+                        }
+                    }
+                    const yDock = Math.round(smoothedYDock);
+
+                    return {
+                        deckRight,
+                        xLower,
+                        yChannel,
+                        yLowerChannel,
+                        isSettled: Math.abs(targetY - smoothedYDock) < 0.5,
+                        pts: [
+                            { x: xStart, y: yStart },
+                            { x: xStart, y: yChannel },
+                            { x: deckRight, y: yChannel },
+                            // Hidden Z-axis drop inside the cliff wall (occluded between deckRight and xLower)
+                            { x: xLower, y: yLowerChannel },
+                            { x: xLower, y: yDock },
+                            { x: Math.round(shellR.right), y: yDock }
+                        ]
+                    };
+                };
+
+                const samplePolyline = (pts, segLens, totalLen, u) => {
+                    const targetDist = Math.max(0, Math.min(1, u)) * totalLen;
+                    let acc = 0;
+                    for (let i = 0; i < segLens.length; i++) {
+                        const len = segLens[i];
+                        if (acc + len >= targetDist || i === segLens.length - 1) {
+                            const localT = len > 0 ? (targetDist - acc) / len : 0;
+                            return {
+                                x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
+                                y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT
+                            };
+                        }
+                        acc += len;
+                    }
+                    return pts[0];
+                };
+
+                const triggerConduitPulse = (direction = 'to-tablet', intensity = 0.85) => {
+                    conduitActivity = Math.max(conduitActivity, intensity);
+                    conduitBurstUntil = performance.now() + 750;
+                    conduitPackets.push({
+                        t: direction === 'to-tablet' ? 0 : 1,
+                        dir: direction === 'to-tablet' ? 1 : -1,
+                        speed: 1.55 + Math.random() * 0.45,
+                        alpha: 1.0
+                    });
+                    ensureConduitLoop();
+                };
+
+                let lastConduitTs = performance.now();
+                const renderConduit = now => {
+                    if (!conduitCanvas.isConnected) {
+                        conduitRaf = null;
+                        return;
+                    }
+                    const dt = Math.min(0.05, Math.max(0, (now - lastConduitTs) / 1000));
+                    lastConduitTs = now;
+
+                    const dpr = window.devicePixelRatio || 1;
+                    const w = window.innerWidth;
+                    const h = window.innerHeight;
+                    if (conduitCanvas.width !== Math.round(w * dpr) || conduitCanvas.height !== Math.round(h * dpr)) {
+                        conduitCanvas.width = Math.round(w * dpr);
+                        conduitCanvas.height = Math.round(h * dpr);
+                    }
+                    cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                    cCtx.clearRect(0, 0, w, h);
+
+                    const geom = getConduitPoints(dt);
+                    if (!geom) return;
+                    const { pts, deckRight, xLower, yChannel, yLowerChannel, isSettled } = geom;
+                    renderConduit._isSettled = isSettled;
+
+                    const isActive = Boolean(source);
+                    if (isActive) {
+                        if (now < conduitFillStartTs) {
+                            conduitFill = 0;
+                        } else if (conduitFill < 1) {
+                            conduitFill = Math.min(1, conduitFill + dt * 4.6); // ~215ms crisp fill sweep
+                        }
+                    } else if (conduitFill > 0) {
+                        conduitFill = Math.max(0, conduitFill - dt * 5.4); // ~185ms smooth retraction back into workshop
+                    }
+                    const isLit = conduitFill > 0.005;
+
+                    const baseTarget = isActive ? (0.44 + 0.08 * Math.sin(now / 850)) : 0.0;
+                    if (now > conduitBurstUntil) {
+                        conduitActivity += (baseTarget - conduitActivity) * Math.min(1, dt * 4.5);
+                    }
+
+                    const startPt = pts[0];
+                    const endPt = pts[pts.length - 1];
+
+                    const taps = [];
+                    const collectTap = (btnEl, tapActive) => {
+                        if (!btnEl || !btnEl.isConnected) return;
+                        const r = btnEl.getBoundingClientRect();
+                        const ix = Math.round(r.left + r.width * 0.5);
+                        const iy = Math.round(r.top);
+                        if (ix > startPt.x + 14 && ix < deckRight - 10 && iy > yChannel) {
+                            taps.push({ x: ix, y: iy, active: Boolean(tapActive) });
+                        }
+                    };
+                    const lightBtnEl = typeof bgButtons !== 'undefined' ? bgButtons.at(2)?.btn : null;
+                    collectTap(lightBtnEl, false);
+                    collectTap(typeof inspectToolBtn !== 'undefined' ? inspectToolBtn : null, typeof isInspectMode !== 'undefined' && isInspectMode);
+                    collectTap(typeof previewToggleBtn !== 'undefined' ? previewToggleBtn : null, typeof isPreviewOpen !== 'undefined' && isPreviewOpen);
+                    collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, false);
+
+                    cCtx.save();
+                    cCtx.beginPath();
+                    cCtx.rect(0, 0, deckRight, startPt.y + 14);
+                    cCtx.rect(xLower - 4, yLowerChannel - 1, w - (xLower - 4), h - (yLowerChannel - 1));
+                    if (typeof isBaseMenuOpen !== 'undefined' && isBaseMenuOpen && baseMenu.isConnected) {
+                        const mr = baseMenu.getBoundingClientRect();
+                        if (mr.width > 0 && mr.height > 0) {
+                            cCtx.rect(mr.left, mr.top, mr.width, mr.height);
+                        }
+                    }
+                    cCtx.clip('evenodd');
+
+                    const traceAllPaths = () => {
+                        cCtx.beginPath();
+                        pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
+                        taps.forEach(t => {
+                            cCtx.moveTo(t.x, yChannel);
+                            cCtx.lineTo(t.x, t.y);
+                        });
+                    };
+
+                    cCtx.lineCap = 'butt';
+                    cCtx.lineJoin = 'miter';
+                    cCtx.miterLimit = 3;
+
+                    // Pass 1: Unified upper-left recess shadows across main channel + all T-taps
+                    cCtx.save();
+                    cCtx.translate(-1.35, -1.55);
+                    traceAllPaths();
+                    cCtx.strokeStyle = '#181b22';
+                    cCtx.lineWidth = 5.6;
+                    cCtx.stroke();
+                    cCtx.translate(-0.7, -0.75);
+                    traceAllPaths();
+                    cCtx.strokeStyle = 'rgba(22, 25, 32, 0.85)';
+                    cCtx.lineWidth = 4.6;
+                    cCtx.stroke();
+                    cCtx.restore();
+
+                    const segLens = [];
+                    let totalLen = 0;
+                    for (let i = 0; i < pts.length - 1; i++) {
+                        const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+                        segLens.push(l);
+                        totalLen += l;
+                    }
+                    const traceFilledPath = maxU => {
+                        cCtx.beginPath();
+                        if (maxU <= 0 || totalLen <= 1) return;
+                        const targetDist = Math.min(1, maxU) * totalLen;
+                        let acc = 0;
+                        cCtx.moveTo(pts[0].x, pts[0].y);
+                        for (let i = 0; i < segLens.length; i++) {
+                            const len = segLens[i];
+                            if (acc + len <= targetDist) {
+                                cCtx.lineTo(pts[i + 1].x, pts[i + 1].y);
+                                acc += len;
+                            } else {
+                                const frac = len > 0 ? (targetDist - acc) / len : 0;
+                                cCtx.lineTo(
+                                    pts[i].x + (pts[i + 1].x - pts[i].x) * frac,
+                                    pts[i].y + (pts[i + 1].y - pts[i].y) * frac
+                                );
+                                break;
+                            }
+                        }
+                    };
+
+                    // Pass 2: Outer machined rim
+                    traceAllPaths();
+                    cCtx.strokeStyle = isLit
+                        ? `rgba(105, 240, 122, ${((0.20 + conduitActivity * 0.24) * conduitFill).toFixed(3)})`
+                    : 'rgba(255, 255, 255, 0.16)';
+                    cCtx.lineWidth = 7.0;
+                    cCtx.stroke();
+
+                    // Pass 3: Channel bevel wall
+                    traceAllPaths();
+                    cCtx.strokeStyle = '#181b22';
+                    cCtx.lineWidth = 5.6;
+                    cCtx.stroke();
+
+                    // Pass 4: Deep channel interior (cleanly merges all T-junctions with zero overlap seams)
+                    traceAllPaths();
+                    cCtx.strokeStyle = '#07080b';
+                    cCtx.lineWidth = 4.6;
+                    cCtx.stroke();
+
+                    // Pass 5: Active main conduit progressive double-bloom glow
+                    if (isLit) {
+                        cCtx.save();
+                        traceFilledPath(conduitFill);
+                        cCtx.strokeStyle = `rgba(46, 230, 74, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`;
+                        cCtx.shadowColor = '#2ee64a';
+                        cCtx.shadowBlur = 14 + conduitActivity * 10;
+                        cCtx.lineWidth = 3.6;
+                        cCtx.stroke();
+
+                        cCtx.strokeStyle = 'rgba(130, 255, 150, 0.85)';
+                        cCtx.shadowColor = '#7ee87e';
+                        cCtx.shadowBlur = 6 + conduitActivity * 5;
+                        cCtx.lineWidth = 2.6;
+                        cCtx.stroke();
+                        cCtx.restore();
+                    }
+
+                    // Pass 6: Base unlit filament + progressive white-hot mint fill core
+                    cCtx.beginPath();
+                    pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
+                    cCtx.strokeStyle = 'rgba(98, 168, 112, 0.68)';
+                    cCtx.lineWidth = 1.4;
+                    cCtx.stroke();
+
+                    if (isLit) {
+                        const filamentAlpha = 0.94 + conduitActivity * 0.06;
+                        traceFilledPath(conduitFill);
+                        cCtx.strokeStyle = `rgba(225, 255, 230, ${filamentAlpha.toFixed(3)})`;
+                        cCtx.lineWidth = 2.1;
+                        cCtx.stroke();
+                    }
+
+                    taps.forEach(t => {
+                        cCtx.beginPath();
+                        cCtx.moveTo(t.x, yChannel);
+                        cCtx.lineTo(t.x, t.y);
+                        cCtx.strokeStyle = t.active ? 'rgba(255, 224, 115, 0.92)' : 'rgba(150, 134, 88, 0.62)';
+                        cCtx.lineWidth = t.active ? 1.6 : 1.4;
+                        cCtx.stroke();
+                    });
+
+                    // Pass 7: Terminal nodes (Green on Clone, Amber on active Inspect/Preview)
+                    const terminals = [
+                        { x: startPt.x, y: startPt.y, active: isActive, isClone: true },
+                        ...taps.map(t => ({ ...t, isClone: false }))
+                    ];
+                    terminals.forEach(term => {
+                        if (term.active) {
+                            const spill = cCtx.createRadialGradient(term.x, term.y, 0, term.x, term.y, 11);
+                            if (term.isClone) {
+                                spill.addColorStop(0, 'rgba(105, 240, 122, 0.78)');
+                                spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                            } else {
+                                spill.addColorStop(0, 'rgba(255, 210, 90, 0.65)');
+                                spill.addColorStop(1, 'rgba(255, 180, 40, 0)');
+                            }
+                            cCtx.fillStyle = spill;
+                            cCtx.beginPath();
+                            cCtx.arc(term.x, term.y, 11, 0, Math.PI * 2);
+                            cCtx.fill();
+                        }
+                        cCtx.fillStyle = term.active
+                            ? (term.isClone ? '#b8ffbf' : '#ffe073')
+                        : (term.isClone ? '#4a8557' : '#857348');
+                        cCtx.beginPath();
+                        cCtx.arc(term.x, term.y, term.active ? 2.5 : 2.0, 0, Math.PI * 2);
+                        cCtx.fill();
+                    });
+
+                    // Pass 8: Side tablet dock connector (ignites as conduitFill reaches the dock)
+                    const dockLit = isActive && conduitFill >= 0.92;
+                    cCtx.fillStyle = '#141816';
+                    cCtx.fillRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+                    cCtx.strokeStyle = dockLit ? '#7ee87e' : '#3a423d';
+                    cCtx.lineWidth = 1;
+                    cCtx.strokeRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
+                    if (dockLit) {
+                        const dockSpill = cCtx.createRadialGradient(endPt.x + 1, endPt.y, 0, endPt.x + 1, endPt.y, 14);
+                        dockSpill.addColorStop(0, `rgba(126, 232, 126, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`);
+                        dockSpill.addColorStop(0.5, 'rgba(255, 200, 70, 0.25)');
+                        dockSpill.addColorStop(1, 'rgba(126, 232, 126, 0)');
+                        cCtx.fillStyle = dockSpill;
+                        cCtx.beginPath();
+                        cCtx.arc(endPt.x + 1, endPt.y, 14, 0, Math.PI * 2);
+                        cCtx.fill();
+                    }
+
+                    if (totalLen <= 1) {
+                        cCtx.restore();
+                        return;
+                    }
+
+                    const packetPositions = [];
+                    if (isActive && conduitActivity > 0.01) {
+                        const visibleCount = Math.max(6, Math.round(conduitMotes.length * Math.min(1, 0.35 + conduitActivity * 0.75)));
+                        for (let i = 0; i < visibleCount; i++) {
+                            const m = conduitMotes[i];
+                            m.t = (m.t + m.dir * m.speed * (0.7 + conduitActivity * 0.85) * dt + 1) % 1;
+                            const fade = 0.55 + 0.45 * Math.sin(now / 420 + m.phase);
+                            const edgeFade = Math.sin(m.t * Math.PI);
+                            const alpha = fade * edgeFade * (0.42 + conduitActivity * 0.45);
+                            if (alpha <= 0.03) continue;
+                            const pos = samplePolyline(pts, segLens, totalLen, m.t);
+                            const r = m.size * 1.65;
+                            const grad = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, r);
+                            grad.addColorStop(0, `rgba(235, 255, 238, ${alpha.toFixed(3)})`);
+                            grad.addColorStop(0.55, `rgba(72, 240, 96, ${(alpha * 0.65).toFixed(3)})`);
+                            grad.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                            cCtx.fillStyle = grad;
+                            cCtx.beginPath();
+                            cCtx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
+                            cCtx.fill();
+                        }
+                    }
+
+                    for (let i = conduitPackets.length - 1; i >= 0; i--) {
+                        const pkt = conduitPackets[i];
+                        pkt.t += pkt.dir * pkt.speed * dt;
+                        if (pkt.t < 0 || pkt.t > 1) {
+                            conduitPackets.splice(i, 1);
+                            continue;
+                        }
+                        const pos = samplePolyline(pts, segLens, totalLen, pkt.t);
+                        packetPositions.push(pos);
+                        const core = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 3.2);
+                        core.addColorStop(0, 'rgba(245, 255, 248, 0.98)');
+                        core.addColorStop(0.55, 'rgba(92, 245, 114, 0.82)');
+                        core.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                        cCtx.fillStyle = core;
+                        cCtx.beginPath();
+                        cCtx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
+                        cCtx.fill();
+                    }
+                    cCtx.restore();
+
+                    // Soft local panel illumination as burst packets travel past the deck
+                    for (const pos of packetPositions) {
+                        const spill = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 16);
+                        spill.addColorStop(0, 'rgba(72, 240, 96, 0.24)');
+                        spill.addColorStop(0.5, 'rgba(46, 230, 74, 0.08)');
+                        spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
+                        cCtx.fillStyle = spill;
+                        cCtx.beginPath();
+                        cCtx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
+                        cCtx.fill();
+                    }
+                };
+
+                let conduitTrackUntil = 0;
+
+                const ensureConduitLoop = (trackMs = 0) => {
+                    if (trackMs > 0) conduitTrackUntil = Math.max(conduitTrackUntil, performance.now() + trackMs);
+                    if (conduitRaf !== null) return;
+                    lastConduitTs = performance.now();
+                    const step = now => {
+                        renderConduit(now);
+                        if (conduitCanvas.isConnected && (Boolean(source) || conduitFill > 0 || conduitPackets.length > 0 || !renderConduit._isSettled || now < conduitTrackUntil)) {
+                            conduitRaf = requestAnimationFrame(step);
+                        } else {
+                            conduitRaf = null;
+                            if (conduitCanvas.isConnected) renderConduit(performance.now());
+                        }
+                    };
+                    conduitRaf = requestAnimationFrame(step);
+                };
+
+                const stampLayoutSpacer = el('div', {}, {
+                    width: '0px',
+                    minWidth: '0px',
+                    height: '1px',
+                    flexShrink: '0',
+                    pointerEvents: 'none',
+                    transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+                });
+
+                const setSpacerWidth = px => {
+                    const val = px + 'px';
+                    stampLayoutSpacer.style.width = val;
+                    stampLayoutSpacer.style.minWidth = val;
+                };
+
+                const applyDrawerPosition = (nextW, nextOffsetY) => {
+                    const maxAllowedW = isPreviewOpen
+                    ? Math.max(310, Math.min(560, Math.round(window.innerWidth * 0.45)))
+                    : Math.max(260, Math.min(680, window.innerWidth - 710));
+                    drawerWidth = Math.max(220, Math.min(maxAllowedW, Math.round(nextW)));
+                    drawerBody.style.width = drawerWidth + 'px';
+                    if (source) {
+                        drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                        if (!isPreviewOpen && !(typeof isInspectMode !== 'undefined' && isInspectMode)) {
+                            const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
+                            const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
+                            setSpacerWidth(Math.min(soloMaxSpacer, drawerWidth));
+                        }
+                    }
+
+                    const parentEl = drawerWrap.parentElement;
+                    const parentH = parentEl ? parentEl.getBoundingClientRect().height : 620;
+                    const bodyH = drawerBody.getBoundingClientRect().height || 310;
+                    const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
+                    drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
+                    drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
+                };
+
+                const ASPECT_RATIO = 11 / 16;
+                const resizeSpecs = [
+                    { dir: 'e',  cursor: 'ew-resize',   z: '20', st: { top: '16px', right: '-6px', bottom: '16px', width: '14px' } },
+                    { dir: 'n',  cursor: 'ns-resize',   z: '20', st: { top: '-6px', left: '44px', right: '16px', height: '12px' } },
+                    { dir: 's',  cursor: 'ns-resize',   z: '20', st: { bottom: '-6px', left: '44px', right: '16px', height: '12px' } },
+                    { dir: 'ne', cursor: 'nesw-resize', z: '25', st: { top: '-6px', right: '-6px', width: '24px', height: '24px' } },
+                    { dir: 'se', cursor: 'nwse-resize', z: '25', st: { bottom: '-6px', right: '-6px', width: '24px', height: '24px' } }
+                ];
+
+                resizeSpecs.forEach(({ dir, cursor, z, st }) => {
+                    const isCorner = dir === 'ne' || dir === 'se';
+                    const handle = el('div', { title: 'Drag to resize Clone Reference Tray' }, {
+                        position: 'absolute', cursor, zIndex: z, touchAction: 'none', ...st
+                    }, isCorner ? [
+                        el('div', {}, {
+                            position: 'absolute',
+                            right: '11px',
+                            ...(dir === 'se' ? { bottom: '11px', borderBottom: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 0 3px 0' } : { top: '11px', borderTop: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 3px 0 0' }),
+                            width: '7px',
+                            height: '7px',
+                            opacity: '0.9',
+                            pointerEvents: 'none'
+                        })
+                    ] : []);
+
+                    let activeResize = null;
+
+                    handle.addEventListener('pointerdown', e => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        activeResize = {
+                            pointerId: e.pointerId,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            startW: drawerWidth,
+                            startOffset: drawerOffsetY
+                        };
+                        handle.setPointerCapture?.(e.pointerId);
+                        stampLayoutSpacer.style.transition = 'none';
+                        drawerWrap.style.transition = 'none';
+                        drawerBody.style.transition = 'none';
+                        document.body.style.cursor = cursor;
+                    });
+
+                    handle.addEventListener('pointermove', ev => {
+                        if (!activeResize) return;
+                        ev.stopPropagation();
+                        const dx = ev.clientX - activeResize.startX;
+                        const dy = ev.clientY - activeResize.startY;
+                        let deltaW = 0;
+
+                        if (dir === 'e') {
+                            deltaW = dx;
+                        } else if (dir === 'n') {
+                            deltaW = -dy / ASPECT_RATIO;
+                        } else if (dir === 's') {
+                            deltaW = dy / ASPECT_RATIO;
+                        } else if (dir === 'ne') {
+                            deltaW = (dx + (-dy / ASPECT_RATIO)) * 0.5;
+                        } else if (dir === 'se') {
+                            deltaW = (dx + (dy / ASPECT_RATIO)) * 0.5;
+                        }
+
+                        const nextW = activeResize.startW + deltaW;
+                        const actualDeltaH = (nextW - activeResize.startW) * ASPECT_RATIO;
+                        const offsetShift = dir.includes('n') ? (-actualDeltaH / 2) : (dir.includes('s') ? (actualDeltaH / 2) : 0);
+                        applyDrawerPosition(nextW, activeResize.startOffset + offsetShift);
+                        StampMode.redrawConduit();
+                    });
+
+                    const finishResize = ev => {
+                        if (!activeResize) return;
+                        if (ev?.pointerId !== undefined && handle.hasPointerCapture?.(ev.pointerId)) {
+                            handle.releasePointerCapture(ev.pointerId);
+                        }
+                        activeResize = null;
+                        document.body.style.cursor = '';
+                        try {
+                            localStorage.setItem(Config.STAMP_DRAWER_WIDTH_KEY, String(drawerWidth));
+                            localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY));
+                        } catch (_) {}
+                    };
+
+                    handle.addEventListener('pointerup', finishResize);
+                    handle.addEventListener('pointercancel', finishResize);
+                    handle.addEventListener('lostpointercapture', finishResize);
+
+                    drawerBody.appendChild(handle);
+                });
+
+                function redrawRefCanvas() {
+                    refCtx.clearRect(0, 0, refCanvas.width, refCanvas.height);
+                    CanvasEngine.drawBackdrop(refCtx, refCanvas.width, refCanvas.height);
+                    if (sourceComposite) {
+                        refCtx.drawImage(sourceComposite, 0, 0);
+                    }
+
+                    const active = getActiveSelection();
+                    if (active && active.cells.length > 0) {
+                        const isNoOp = isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, source || lastSource);
+                        refCtx.fillStyle = isNoOp
+                            ? 'rgba(140, 150, 175, 0.14)'
+                        : (active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)');
+                        active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
+                        refCtx.strokeStyle = isNoOp ? '#7a8299' : (active.isSingle ? '#7ee87e' : '#ffd700');
+                        refCtx.lineWidth = 2.5;
+                        CanvasEngine.strokePerimeter(refCtx, active.cells);
+                    }
+
+                    const hovExtraFile = State.hoveredAnimInfo ? State.hoveredAnimInfo.item.file : null;
+                    refExtrasGrid.querySelectorAll('[data-ref-extra]').forEach(card => {
+                        const f = card.dataset.refExtra;
+                        const match = hovExtraFile && (
+                            !State.isShiftHeld
+                            ? f === hovExtraFile
+                            : State.hoveredAnimInfo.group.items.some(it => it.file === f)
+                        );
+                        card.style.borderColor = match ? (!State.isShiftHeld ? '#7ee87e' : '#ffd700') : '#2c3d30';
+                        card.style.backgroundColor = match ? '#223325' : '#121814';
+                    });
+                }
+
+                function renderRefExtrasStrip() {
+                    refExtrasGrid.innerHTML = '';
+                    const previewList = [
+                        { file: 'portal.png', label: 'Portal' },
+                        { file: 'speedpad.png', label: 'Boost' },
+                        { file: 'splats.png', label: 'Splats' },
+                        { file: 'gravitywell.png', label: 'Vortex' }
+                    ];
+                    previewList.forEach(item => {
+                        const srcVal = sourceExtrasMap.get(item.file) ?? null;
+                        const box = el('div', { 'data-ref-extra': item.file, title: item.label + ' (' + item.file + ')' }, {
+                            backgroundColor: '#121814', border: '1px solid #2c3d30', borderRadius: '4px',
+                            padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px'
+                        });
+                        const thumb = el('div', {}, {
+                            width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            overflow: 'hidden', backgroundColor: '#16181d', borderRadius: '2px'
+                        });
+                        const url = typeof srcVal === 'string' ? srcVal : (srcVal && srcVal.src ? srcVal.src : null);
+                        if (!url) {
+                            thumb.textContent = '—';
+                            thumb.style.fontSize = '10px';
+                            thumb.style.color = '#666';
+                        } else if (item.file === 'portal.png' || item.file === 'speedpad.png') {
+                            const anim = el('div', { className: 'tp-mixer-anim-active' }, { width: '26px', height: '26px' });
+                            setSafeBgUrl(anim, url);
+                            thumb.appendChild(anim);
+                        } else {
+                            thumb.appendChild(el('img', { src: url }, {
+                                width: '26px', height: '26px', objectFit: 'contain', imageRendering: 'pixelated'
+                            }));
+                        }
+                        box.append(thumb, el('span', { text: item.label }, { fontSize: '9px', color: '#9ab09e' }));
+                        refExtrasGrid.appendChild(box);
+                    });
+                }
+
+                async function buildSourcePreview(nextSource) {
+                    const seq = ++renderSeq;
+                    sourceExtrasMap.clear();
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Config.COLS * Config.TILE_SIZE;
+                    canvas.height = Config.ROWS * Config.TILE_SIZE;
+                    const ctx = canvas.getContext('2d');
+                    ctx.imageSmoothingEnabled = false;
+
+                    if (nextSource.kind === 'pack') {
+                        const pack = State.packs[nextSource.packIdx];
+                        if (pack) {
+                            const img = await ImageLoader.loadPackImage(pack);
+                            if (seq !== renderSeq) return;
+                            if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
+                                const exImg = await ImageLoader.loadExtraImage(pack, it.file);
+                                sourceExtrasMap.set(it.file, exImg || null);
+                            }));
+                        }
+                    } else if (nextSource.kind === 'preset') {
+                        const decoded = await ShareCodec.decode(nextSource.code);
+                        if (seq !== renderSeq) return;
+                        if (decoded.ok) {
+                            const { data } = decoded;
+                            const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+                            const baseIdx = slugToIdx.get(data.b) ?? 0;
+                            let customBaseImg = null;
+                            if (data.b === Config.CUSTOM_SLUG && data.u) {
+                                customBaseImg = await ImageLoader.loadExternalCORS(data.u);
+                            }
+                            if (!customBaseImg && State.packs[baseIdx]) {
+                                await ImageLoader.loadPackImage(State.packs[baseIdx]);
+                            }
+                            const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
+                            if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
+
+                            if (data.c && typeof data.c === 'object') {
+                                for (const [slug, indices] of Object.entries(data.c)) {
+                                    const pIdx = slugToIdx.get(slug);
+                                    if (pIdx === undefined || !Array.isArray(indices)) continue;
+                                    const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
+                                    if (!pImg) continue;
+                                    indices.forEach(flat => {
+                                        const x = flat % Config.COLS;
+                                        const y = Math.floor(flat / Config.COLS);
+                                        const T = Config.TILE_SIZE;
+                                        ctx.clearRect(x * T, y * T, T, T);
+                                        ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                    });
+                                }
+                            }
+
+                            for (const item of Config.ALL_EXTRA_ITEMS) {
+                                const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
+                                if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                                    sourceExtrasMap.set(item.file, token.slice(Config.CUSTOM_EXTRA_PREFIX.length));
+                                } else if (token && slugToIdx.has(token)) {
+                                    const exImg = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(token)], item.file);
+                                    sourceExtrasMap.set(item.file, exImg || null);
+                                }
+                            }
+
+                            const expandP = (p = {}) => ({
+                                hue: Number(p.h) || 0,
+                                sat: p.s !== undefined ? Number(p.s) : 100,
+                                bright: p.b !== undefined ? Number(p.b) : 100,
+                                contrast: p.c !== undefined ? Number(p.c) : 100,
+                                tintEnabled: Boolean(p.te),
+                                tintColor: p.tc || '#00e5ff',
+                                tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                                circleMask: Boolean(p.cm),
+                                circleRadius: p.cr !== undefined ? Number(p.cr) : 19
+                            });
+                            const resolveSrc = tok => {
+                                if (tok === null) return null;
+                                if (tok === Config.CUSTOM_SLUG && data.u) return data.u;
+                                if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                                return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
+                            };
+
+                            const previewCellItems = [];
+                            if (Array.isArray(data.rc)) {
+                                for (const grp of data.rc) {
+                                    const srcVal = resolveSrc(grp?.src);
+                                    if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
+                                    const params = expandP(grp.p);
+                                    grp.cells.forEach(flat => {
+                                        const x = flat % Config.COLS;
+                                        const y = Math.floor(flat / Config.COLS);
+                                        if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
+                                            previewCellItems.push({ x, y, source: srcVal, params });
+                                        }
+                                    });
+                                }
+                            }
+                            const previewExtraItems = [];
+                            if (data.re && typeof data.re === 'object') {
+                                for (const [file, spec] of Object.entries(data.re)) {
+                                    const srcVal = resolveSrc(spec?.src);
+                                    if (srcVal === undefined) continue;
+                                    previewExtraItems.push({
+                                        file,
+                                        source: srcVal,
+                                        activeParams: expandP(spec.ap || spec.p || {}),
+                                        cooldownParams: expandP(spec.cp || spec.p || {})
+                                    });
+                                }
+                            }
+                            if (previewCellItems.length > 0 || previewExtraItems.length > 0) {
+                                const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                                    cellItems: previewCellItems,
+                                    extraItems: previewExtraItems
+                                });
+                                if (seq !== renderSeq) return;
+                                const T = Config.TILE_SIZE;
+                                const cellsByUrl = new Map();
+                                bakedCells.forEach(bc => {
+                                    let arr = cellsByUrl.get(bc.dataUrl);
+                                    if (!arr) { arr = []; cellsByUrl.set(bc.dataUrl, arr); }
+                                    arr.push([bc.x, bc.y]);
+                                });
+                                for (const [dataUrl, coords] of cellsByUrl.entries()) {
+                                    const bImg = await ImageLoader.loadExternalCORS(dataUrl);
+                                    if (!bImg) continue;
+                                    const box = CanvasEngine.getBoundingBox(coords);
+                                    coords.forEach(([x, y]) => {
+                                        const sx = (x - box.minX) * T;
+                                        const sy = (y - box.minY) * T;
+                                        ctx.clearRect(x * T, y * T, T, T);
+                                        ctx.drawImage(bImg, sx, sy, T, T, x * T, y * T, T, T);
+                                    });
+                                }
+                                for (const be of bakedExtras) {
+                                    sourceExtrasMap.set(be.file, be.dataUrl);
+                                }
+                            }
+                        }
+                    }
+
+                    if (seq !== renderSeq) return;
+                    sourceComposite = canvas;
+                    renderRefExtrasStrip();
+                    redrawRefCanvas();
+                    redrawMainCanvas();
+                    refreshAnimHighlights();
+                }
+
+                const syncUI = (inspectOverride = null) => {
+                    const active = Boolean(source);
+                    const inspectOpen = inspectOverride !== null ? Boolean(inspectOverride) : (typeof isInspectMode !== 'undefined' && isInspectMode);
+                    if (active) {
+                        const kindTag = source.kind === 'preset' ? 'Preset' : 'Pack';
+                        drawerTitle.textContent = kindTag + ': ' + source.name;
+                        drawerWrap.style.transition = 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
+                        drawerBody.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                        drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
+                        drawerWrap.style.opacity = '1';
+                        drawerWrap.style.pointerEvents = 'auto';
+                        drawerBody.style.transform = 'translateX(0)';
+                        requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
+                    } else {
+                        drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
+                        drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
+                        drawerWrap.style.maxWidth = '0px';
+                        drawerWrap.style.opacity = '0';
+                        drawerWrap.style.pointerEvents = 'none';
+                        drawerBody.style.transform = 'translateX(-100%)';
+                    }
+                    const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
+                    const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
+                    const previewMaxSpacer = Math.max(0, window.innerWidth - (baseAssemblyW + TABLET_FULL_W) - 36);
+                    const spacerTargetW = isPreviewOpen
+                    ? (inspectOpen ? Math.min(previewMaxSpacer, 340) : 0)
+                    : (inspectOpen
+                       ? Math.min(soloMaxSpacer, Math.max(drawerWidth, 420))
+                       : (active ? Math.min(soloMaxSpacer, drawerWidth) : 0));
+                    stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                    setSpacerWidth(spacerTargetW);
+                    invalidateCanvasRects(320);
+
+                    if (typeof stampToolBtn !== 'undefined') {
+                        stampLed.classList.toggle('is-green', active);
+                        UIHelpers.applyPrimaryToolKeycap(stampToolBtn, {
+                            theme: 'green',
+                            state: active ? 'active' : 'idle'
+                        });
+                    }
+                    syncModeLightStrip();
+                    RecolorBar.syncCursors();
+                    ensureConduitLoop(380);
+                };
+
+                const enter = nextSource => {
+                    if (RecolorBar.isToolMode) RecolorBar.close();
+                    source = nextSource;
+                    lastSource = nextSource;
+                    conduitFill = 0;
+                    conduitFillStartTs = performance.now() + 120;
+                    syncUI();
+                    buildSourcePreview(nextSource);
+                    [0, 55, 110].forEach((delay, idx) => {
+                        setTimeout(() => {
+                            if (source === nextSource) triggerConduitPulse('to-tablet', 1.0 - idx * 0.08);
+                        }, delay);
+                    });
+                };
+
+                const exit = () => {
+                    if (!source) return;
+                    source = null;
+                    syncUI();
+                };
+
+                changeBtn.addEventListener('click', () => {
+                    triggerConduitPulse('to-button', 0.85);
+                    if (source && source.kind === 'preset') {
+                        Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
+                    } else {
+                        Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
+                    }
+                });
+                doneBtn.addEventListener('click', () => {
+                    triggerConduitPulse('to-button', 0.8);
+                    exit();
+                });
+
+                const activeFlyers = new Set();
+                const activeFlightResolvers = new Set();
+
+                const skipFlights = () => {
+                    activeFlyers.forEach(f => f.remove());
+                    activeFlyers.clear();
+                    const resolvers = Array.from(activeFlightResolvers);
+                    activeFlightResolvers.clear();
+                    resolvers.forEach(fn => fn());
+                };
+
+                const isTargetAlreadyMatching = (target, srcOverride = null) => {
+                    const activeSrc = srcOverride || source;
+                    if (!activeSrc || !target) return true;
+                    if (activeSrc.kind === 'pack') {
+                        if (target.kind === 'cells') {
+                            return target.cells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === activeSrc.packIdx);
+                        }
+                        if (target.kind === 'extra' && !target.scope) {
+                            const pack = State.packs[activeSrc.packIdx];
+                            return target.items.every(it => {
+                                const expected = pack?.extras?.[it.file] ? activeSrc.packIdx : null;
+                                return (State.extraAssignments[it.file] ?? null) === expected;
+                            });
+                        }
+                    }
+                    return false;
+                };
+
+                const launchCloneTileFlight = (target, fastSwipe = false) => {
+                    if (!sourceComposite || !target || target.kind !== 'cells' || !target.cells.length) return null;
+                    const refRect = refCanvas.getBoundingClientRect();
+                    const mainRect = mainCanvas.getBoundingClientRect();
+                    if (!refRect.width || !mainRect.width) return null;
+
+                    const box = CanvasEngine.getBoundingBox(target.cells);
+                    const T = Config.TILE_SIZE;
+                    const scaleRefX = refRect.width / refCanvas.width;
+                    const scaleRefY = refRect.height / refCanvas.height;
+                    const scaleMainX = mainRect.width / mainCanvas.width;
+                    const scaleMainY = mainRect.height / mainCanvas.height;
+
+                    const srcX = refRect.left + box.minX * T * scaleRefX;
+                    const srcY = refRect.top + box.minY * T * scaleRefY;
+                    const srcW = box.w * T * scaleRefX;
+                    const srcH = box.h * T * scaleRefY;
+
+                    const dstX = mainRect.left + box.minX * T * scaleMainX;
+                    const dstY = mainRect.top + box.minY * T * scaleMainY;
+                    const dstW = box.w * T * scaleMainX;
+                    const dstH = box.h * T * scaleMainY;
+
+                    const flyer = CanvasEngine.renderCellsPreview(target.cells, sourceComposite, 1);
+                    Object.assign(flyer.style, {
+                        position: 'fixed',
+                        left: `${Math.round(srcX)}px`,
+                        top: `${Math.round(srcY)}px`,
+                        width: `${Math.round(srcW)}px`,
+                        height: `${Math.round(srcH)}px`,
+                        margin: '0',
+                        borderRadius: '3px',
+                        border: '1.5px solid #7ee87e',
+                        backgroundColor: '#121212',
+                        pointerEvents: 'none',
+                        zIndex: '10011',
+                        transformOrigin: 'center center'
+                    });
+                    document.body.appendChild(flyer);
+                    activeFlyers.add(flyer);
+
+                    flyer.style.transformOrigin = 'top left';
+
+                    const dx = dstX - srcX;
+                    const dy = dstY - srcY;
+                    const sx = dstW / Math.max(1, srcW);
+                    const sy = dstH / Math.max(1, srcH);
+                    const hoverLift = fastSwipe ? -7 : -12;
+                    const hoverXShift = fastSwipe ? -2 : -4;
+                    const hoverScale = fastSwipe ? 1.02 : 1.035;
+                    const duration = fastSwipe ? 135 : 230;
+
+                    if (typeof flyer.animate !== 'function') {
+                        activeFlyers.delete(flyer);
+                        flyer.remove();
+                        return null;
+                    }
+
+                    // Ground shadow directly on target cells: tightens and darkens as piece slams down, then disappears
+                    const shadowEl = el('div', {}, {
+                        position: 'fixed',
+                        left: `${Math.round(dstX)}px`,
+                        top: `${Math.round(dstY)}px`,
+                        width: `${Math.round(dstW)}px`,
+                        height: `${Math.round(dstH)}px`,
+                        borderRadius: '4px',
+                        backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                        boxShadow: '0 0 12px 4px rgba(0, 0, 0, 0.75)',
+                        pointerEvents: 'none',
+                        zIndex: '10010',
+                        transformOrigin: 'center center',
+                        opacity: '0'
+                    });
+                    document.body.appendChild(shadowEl);
+                    activeFlyers.add(shadowEl);
+
+                    shadowEl.animate([
+                        { opacity: 0, transform: 'translate(8px, 10px) scale(1.12)', filter: 'blur(5px)', offset: 0 },
+                        { opacity: 0.32, transform: 'translate(6px, 8px) scale(1.08)', filter: 'blur(4px)', offset: 0.45 },
+                        { opacity: 0.78, transform: 'translate(3px, 4px) scale(1.02)', filter: 'blur(2px)', offset: 0.78 },
+                        { opacity: 0.92, transform: 'translate(0px, 0px) scale(0.99)', filter: 'blur(0.5px)', offset: 0.96 },
+                        { opacity: 0, transform: 'translate(0px, 0px) scale(0.98)', filter: 'blur(0px)', offset: 1 }
+                    ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+
+                    const keyframes = fastSwipe
+                    ? [
+                        { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 3px 8px rgba(0,0,0,0.65)', offset: 0 },
+                        { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 10px 16px rgba(0,0,0,0.8), 0 0 6px rgba(126,232,126,0.35)', offset: 0.62 },
+                        { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
+                    ]
+                    : [
+                        { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 2px 5px rgba(0,0,0,0.6)', offset: 0 },
+                        { transform: 'translate(-2px, -4px) scale(1.03, 1.03)', boxShadow: '0 6px 12px rgba(0,0,0,0.75), 0 0 6px rgba(126,232,126,0.35)', offset: 0.16 },
+                        { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 14px 20px rgba(0,0,0,0.85), 0 0 8px rgba(126,232,126,0.45)', offset: 0.76 },
+                        { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
+                    ];
+
+                    const anim = flyer.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+                    anim.onfinish = () => {
+                        activeFlyers.delete(flyer);
+                        activeFlyers.delete(shadowEl);
+                        flyer.remove();
+                        shadowEl.remove();
+                    };
+
+                    return new Promise(resolve => {
+                        let done = false;
+                        const finish = () => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(timer);
+                            activeFlightResolvers.delete(finish);
+                            resolve();
+                        };
+                        const timer = setTimeout(finish, Math.max(0, duration - 25));
+                        activeFlightResolvers.add(finish);
+                    });
+                };
+
+                let swipeSyncRaf = null;
+                const scheduleCoalescedSwipeSync = () => {
+                    CanvasEngine.rebuildComposite();
+                    redrawMainCanvas();
+                    if (swipeSyncRaf !== null) return;
+                    swipeSyncRaf = requestAnimationFrame(() => {
+                        swipeSyncRaf = null;
+                        syncAllUI(false);
+                    });
+                };
+
+                async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null, fastSwipe = skipHistory) {
+                    const activeSrc = srcOverride || source;
+                    if (!activeSrc || !target || isTargetAlreadyMatching(target, activeSrc)) return;
+
+                    const isSingleStamp = (target.kind === 'cells' && target.cells.length === 1)
+                    || (target.kind === 'extra' && target.items.length === 1);
+                    if (source) {
+                        triggerConduitPulse('to-button', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
+                        const flightPromise = launchCloneTileFlight(target, fastSwipe);
+                        if (flightPromise) {
+                            await flightPromise;
+                        }
+                    }
+
+                    if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
+                        const puffCount = fastSwipe ? 3 : 6;
+                        for (let i = 0; i < puffCount; i++) {
+                            const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
+                            const dist = 12 + Math.random() * 8;
+                            const size = Math.round(14 + Math.random() * 8);
+                            const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
+                                left: `${coords.x}px`,
+                                top: `${coords.y}px`,
+                                width: `${size}px`,
+                                height: `${size}px`
+                        });
+                            puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                            puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                            puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                            document.body.appendChild(puff);
+                            setTimeout(() => puff.remove(), 400);
+                        }
+                    }
+                    if (activeSrc.kind === 'preset') {
+                        const res = await Dialogs.importPresetCategories(activeSrc.code, {
+                            cells: target.kind === 'cells' ? target.cells : null,
+                            extraFiles: target.kind === 'extra' ? target.items.map(it => it.file) : null
+                        }, null);
+                        if (!res.ok) {
+                            showWorkshopNotice(res.error);
+                            return;
+                        }
+                        if (skipHistory) scheduleCoalescedSwipeSync();
+                        else await syncAllUI(true);
+                        triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
+                        if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
+                        return;
+                    }
+
+                    // Stamping from a Pack
+                    const pack = State.packs[activeSrc.packIdx];
+                    if (!pack) return;
+                    if (target.kind === 'cells') {
+                        await ImageLoader.loadPackImage(pack);
+                        target.cells.forEach(([x, y]) => {
+                            State.cellAssignments[x + ',' + y] = activeSrc.packIdx;
+                            State.clearCellRecolor(x, y);
+                        });
+                        if (skipHistory) scheduleCoalescedSwipeSync();
+                        else await syncAllUI(true);
+                        triggerTargetSavePulse({ cells: target.cells });
+                    } else if (target.kind === 'extra') {
+                        const scope = target.scope || null;
+                        for (const item of target.items) {
+                            const img = await ImageLoader.loadExtraImage(pack, item.file);
+                            if (scope && target.items.length === 1) {
+                                const T = Config.TILE_SIZE;
+                                const isSplats = item.file === 'splats.png';
+                                const w = isSplats ? 840 : 5 * T;
+                                const h = isSplats ? 240 : T;
+                                const curRes = await ImageLoader.resolveExtraAssignment(item.file);
+                                const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
+                                const out = document.createElement('canvas');
+                                out.width = w;
+                                out.height = h;
+                                const oCtx = out.getContext('2d');
+                                if (baseImg) oCtx.drawImage(baseImg, 0, 0, w, h);
+                                if (isSplats) {
+                                    const halfH = Math.floor(h / 2);
+                                    if (scope === 'active') {
+                                        oCtx.clearRect(0, 0, w, halfH);
+                                        if (img) oCtx.drawImage(img, 0, 0, w, halfH, 0, 0, w, halfH);
+                                    } else if (scope === 'cooldown') {
+                                        oCtx.clearRect(0, halfH, w, h - halfH);
+                                        if (img) oCtx.drawImage(img, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
+                                    }
+                                } else if (scope === 'active') {
+                                    oCtx.clearRect(0, 0, 4 * T, T);
+                                    if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
+                                } else if (scope === 'cooldown') {
+                                    oCtx.clearRect(4 * T, 0, T, T);
+                                    if (img) oCtx.drawImage(img, 4 * T, 0, T, T, 4 * T, 0, T, T);
+                                }
+                                const dataUrl = out.toDataURL('image/png');
+                                await ImageLoader.loadExternalCORS(dataUrl);
+                                State.extraAssignments[item.file] = dataUrl;
+                            } else {
+                                State.extraAssignments[item.file] = img ? activeSrc.packIdx : null;
+                            }
+                            State.clearExtraRecolor(item.file);
+                        }
+                        await syncAllUI(!skipHistory);
+                        triggerTargetSavePulse({ files: target.items.map(it => it.file) });
+                    }
+                }
+
+                return {
+                    drawer: drawerWrap,
+                    conduit: conduitCanvas,
+                    spacer: stampLayoutSpacer,
+                    get isActive() { return Boolean(source); },
+                    get isGhostActive() { return Boolean(source || (State.isAltHeld && lastSource && !document.querySelector('[data-tp-submodal="true"]'))); },
+                    get effectiveSource() { return source || (State.isAltHeld ? lastSource : null); },
+                    get sourceCanvas() { return sourceComposite; },
+                    getExtraPreviewUrl(file) {
+                        const val = sourceExtrasMap.get(file);
+                        if (!val) return null;
+                        return typeof val === 'string' ? val : (val.src || null);
+                    },
+                    get isFlightActive() { return activeFlightResolvers.size > 0 || activeFlyers.size > 0; },
+                    get lastSource() { return lastSource; },
+                    get cursor() {
+                        const fill = !State.isShiftHeld ? '#7ee87e' : '#f2f5fc';
+                        return makeStampCursor(fill, pressStage);
+                    },
+                    enter,
+                    exit() {
+                        skipFlights();
+                        exit();
+                    },
+                    skipFlights,
+                    pulsePress,
+                    redrawRefCanvas,
+                    syncLayout: syncUI,
+                    redrawConduit: () => renderConduit(performance.now()),
+                    isTargetAlreadyMatching,
+                    stampTarget
+                };
+            })();
+
+            const isPreviewOpenInit = (() => {
+                try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
+            })();
+
+            const bgModes = [
+                { id: 'dark', label: 'Dark' },
+                { id: 'floor', label: 'Floor' },
+                { id: 'light', label: 'Light' }
+            ];
+
+            const bgButtons = bgModes.map((m, i) => {
+                const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
+                const labelSpan = el('span', { text: m.label }, {
+                    display: 'inline-block', transition: 'transform 0.08s ease'
+                });
+                const b = el('button', { className: 'tp-btn' }, {
+                    height: '24px', boxSizing: 'border-box', padding: '0 6px', fontSize: '11px',
+                    borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
+                }, [labelSpan]);
+                b.addEventListener('click', () => {
+                    CanvasEngine.setBgMode(m.id);
+                    syncBgButtons();
+                    redrawMainCanvas();
+                    syncSpecimenWellBackdrops();
+                });
+                return { id: m.id, btn: b, labelSpan };
+            });
+
+            function syncBgButtons() {
+                bgButtons.forEach(({ id, btn }) => {
+                    const active = CanvasEngine.bgMode === id;
+                    btn.classList.toggle('tp-btn-latched', active);
+                    btn.classList.toggle('tp-btn-amber-lit', active);
+                    btn.style.zIndex = active ? '0' : '1';
+                    btn.style.position = 'relative';
+                });
+            }
+            syncBgButtons();
+
+            let cachedFloorTileUrl = '';
+            function syncSpecimenWellBackdrops() {
+                const mode = CanvasEngine.bgMode;
+                if (mode === 'floor') {
+                    const fCanvas = document.createElement('canvas');
+                    fCanvas.width = Config.TILE_SIZE;
+                    fCanvas.height = Config.TILE_SIZE;
+                    fCanvas.getContext('2d').drawImage(
+                        CanvasEngine.compositeCanvas,
+                        13 * Config.TILE_SIZE, 4 * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
+                        0, 0, Config.TILE_SIZE, Config.TILE_SIZE
+                    );
+                    cachedFloorTileUrl = fCanvas.toDataURL('image/png');
+                }
+                document.querySelectorAll('.tp-specimen-well').forEach(well => {
+                    if (mode === 'light') {
+                        well.style.backgroundColor = '#d4d4d4';
+                        well.style.backgroundImage = 'none';
+                    } else if (mode === 'floor' && cachedFloorTileUrl) {
+                        well.style.backgroundColor = '#121318';
+                        setSafeBgUrl(well, cachedFloorTileUrl);
+                        well.style.backgroundSize = 'auto 100%';
+                        well.style.backgroundRepeat = 'repeat';
+                        well.style.backgroundOrigin = 'content-box';
+                        well.style.backgroundPosition = '0 0';
+                        well.style.imageRendering = 'pixelated';
+                    } else {
+                        well.style.backgroundColor = '#121318';
+                        well.style.backgroundImage = 'none';
+                    }
+                });
+            }
+
+            const bgGroup = el('div', {}, {
+                display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
+                boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
+            }, bgButtons.map(x => x.btn));
+
+            let isPreviewOpen = isPreviewOpenInit;
+            const previewBtnLabel = el('span', { text: 'Preview' }, {
+                display: 'inline-block', transition: 'transform 0.08s ease', lineHeight: '1'
+            });
+            const previewToggleBtn = el('button', {
+                type: 'button',
+                className: 'tp-btn',
+                title: 'Toggle Live Map Preview • Right-Click to toggle Clean / Cluttered'
+            }, {
+                height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
+                fontWeight: '600', lineHeight: '1', outline: 'none'
+            }, [previewBtnLabel]);
+
+            const syncPreviewButtonStyle = () => {
+                const active = isPreviewOpen;
+                previewToggleBtn.classList.toggle('tp-btn-latched', active);
+                previewToggleBtn.classList.toggle('tp-btn-amber-lit', active);
+            };
+            syncPreviewButtonStyle();
+
+            const makeToolIcon = pathHtml => {
+                const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
+                const svg = document.createElementNS(ns, 'svg');
+                svg.setAttribute('width', '13');
+                svg.setAttribute('height', '13');
+                svg.setAttribute('viewBox', '0 0 16 16');
+                svg.style.flexShrink = '0';
+                svg.innerHTML = pathHtml;
+                return svg;
             };
 
-            const topRailTab = makeRailTab(true);
-            const bottomRailTab = makeRailTab(false);
+            const recolorLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+            const recolorToolSvg = makeToolIcon('<path fill="currentColor" d="M12.6 1.6a1.7 1.7 0 0 1 2.4 2.4L8.4 10.6 6 8.2l6.6-6.6zM5.3 9.1l1.8 1.8c-.6 1.7-1.8 3-4.4 3.3.8-1.4 1.2-3.2 2.6-5.1z"/>');
+            const recolorToolBtn = el('button', {
+                className: 'tp-btn',
+                title: 'Recolor Tool [R] (or Right-Click anywhere)'
+            }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [recolorLed, recolorToolSvg]);
+            recolorToolBtn.addEventListener('click', () => {
+                if (StampMode.isActive) StampMode.exit();
+                RecolorBar.setToolMode(!RecolorBar.isToolMode);
+            });
 
-            const drawerBody = el('div', { className: 'tp-metal-grain' }, {
+            const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
+            const stampToolSvg = makeToolIcon('<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>');
+            const stampToolBtn = el('button', {
+                className: 'tp-btn',
+                title: 'Clone Tool [C]: Clone single tiles or Shift+Click groups (Alt+Click anywhere, or Shift+C / Right-Click to resume)'
+            }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [stampLed, stampToolSvg]);
+            stampToolBtn.addEventListener('click', () => {
+                if (StampMode.isActive) {
+                    StampMode.exit();
+                    return;
+                }
+                if (RecolorBar.isToolMode) RecolorBar.close();
+                Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
+            });
+            stampToolBtn.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (StampMode.isActive) {
+                    StampMode.exit();
+                } else if (StampMode.lastSource) {
+                    if (RecolorBar.isToolMode) RecolorBar.close();
+                    StampMode.enter(StampMode.lastSource);
+                }
+            });
+            UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
+            UIHelpers.applyPrimaryToolKeycap(stampToolBtn, { theme: 'green', state: 'idle' });
+
+            let isInspectMode = false;
+            let inspectZoom = 2.0;
+            let isShiftWheelZooming = false;
+            let shiftWheelTimer = null;
+            const bumpShiftWheelLock = () => {
+                isShiftWheelZooming = true;
+                State.isShiftHeld = false;
+                if (shiftWheelTimer) clearTimeout(shiftWheelTimer);
+                shiftWheelTimer = setTimeout(() => {
+                    isShiftWheelZooming = false;
+                    shiftWheelTimer = null;
+                }, 350);
+            };
+            const inspectToolSvg = makeToolIcon('<path fill="currentColor" d="M6.8 1.5a5.3 5.3 0 1 0 3.3 9.4l3.5 3.5 1.4-1.4-3.5-3.5a5.3 5.3 0 0 0-4.7-8zm0 2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z"/>');
+            const inspectToolBtn = el('button', {
+                className: 'tp-btn',
+                title: 'Inspect Loupe [I]: Magnify & compare Before/After live while editing (Scroll wheel to zoom)'
+            }, { height: '24px', boxSizing: 'border-box', padding: '0 8px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }, [inspectToolSvg]);
+
+            const setInspectMode = val => {
+                isInspectMode = Boolean(val);
+                if (!isInspectMode) {
+                    tooltip.style.display = 'none';
+                    tooltip.style.left = '-9999px';
+                } else if (RecolorBar.isEditing) {
+                    refreshPinnedRecolorInspect();
+                }
+                inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
+                inspectToolBtn.classList.toggle('tp-btn-amber-lit', isInspectMode);
+                syncFooterLegend();
+                RecolorBar.syncCursors();
+                StampMode.syncLayout(isInspectMode);
+            };
+
+            inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
+            const onWinResize = () => {
+                cachedMainRect = null;
+                cachedPreviewRect = null;
+                if (isInspectMode || StampMode.isActive) StampMode.syncLayout(isInspectMode);
+                StampMode.redrawConduit();
+            };
+            window.addEventListener('resize', onWinResize);
+
+            [resetBtn, applyExportBtn].forEach(b => {
+                b.style.padding = '4px 8px';
+                b.style.whiteSpace = 'nowrap';
+            });
+            [undoBtn, redoBtn].forEach(b => {
+                b.style.padding = '4px 8px';
+            });
+
+            const makeToolbarSep = () => el('div', {}, {
+                width: '1px', height: '18px', backgroundColor: '#343741', margin: '0 -1px', flexShrink: '0'
+            });
+
+            const historyGroup = el('div', {}, {
+                display: 'flex', alignItems: 'center', gap: '4px'
+            }, [resetBtn, undoBtn, redoBtn]);
+
+            const toolsGroup = el('div', {}, {
+                display: 'flex', alignItems: 'center', gap: '4px'
+            }, [recolorToolBtn, stampToolBtn]);
+
+            const viewGroup = el('div', {}, {
+                display: 'flex', alignItems: 'center', gap: '9px'
+            }, [bgGroup, inspectToolBtn, previewToggleBtn]);
+
+            const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
+            const topBarWidth = deckTotalWidth;
+            animBar.style.width = deckTotalWidth;
+            staticExtrasBar.style.width = deckTotalWidth;
+            workshopNotice.style.width = deckTotalWidth;
+            const centerControls = el('div', {}, {
+                display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between', gap: '4px',
+                backgroundColor: '#16171b', border: '1px solid #2e3038', borderRadius: '6px',
+                padding: '4px 8px', marginTop: '2px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+            }, [
+                ledBank,
+                el('div', {}, {
+                    height: '1px',
+                    backgroundColor: '#2e3038',
+                    boxShadow: '0 1px 0 rgba(255, 255, 255, 0.04)',
+                    margin: '0 -8px'
+                }),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
+            ]);
+            const headerRightCluster = el('div', {}, {
+                display: 'flex', flexDirection: 'row', alignItems: 'stretch', alignSelf: 'stretch', gap: '6px', flex: '1', minWidth: '156px',
+                marginTop: '2px'
+            }, [uploadStatusPill, closeBtn]);
+            const headerTopRow = el('div', {}, {
+                display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', width: '100%',
+                paddingBottom: '13px'
+            }, [title, centerControls, headerRightCluster]);
+            title.style.alignSelf = 'stretch';
+            title.style.marginBottom = '-6px';
+            const controls = el('div', {}, {
+                display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
+                boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
+                borderRadius: '6px', padding: '5px 8px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
+            }, [
+                historyGroup,
+                makeToolbarSep(),
+                toolsGroup,
+                makeToolbarSep(),
+                viewGroup,
+                makeToolbarSep(),
+                applyExportBtn
+            ]);
+            centerControls.style.alignSelf = 'stretch';
+
+            const topBarCastShadow = el('div', {}, {
+                position: 'absolute',
+                left: '0',
+                right: '0',
+                bottom: '-15px',
+                height: '15px',
+                // Matching 11 o'clock directional lighting: softer on left corner, deeper toward right
+                background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
+                maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+                webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
+                pointerEvents: 'none',
+                zIndex: '-1'
+            });
+
+            const recolorTapFill = el('div', {}, {
+                position: 'absolute',
+                inset: '0',
+                borderRadius: 'inherit',
+                backgroundColor: '#66f2ff',
+                boxShadow: '0 0 10px 1px rgba(0, 229, 255, 0.95), inset 0 0 1.5px #ffffff',
+                transformOrigin: 'top center',
+                transform: 'scaleY(0)',
+                opacity: '0',
+                transition: 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.06s ease'
+            });
+
+            const makeStripTap = () => el('div', {}, {
+                position: 'absolute',
+                bottom: '3px',
+                width: '4px',
+                height: '8px',
+                transform: 'translateX(-50%)',
+                borderRadius: '2px 2px 0 0',
+                backgroundColor: '#152c36',
+                borderTop: '1px solid #081014',
+                borderLeft: '1px solid #081014',
+                borderRight: '1px solid #3c5c6b',
+                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
+                transition: 'border-color 0.12s ease',
+                pointerEvents: 'none',
+                zIndex: '1'
+            }, [recolorTapFill]);
+            const recolorStripTap = makeStripTap();
+
+            const modeLightFill = el('div', {}, {
+                position: 'absolute',
+                inset: '-1px',
+                borderRadius: '2px',
+                backgroundColor: '#66f2ff',
+                border: '1px solid #00b8d4',
+                boxShadow: '0 0 12px 2px rgba(0, 229, 255, 0.92), inset 0 0 2px #ffffff',
+                transformOrigin: '24% 50%',
+                transform: 'scaleX(0)',
+                opacity: '0',
+                pointerEvents: 'none'
+            });
+
+            const modeLightStrip = el('div', {}, {
+                position: 'relative',
+                width: '100%',
+                height: '4px',
+                marginTop: '3px',
+                borderRadius: '2px',
+                backgroundColor: '#152c36',
+                borderTop: '1px solid #081014',
+                borderLeft: '1px solid #081014',
+                borderRight: '1px solid #3c5c6b',
+                borderBottom: '1px solid #3c5c6b',
+                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
+                pointerEvents: 'none'
+            }, [modeLightFill, recolorStripTap]);
+
+            function positionModeStripTaps() {
+                const stripR = modeLightStrip.getBoundingClientRect();
+                if (!stripR.width || !recolorToolBtn || !recolorToolBtn.isConnected) return;
+                const bR = recolorToolBtn.getBoundingClientRect();
+                const cx = Math.round((bR.left + bR.width * 0.5) - stripR.left);
+                const gapH = Math.max(4, Math.round(stripR.top - bR.bottom) + 1);
+                recolorStripTap.style.left = `${cx}px`;
+                recolorStripTap.style.height = `${gapH}px`;
+                modeLightFill.style.transformOrigin = `${cx}px 50%`;
+            }
+
+            let wasRecolorLit = false;
+            function syncModeLightStrip() {
+                if (!modeLightStrip) return;
+                syncFooterLegend();
+                positionModeStripTaps();
+                const isRecolor = Boolean(RecolorBar.isToolMode);
+                if (isRecolor === wasRecolorLit) return;
+                wasRecolorLit = isRecolor;
+
+                if (isRecolor) {
+                    recolorStripTap.style.borderColor = '#00b8d4';
+                    recolorTapFill.style.transition = 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.05s ease';
+                    recolorTapFill.style.transform = 'scaleY(1)';
+                    recolorTapFill.style.opacity = '1';
+
+                    modeLightFill.style.transition = 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1) 0.075s, opacity 0.06s ease 0.075s';
+                    modeLightFill.style.transform = 'scaleX(1)';
+                    modeLightFill.style.opacity = '1';
+                } else {
+                    modeLightFill.style.transition = 'transform 0.14s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.08s ease 0.07s';
+                    modeLightFill.style.transform = 'scaleX(0)';
+                    modeLightFill.style.opacity = '0';
+
+                    recolorTapFill.style.transition = 'transform 0.07s ease 0.11s, opacity 0.06s ease 0.12s';
+                    recolorTapFill.style.transform = 'scaleY(0)';
+                    recolorTapFill.style.opacity = '0';
+                    recolorStripTap.style.borderTopColor = '#081014';
+                    recolorStripTap.style.borderLeftColor = '#081014';
+                    recolorStripTap.style.borderRightColor = '#3c5c6b';
+                }
+            }
+
+            const topBar = el('div', { className: 'tp-metal-grain' }, {
+                display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
+                alignSelf: 'stretch', margin: '-10px -12px 0 -12px', boxSizing: 'border-box',
+                backgroundColor: '#3f4452',
+                backgroundImage: 'linear-gradient(170deg, #4d5363 0%, #3b404e 58%, #2e323e 100%)',
+                borderTop: '1px solid #9ea7bd',
+                borderLeft: '1px solid #8890a6',
+                borderRight: '1px solid #16181f',
+                borderBottom: '3px solid #0e1015',
+                borderRadius: '7px 7px 5px 5px',
+                padding: '10px 12px 6px 12px',
+                boxShadow: [
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.28)',
+                    'inset 1px 0 0 rgba(255, 255, 255, 0.16)',
+                    'inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
+                ].join(', '),
+                position: 'relative',
+                zIndex: '5'
+            }, [
+                topBarCastShadow,
+                headerTopRow,
+                controls,
+                modeLightStrip
+            ]);
+
+            const footerLegend = el('div', {}, {
                 position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                width: drawerWidth + 'px',
-                backgroundColor: '#1a241c',
-                backgroundImage: 'linear-gradient(168deg, #27382b 0%, #1b261e 48%, #121a14 100%)',
-                borderTop: '2px solid #75bd6c',
-                borderRight: '3px solid #356330',
-                borderBottom: '3px solid #0e1710',
-                borderLeft: 'none',
-                borderRadius: '0 11px 11px 0',
-                padding: '10px 13px 10px 15px',
-                boxShadow: [
-                    'inset 12px 0 18px -8px rgba(0, 0, 0, 0.94)',
-                    'inset 0 1px 1px rgba(195, 255, 200, 0.28)',
-                    'inset -1px -2px 2px rgba(0, 0, 0, 0.8)',
-                    'inset 0 0 0 2px rgba(16, 24, 18, 0.65)',
-                    '14px 18px 38px rgba(0, 0, 0, 0.9)',
-                    '0 4px 10px rgba(0, 0, 0, 0.7)'
-                ].join(', '),
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                fontSize: '10.5px',
+                letterSpacing: '0.2px',
+                color: '#9fb3c8',
+                backgroundColor: '#0d1015',
+                backgroundImage: 'repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0px, rgba(0, 0, 0, 0.24) 1px, transparent 1px, transparent 3px)',
+                borderTop: '1px solid #07080a',
+                borderLeft: '1px solid #07080a',
+                borderRight: '1px solid #484e5e',
+                borderBottom: '1px solid #484e5e',
+                borderRadius: '5px',
+                padding: '5px 9px',
+                height: '42px',
+                marginTop: 'auto',
+                width: topBarWidth,
+                maxWidth: '100%',
                 boxSizing: 'border-box',
-                flexShrink: '0',
-                transform: 'translateX(-100%)',
-                transition: 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
-            }, [topRailTab, bottomRailTab, drawerHeader, refCanvasWrap, refExtrasGrid, drawerHint]);
-
-            const drawerWrap = el('div', {}, {
-                position: 'absolute',
-                left: '100%',
-                top: '50%',
-                transform: 'translateY(calc(-50% + ' + drawerOffsetY + 'px))',
-                marginLeft: '-3px',
-                overflow: 'hidden',
-                padding: '22px 18px 24px 0',
-                pointerEvents: 'none',
-                zIndex: '4',
-                maxWidth: '0px',
-                opacity: '0',
-                transition: 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease'
-            }, [drawerBody]);
-            let conduitActivity = 0.06; // 0..1 ambient signal level (0.04-0.10 idle, 0.6-1.0 burst)
-            let conduitBurstUntil = 0;
-            let conduitFill = 0; // 0..1 progressive power fill from Clone button (0) to tablet dock (1)
-            let conduitFillStartTs = 0;
-            let conduitRaf = null;
-            const conduitMotes = Array.from({ length: 14 }, (_, idx) => ({
-                t: (idx / 14),
-                dir: -1,
-                speed: 0.11 + (idx % 4) * 0.032,
-                phase: idx * 1.9,
-                size: 0.75 + (idx % 3) * 0.2
-            }));
-            const conduitPackets = []; // { t, dir, speed, alpha }
-
-            const conduitCanvas = el('canvas', { id: 'tp-stamp-wire-svg' }, {
-                position: 'fixed',
-                inset: '0',
-                width: '100vw',
-                height: '100vh',
-                pointerEvents: 'none',
-                zIndex: '6'
+                boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.96), inset 0 0 12px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.1)',
+                textShadow: '0 0 5px rgba(159, 179, 200, 0.25)',
+                transition: 'border-color 0.18s ease, box-shadow 0.18s ease'
             });
-            const cCtx = conduitCanvas.getContext('2d');
 
-            let smoothedYDock = null;
+            function syncFooterLegend() {
+                if (!footerLegend) return;
+                const makeItem = (keyText, descText, keyColor) => el('span', {}, { whiteSpace: 'nowrap' }, [
+                    el('b', { text: keyText }, { color: keyColor, textShadow: `0 0 6px ${keyColor}66` }),
+                    ` ${descText}`
+            ]);
+                const makeRow = nodes => el('div', {}, {
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '11px', lineHeight: '1.2'
+                }, nodes);
 
-            const getConduitPoints = (dt = 0) => {
-                if (typeof stampToolBtn === 'undefined' || !stampToolBtn.isConnected || !modalBevelShell.isConnected) return null;
-                const btnR = stampToolBtn.getBoundingClientRect();
-                const shellR = modalBevelShell.getBoundingClientRect();
-                const faceR = modal.getBoundingClientRect();
-                const deckR = topBar.getBoundingClientRect();
-                const bodyR = drawerBody.getBoundingClientRect();
-                if (!btnR.width || !shellR.width || !faceR.width || !deckR.width) return null;
-
-                const xStart = Math.round(btnR.left + btnR.width * 0.5);
-                const yStart = Math.round(btnR.top);
-                const yChannel = yStart - 10;
-                const deckRight = Math.round(deckR.right - 1);
-                const xLower = Math.round(faceR.right + (shellR.right - faceR.right) * 0.52);
-                const yLowerChannel = yChannel + 9;
-
-                const parkedY = Math.max(yLowerChannel + 88, Math.round(shellR.top + 208));
-                const activeY = bodyR.height
-                ? Math.round(Math.max(yLowerChannel + 14, Math.min(shellR.bottom - 18, bodyR.top + 26)))
-                : parkedY;
-                const targetY = source ? activeY : parkedY;
-
-                if (smoothedYDock === null || dt <= 0) {
-                    smoothedYDock = targetY;
+                let row1;
+                let row2;
+                let rightBottomBorder = '#484e5e';
+                if (StampMode.isActive) {
+                    rightBottomBorder = '#356e3d';
+                    row1 = [
+                        makeItem('Click/Drag:', 'Clone Single', '#7ee87e'),
+                        makeItem('Shift+Click:', 'Clone Group', '#f2f5fc'),
+                        makeItem('Right-Click:', 'Exit Clone', '#ffd166')
+                    ];
+                    row2 = isInspectMode
+                        ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('C / Esc:', 'Exit', '#9aa2b8'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
+                    : [makeItem('C / Esc:', 'Exit Clone', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866'), makeItem('Ctrl+Z / Y:', 'Undo / Redo', '#8ecae6')];
+                } else if (RecolorBar.isEditing) {
+                    rightBottomBorder = '#266878';
+                    row1 = [
+                        makeItem('Drag/Scroll:', 'Adjust', '#00e5ff'),
+                        makeItem('Shift:', 'Fine', '#f2f5fc'),
+                        makeItem('Right-Click Control:', 'Zero', '#ffd166')
+                    ];
+                    row2 = isInspectMode
+                        ? [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('Scroll Loupe:', 'Zoom (Shift Fast)', '#ffe866'), makeItem('Esc:', 'Cancel', '#ff9e80')]
+                    : [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('I:', 'Inspect Before/After', '#ffe866'), makeItem('Esc:', 'Cancel Edit', '#ff9e80')];
+                } else if (RecolorBar.isArmed) {
+                    rightBottomBorder = '#266878';
+                    row1 = [
+                        makeItem('Click:', 'Recolor Group', '#00e5ff'),
+                        makeItem('Shift+Click:', 'Single', '#f2f5fc'),
+                        makeItem('Right-Click:', 'Disarm', '#ffd166')
+                    ];
+                    row2 = isInspectMode
+                        ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('R / Esc:', 'Disarm', '#ffd166')]
+                    : [makeItem('R / Esc:', 'Disarm Recolor', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866')];
                 } else {
-                    const diff = targetY - smoothedYDock;
-                    if (Math.abs(diff) < 0.5) {
-                        smoothedYDock = targetY;
-                    } else {
-                        smoothedYDock += diff * Math.min(1, dt * 14);
-                    }
+                    row1 = [
+                        makeItem('Click:', 'Swap Group', '#ffd700'),
+                        makeItem('Shift+Click:', 'Single', '#f2f5fc'),
+                        makeItem('Alt+Drag:', 'Clone', '#7ee87e'),
+                        makeItem('Right-Click:', 'Recolor', '#00e5ff')
+                    ];
+                    row2 = isInspectMode
+                        ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
+                    : [makeItem('R:', 'Recolor', '#00e5ff'), makeItem('C:', 'Clone (Shift+C Resume)', '#7ee87e'), makeItem('I:', 'Inspect', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff')];
                 }
-                const yDock = Math.round(smoothedYDock);
 
-                return {
-                    deckRight,
-                    xLower,
-                    yChannel,
-                    yLowerChannel,
-                    isSettled: Math.abs(targetY - smoothedYDock) < 0.5,
-                    pts: [
-                        { x: xStart, y: yStart },
-                        { x: xStart, y: yChannel },
-                        { x: deckRight, y: yChannel },
-                        // Hidden Z-axis drop inside the cliff wall (occluded between deckRight and xLower)
-                        { x: xLower, y: yLowerChannel },
-                        { x: xLower, y: yDock },
-                        { x: Math.round(shellR.right), y: yDock }
-                    ]
+                footerLegend.style.borderRightColor = rightBottomBorder;
+                footerLegend.style.borderBottomColor = rightBottomBorder;
+                footerLegend.innerHTML = '';
+                footerLegend.append(makeRow(row1), makeRow(row2));
+            }
+
+            const lowerDeckPlate = el('div', {}, {
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                alignSelf: 'stretch',
+                margin: '-6px -12px -9px -12px',
+                padding: '12px 12px 9px 12px',
+                boxSizing: 'border-box',
+                backgroundColor: 'transparent',
+                backgroundImage: 'none',
+                border: 'none',
+                boxShadow: 'none',
+                zIndex: '4'
+            }, [
+                canvasWrap,
+                animBar,
+                staticExtrasBar,
+                footerLegend
+            ]);
+
+            const leftPane = el('div', {}, {
+                display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px',
+                width: deckTotalWidth, flexShrink: '0'
+            }, [topBar, workshopNotice, RecolorBar.bay, lowerDeckPlate]);
+
+            const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
+                padding: '3px 7px', fontSize: '11px'
+            });
+            animToggleBtn.addEventListener('click', () => {
+                MapPreview.setAnimating(!MapPreview.isAnimating);
+                animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
+            });
+
+            const cleanLabelSpan = el('span', { text: 'Clean' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+            const clutteredLabelSpan = el('span', { text: 'Cluttered' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
+            const cleanBtn = el('button', { className: 'tp-btn' }, {
+                height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+                borderRadius: '4px 0 0 4px', outline: 'none'
+            }, [cleanLabelSpan]);
+            const clutteredBtn = el('button', { className: 'tp-btn' }, {
+                height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
+                borderRadius: '0 4px 4px 0', marginLeft: '-1px', outline: 'none'
+            }, [clutteredLabelSpan]);
+
+            const previewCaption = el('div', {
+                text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
+            }, {
+                fontSize: '11px', color: '#9ea5b8', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.2',
+                textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.12)'
+            });
+
+            function syncClutterButtons() {
+                const c = MapPreview.isCluttered;
+                const applyKeycap = (btn, active) => {
+                    btn.classList.toggle('tp-btn-latched', active);
+                    btn.classList.toggle('tp-btn-amber-lit', active);
+                    btn.style.zIndex = active ? '0' : '1';
+                    btn.style.position = 'relative';
                 };
-            };
+                applyKeycap(cleanBtn, !c);
+                applyKeycap(clutteredBtn, c);
+                previewCaption.style.visibility = c ? 'hidden' : 'visible';
+            }
+            cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
+            clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
+            syncClutterButtons();
 
-            const samplePolyline = (pts, segLens, totalLen, u) => {
-                const targetDist = Math.max(0, Math.min(1, u)) * totalLen;
-                let acc = 0;
-                for (let i = 0; i < segLens.length; i++) {
-                    const len = segLens[i];
-                    if (acc + len >= targetDist || i === segLens.length - 1) {
-                        const localT = len > 0 ? (targetDist - acc) / len : 0;
-                        return {
-                            x: pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
-                            y: pts[i].y + (pts[i + 1].y - pts[i].y) * localT
-                        };
-                    }
-                    acc += len;
-                }
-                return pts[0];
-            };
+            const resetBallsBtn = el('button', {
+                className: 'tp-btn',
+                text: '↺',
+                title: 'Reset dragged ball positions'
+            }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
 
-            const triggerConduitPulse = (direction = 'to-tablet', intensity = 0.85) => {
-                conduitActivity = Math.max(conduitActivity, intensity);
-                conduitBurstUntil = performance.now() + 750;
-                conduitPackets.push({
-                    t: direction === 'to-tablet' ? 0 : 1,
-                    dir: direction === 'to-tablet' ? 1 : -1,
-                    speed: 1.55 + Math.random() * 0.45,
-                    alpha: 1.0
-                });
-                ensureConduitLoop();
-            };
-
-            let lastConduitTs = performance.now();
-            const renderConduit = now => {
-                if (!conduitCanvas.isConnected) {
-                    conduitRaf = null;
-                    return;
-                }
-                const dt = Math.min(0.05, Math.max(0, (now - lastConduitTs) / 1000));
-                lastConduitTs = now;
-
-                const dpr = window.devicePixelRatio || 1;
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-                if (conduitCanvas.width !== Math.round(w * dpr) || conduitCanvas.height !== Math.round(h * dpr)) {
-                    conduitCanvas.width = Math.round(w * dpr);
-                    conduitCanvas.height = Math.round(h * dpr);
-                }
-                cCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                cCtx.clearRect(0, 0, w, h);
-
-                const geom = getConduitPoints(dt);
-                if (!geom) return;
-                const { pts, deckRight, xLower, yChannel, yLowerChannel, isSettled } = geom;
-                renderConduit._isSettled = isSettled;
-
-                const isActive = Boolean(source);
-                if (isActive) {
-                    if (now < conduitFillStartTs) {
-                        conduitFill = 0;
-                    } else if (conduitFill < 1) {
-                        conduitFill = Math.min(1, conduitFill + dt * 4.6); // ~215ms crisp fill sweep
-                    }
-                } else if (conduitFill > 0) {
-                    conduitFill = Math.max(0, conduitFill - dt * 5.4); // ~185ms smooth retraction back into workshop
-                }
-                const isLit = conduitFill > 0.005;
-
-                const baseTarget = isActive ? (0.44 + 0.08 * Math.sin(now / 850)) : 0.0;
-                if (now > conduitBurstUntil) {
-                    conduitActivity += (baseTarget - conduitActivity) * Math.min(1, dt * 4.5);
-                }
-
-                const startPt = pts[0];
-                const endPt = pts[pts.length - 1];
-
-                const taps = [];
-                const collectTap = (btnEl, tapActive) => {
-                    if (!btnEl || !btnEl.isConnected) return;
-                    const r = btnEl.getBoundingClientRect();
-                    const ix = Math.round(r.left + r.width * 0.5);
-                    const iy = Math.round(r.top);
-                    if (ix > startPt.x + 14 && ix < deckRight - 10 && iy > yChannel) {
-                        taps.push({ x: ix, y: iy, active: Boolean(tapActive) });
-                    }
-                };
-                const lightBtnEl = typeof bgButtons !== 'undefined' ? bgButtons.at(2)?.btn : null;
-                collectTap(lightBtnEl, false);
-                collectTap(typeof inspectToolBtn !== 'undefined' ? inspectToolBtn : null, typeof isInspectMode !== 'undefined' && isInspectMode);
-                collectTap(typeof previewToggleBtn !== 'undefined' ? previewToggleBtn : null, typeof isPreviewOpen !== 'undefined' && isPreviewOpen);
-                collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, false);
-
-                cCtx.save();
-                cCtx.beginPath();
-                cCtx.rect(0, 0, deckRight, startPt.y + 14);
-                cCtx.rect(xLower - 4, yLowerChannel - 1, w - (xLower - 4), h - (yLowerChannel - 1));
-                if (typeof isBaseMenuOpen !== 'undefined' && isBaseMenuOpen && baseMenu.isConnected) {
-                    const mr = baseMenu.getBoundingClientRect();
-                    if (mr.width > 0 && mr.height > 0) {
-                        cCtx.rect(mr.left, mr.top, mr.width, mr.height);
-                    }
-                }
-                cCtx.clip('evenodd');
-
-                const traceAllPaths = () => {
-                    cCtx.beginPath();
-                    pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
-                    taps.forEach(t => {
-                        cCtx.moveTo(t.x, yChannel);
-                        cCtx.lineTo(t.x, t.y);
-                    });
-                };
-
-                cCtx.lineCap = 'butt';
-                cCtx.lineJoin = 'miter';
-                cCtx.miterLimit = 3;
-
-                // Pass 1: Unified upper-left recess shadows across main channel + all T-taps
-                cCtx.save();
-                cCtx.translate(-1.35, -1.55);
-                traceAllPaths();
-                cCtx.strokeStyle = '#181b22';
-                cCtx.lineWidth = 5.6;
-                cCtx.stroke();
-                cCtx.translate(-0.7, -0.75);
-                traceAllPaths();
-                cCtx.strokeStyle = 'rgba(22, 25, 32, 0.85)';
-                cCtx.lineWidth = 4.6;
-                cCtx.stroke();
-                cCtx.restore();
-
-                const segLens = [];
-                let totalLen = 0;
-                for (let i = 0; i < pts.length - 1; i++) {
-                    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-                    segLens.push(l);
-                    totalLen += l;
-                }
-                const traceFilledPath = maxU => {
-                    cCtx.beginPath();
-                    if (maxU <= 0 || totalLen <= 1) return;
-                    const targetDist = Math.min(1, maxU) * totalLen;
-                    let acc = 0;
-                    cCtx.moveTo(pts[0].x, pts[0].y);
-                    for (let i = 0; i < segLens.length; i++) {
-                        const len = segLens[i];
-                        if (acc + len <= targetDist) {
-                            cCtx.lineTo(pts[i + 1].x, pts[i + 1].y);
-                            acc += len;
-                        } else {
-                            const frac = len > 0 ? (targetDist - acc) / len : 0;
-                            cCtx.lineTo(
-                                pts[i].x + (pts[i + 1].x - pts[i].x) * frac,
-                                pts[i].y + (pts[i + 1].y - pts[i].y) * frac
-                            );
-                            break;
-                        }
-                    }
-                };
-
-                // Pass 2: Outer machined rim
-                traceAllPaths();
-                cCtx.strokeStyle = isLit
-                    ? `rgba(105, 240, 122, ${((0.20 + conduitActivity * 0.24) * conduitFill).toFixed(3)})`
-                    : 'rgba(255, 255, 255, 0.16)';
-                cCtx.lineWidth = 7.0;
-                cCtx.stroke();
-
-                // Pass 3: Channel bevel wall
-                traceAllPaths();
-                cCtx.strokeStyle = '#181b22';
-                cCtx.lineWidth = 5.6;
-                cCtx.stroke();
-
-                // Pass 4: Deep channel interior (cleanly merges all T-junctions with zero overlap seams)
-                traceAllPaths();
-                cCtx.strokeStyle = '#07080b';
-                cCtx.lineWidth = 4.6;
-                cCtx.stroke();
-
-                // Pass 5: Active main conduit progressive double-bloom glow
-                if (isLit) {
-                    cCtx.save();
-                    traceFilledPath(conduitFill);
-                    cCtx.strokeStyle = `rgba(46, 230, 74, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`;
-                    cCtx.shadowColor = '#2ee64a';
-                    cCtx.shadowBlur = 14 + conduitActivity * 10;
-                    cCtx.lineWidth = 3.6;
-                    cCtx.stroke();
-
-                    cCtx.strokeStyle = 'rgba(130, 255, 150, 0.85)';
-                    cCtx.shadowColor = '#7ee87e';
-                    cCtx.shadowBlur = 6 + conduitActivity * 5;
-                    cCtx.lineWidth = 2.6;
-                    cCtx.stroke();
-                    cCtx.restore();
-                }
-
-                // Pass 6: Base unlit filament + progressive white-hot mint fill core
-                cCtx.beginPath();
-                pts.forEach((p, i) => (i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y)));
-                cCtx.strokeStyle = 'rgba(98, 168, 112, 0.68)';
-                cCtx.lineWidth = 1.4;
-                cCtx.stroke();
-
-                if (isLit) {
-                    const filamentAlpha = 0.94 + conduitActivity * 0.06;
-                    traceFilledPath(conduitFill);
-                    cCtx.strokeStyle = `rgba(225, 255, 230, ${filamentAlpha.toFixed(3)})`;
-                    cCtx.lineWidth = 2.1;
-                    cCtx.stroke();
-                }
-
-                taps.forEach(t => {
-                    cCtx.beginPath();
-                    cCtx.moveTo(t.x, yChannel);
-                    cCtx.lineTo(t.x, t.y);
-                    cCtx.strokeStyle = t.active ? 'rgba(255, 224, 115, 0.92)' : 'rgba(150, 134, 88, 0.62)';
-                    cCtx.lineWidth = t.active ? 1.6 : 1.4;
-                    cCtx.stroke();
-                });
-
-                // Pass 7: Terminal nodes (Green on Clone, Amber on active Inspect/Preview)
-                const terminals = [
-                    { x: startPt.x, y: startPt.y, active: isActive, isClone: true },
-                    ...taps.map(t => ({ ...t, isClone: false }))
-                ];
-                terminals.forEach(term => {
-                    if (term.active) {
-                        const spill = cCtx.createRadialGradient(term.x, term.y, 0, term.x, term.y, 11);
-                        if (term.isClone) {
-                            spill.addColorStop(0, 'rgba(105, 240, 122, 0.78)');
-                            spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                        } else {
-                            spill.addColorStop(0, 'rgba(255, 210, 90, 0.65)');
-                            spill.addColorStop(1, 'rgba(255, 180, 40, 0)');
-                        }
-                        cCtx.fillStyle = spill;
-                        cCtx.beginPath();
-                        cCtx.arc(term.x, term.y, 11, 0, Math.PI * 2);
-                        cCtx.fill();
-                    }
-                    cCtx.fillStyle = term.active
-                        ? (term.isClone ? '#b8ffbf' : '#ffe073')
-                    : (term.isClone ? '#4a8557' : '#857348');
-                    cCtx.beginPath();
-                    cCtx.arc(term.x, term.y, term.active ? 2.5 : 2.0, 0, Math.PI * 2);
-                    cCtx.fill();
-                });
-
-                // Pass 8: Side tablet dock connector (ignites as conduitFill reaches the dock)
-                const dockLit = isActive && conduitFill >= 0.92;
-                cCtx.fillStyle = '#141816';
-                cCtx.fillRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
-                cCtx.strokeStyle = dockLit ? '#7ee87e' : '#3a423d';
-                cCtx.lineWidth = 1;
-                cCtx.strokeRect(endPt.x - 3, endPt.y - 4.5, 6, 9);
-                if (dockLit) {
-                    const dockSpill = cCtx.createRadialGradient(endPt.x + 1, endPt.y, 0, endPt.x + 1, endPt.y, 14);
-                    dockSpill.addColorStop(0, `rgba(126, 232, 126, ${(0.55 + conduitActivity * 0.35).toFixed(3)})`);
-                    dockSpill.addColorStop(0.5, 'rgba(255, 200, 70, 0.25)');
-                    dockSpill.addColorStop(1, 'rgba(126, 232, 126, 0)');
-                    cCtx.fillStyle = dockSpill;
-                    cCtx.beginPath();
-                    cCtx.arc(endPt.x + 1, endPt.y, 14, 0, Math.PI * 2);
-                    cCtx.fill();
-                }
-
-                if (totalLen <= 1) {
-                    cCtx.restore();
-                    return;
-                }
-
-                const packetPositions = [];
-                if (isActive && conduitActivity > 0.01) {
-                    const visibleCount = Math.max(6, Math.round(conduitMotes.length * Math.min(1, 0.35 + conduitActivity * 0.75)));
-                    for (let i = 0; i < visibleCount; i++) {
-                        const m = conduitMotes[i];
-                        m.t = (m.t + m.dir * m.speed * (0.7 + conduitActivity * 0.85) * dt + 1) % 1;
-                        const fade = 0.55 + 0.45 * Math.sin(now / 420 + m.phase);
-                        const edgeFade = Math.sin(m.t * Math.PI);
-                        const alpha = fade * edgeFade * (0.42 + conduitActivity * 0.45);
-                        if (alpha <= 0.03) continue;
-                        const pos = samplePolyline(pts, segLens, totalLen, m.t);
-                        const r = m.size * 1.65;
-                        const grad = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, r);
-                        grad.addColorStop(0, `rgba(235, 255, 238, ${alpha.toFixed(3)})`);
-                        grad.addColorStop(0.55, `rgba(72, 240, 96, ${(alpha * 0.65).toFixed(3)})`);
-                        grad.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                        cCtx.fillStyle = grad;
-                        cCtx.beginPath();
-                        cCtx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
-                        cCtx.fill();
-                    }
-                }
-
-                for (let i = conduitPackets.length - 1; i >= 0; i--) {
-                    const pkt = conduitPackets[i];
-                    pkt.t += pkt.dir * pkt.speed * dt;
-                    if (pkt.t < 0 || pkt.t > 1) {
-                        conduitPackets.splice(i, 1);
-                        continue;
-                    }
-                    const pos = samplePolyline(pts, segLens, totalLen, pkt.t);
-                    packetPositions.push(pos);
-                    const core = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 3.2);
-                    core.addColorStop(0, 'rgba(245, 255, 248, 0.98)');
-                    core.addColorStop(0.55, 'rgba(92, 245, 114, 0.82)');
-                    core.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                    cCtx.fillStyle = core;
-                    cCtx.beginPath();
-                    cCtx.arc(pos.x, pos.y, 3.2, 0, Math.PI * 2);
-                    cCtx.fill();
-                }
-                cCtx.restore();
-
-                // Soft local panel illumination as burst packets travel past the deck
-                for (const pos of packetPositions) {
-                    const spill = cCtx.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, 16);
-                    spill.addColorStop(0, 'rgba(72, 240, 96, 0.24)');
-                    spill.addColorStop(0.5, 'rgba(46, 230, 74, 0.08)');
-                    spill.addColorStop(1, 'rgba(46, 230, 74, 0)');
-                    cCtx.fillStyle = spill;
-                    cCtx.beginPath();
-                    cCtx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
-                    cCtx.fill();
-                }
-            };
-
-            let conduitTrackUntil = 0;
-
-            const ensureConduitLoop = (trackMs = 0) => {
-                if (trackMs > 0) conduitTrackUntil = Math.max(conduitTrackUntil, performance.now() + trackMs);
-                if (conduitRaf !== null) return;
-                lastConduitTs = performance.now();
-                const step = now => {
-                    renderConduit(now);
-                    if (conduitCanvas.isConnected && (Boolean(source) || conduitFill > 0 || conduitPackets.length > 0 || !renderConduit._isSettled || now < conduitTrackUntil)) {
-                        conduitRaf = requestAnimationFrame(step);
-                    } else {
-                        conduitRaf = null;
-                        if (conduitCanvas.isConnected) renderConduit(performance.now());
-                    }
-                };
-                conduitRaf = requestAnimationFrame(step);
-            };
-
-            const stampLayoutSpacer = el('div', {}, {
-                width: '0px',
-                minWidth: '0px',
-                height: '1px',
-                flexShrink: '0',
+            const resetBallsHint = el('div', {
+                text: '▲ Click ↺ to reset balls'
+            }, {
+                position: 'absolute',
+                top: 'calc(100% + 5px)',
+                right: '0',
+                backgroundColor: '#2b2414',
+                color: '#ffd166',
+                border: '1px solid #d4af37',
+                borderRadius: '4px',
+                padding: '3px 7px',
+                fontSize: '10.5px',
+                fontWeight: '600',
+                whiteSpace: 'nowrap',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
+                zIndex: '25',
                 pointerEvents: 'none',
-                transition: 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+                display: 'none'
             });
 
-            const setSpacerWidth = px => {
-                const val = px + 'px';
-                stampLayoutSpacer.style.width = val;
-                stampLayoutSpacer.style.minWidth = val;
+            let resetBallsHintTimer = null;
+            const hideResetBallsHint = () => {
+                resetBallsHint.style.display = 'none';
+                if (resetBallsHintTimer) {
+                    clearTimeout(resetBallsHintTimer);
+                    resetBallsHintTimer = null;
+                }
             };
 
-            const applyDrawerPosition = (nextW, nextOffsetY) => {
-                const maxAllowedW = isPreviewOpen
-                ? Math.max(310, Math.min(560, Math.round(window.innerWidth * 0.45)))
-                : Math.max(260, Math.min(680, window.innerWidth - 710));
-                drawerWidth = Math.max(220, Math.min(maxAllowedW, Math.round(nextW)));
-                drawerBody.style.width = drawerWidth + 'px';
-                if (source) {
-                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
-                    if (!isPreviewOpen && !(typeof isInspectMode !== 'undefined' && isInspectMode)) {
-                        const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
-                        const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
-                        setSpacerWidth(Math.min(soloMaxSpacer, drawerWidth));
+            const syncResetBallsBtn = () => {
+                const shouldShow = MapPreview.isBallMoved();
+                const wasHidden = resetBallsBtn.style.display === 'none';
+                resetBallsBtn.style.display = shouldShow ? 'inline-block' : 'none';
+                if (!shouldShow) {
+                    hideResetBallsHint();
+                    return;
+                }
+                if (wasHidden) {
+                    resetBallsBtn.classList.remove('tp-reset-balls-blink');
+                    void resetBallsBtn.offsetWidth;
+                    resetBallsBtn.classList.add('tp-reset-balls-blink');
+
+                    let alreadySeen = false;
+                    try { alreadySeen = localStorage.getItem(Config.BALL_RESET_SEEN_KEY) === 'true'; } catch (_) {}
+                    if (!alreadySeen) {
+                        try { localStorage.setItem(Config.BALL_RESET_SEEN_KEY, 'true'); } catch (_) {}
+                        resetBallsHint.style.display = 'block';
+                        if (resetBallsHintTimer) clearTimeout(resetBallsHintTimer);
+                        resetBallsHintTimer = setTimeout(hideResetBallsHint, 3800);
                     }
                 }
-
-                const parentEl = drawerWrap.parentElement;
-                const parentH = parentEl ? parentEl.getBoundingClientRect().height : 620;
-                const bodyH = drawerBody.getBoundingClientRect().height || 310;
-                const maxTravel = Math.max(0, Math.round((parentH - bodyH) / 2) - 4);
-                drawerOffsetY = Math.max(-maxTravel, Math.min(maxTravel, Math.round(nextOffsetY)));
-                drawerWrap.style.transform = 'translateY(calc(-50% + ' + drawerOffsetY + 'px))';
             };
 
-            const ASPECT_RATIO = 11 / 16;
-            const resizeSpecs = [
-                { dir: 'e',  cursor: 'ew-resize',   z: '20', st: { top: '16px', right: '-6px', bottom: '16px', width: '14px' } },
-                { dir: 'n',  cursor: 'ns-resize',   z: '20', st: { top: '-6px', left: '44px', right: '16px', height: '12px' } },
-                { dir: 's',  cursor: 'ns-resize',   z: '20', st: { bottom: '-6px', left: '44px', right: '16px', height: '12px' } },
-                { dir: 'ne', cursor: 'nesw-resize', z: '25', st: { top: '-6px', right: '-6px', width: '24px', height: '24px' } },
-                { dir: 'se', cursor: 'nwse-resize', z: '25', st: { bottom: '-6px', right: '-6px', width: '24px', height: '24px' } }
-            ];
-
-            resizeSpecs.forEach(({ dir, cursor, z, st }) => {
-                const isCorner = dir === 'ne' || dir === 'se';
-                const handle = el('div', { title: 'Drag to resize Clone Reference Tray' }, {
-                    position: 'absolute', cursor, zIndex: z, touchAction: 'none', ...st
-                }, isCorner ? [
-                    el('div', {}, {
-                        position: 'absolute',
-                        right: '11px',
-                        ...(dir === 'se' ? { bottom: '11px', borderBottom: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 0 3px 0' } : { top: '11px', borderTop: '2px solid #7ee87e', borderRight: '2px solid #7ee87e', borderRadius: '0 3px 0 0' }),
-                        width: '7px',
-                        height: '7px',
-                        opacity: '0.9',
-                        pointerEvents: 'none'
-                    })
-                ] : []);
-
-                let activeResize = null;
-
-                handle.addEventListener('pointerdown', e => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-
-                    activeResize = {
-                        pointerId: e.pointerId,
-                        startX: e.clientX,
-                        startY: e.clientY,
-                        startW: drawerWidth,
-                        startOffset: drawerOffsetY
-                    };
-                    handle.setPointerCapture?.(e.pointerId);
-                    stampLayoutSpacer.style.transition = 'none';
-                    drawerWrap.style.transition = 'none';
-                    drawerBody.style.transition = 'none';
-                    document.body.style.cursor = cursor;
-                });
-
-                handle.addEventListener('pointermove', ev => {
-                    if (!activeResize) return;
-                    ev.stopPropagation();
-                    const dx = ev.clientX - activeResize.startX;
-                    const dy = ev.clientY - activeResize.startY;
-                    let deltaW = 0;
-
-                    if (dir === 'e') {
-                        deltaW = dx;
-                    } else if (dir === 'n') {
-                        deltaW = -dy / ASPECT_RATIO;
-                    } else if (dir === 's') {
-                        deltaW = dy / ASPECT_RATIO;
-                    } else if (dir === 'ne') {
-                        deltaW = (dx + (-dy / ASPECT_RATIO)) * 0.5;
-                    } else if (dir === 'se') {
-                        deltaW = (dx + (dy / ASPECT_RATIO)) * 0.5;
-                    }
-
-                    const nextW = activeResize.startW + deltaW;
-                    const actualDeltaH = (nextW - activeResize.startW) * ASPECT_RATIO;
-                    const offsetShift = dir.includes('n') ? (-actualDeltaH / 2) : (dir.includes('s') ? (actualDeltaH / 2) : 0);
-                    applyDrawerPosition(nextW, activeResize.startOffset + offsetShift);
-                    StampMode.redrawConduit();
-                });
-
-                const finishResize = ev => {
-                    if (!activeResize) return;
-                    if (ev?.pointerId !== undefined && handle.hasPointerCapture?.(ev.pointerId)) {
-                        handle.releasePointerCapture(ev.pointerId);
-                    }
-                    activeResize = null;
-                    document.body.style.cursor = '';
-                    try {
-                        localStorage.setItem(Config.STAMP_DRAWER_WIDTH_KEY, String(drawerWidth));
-                        localStorage.setItem(Config.STAMP_DRAWER_TOP_KEY, String(drawerOffsetY));
-                    } catch (_) {}
-                };
-
-                handle.addEventListener('pointerup', finishResize);
-                handle.addEventListener('pointercancel', finishResize);
-                handle.addEventListener('lostpointercapture', finishResize);
-
-                drawerBody.appendChild(handle);
+            resetBallsBtn.addEventListener('click', () => {
+                MapPreview.resetBalls();
+                syncResetBallsBtn();
             });
+            syncResetBallsBtn();
 
-            function redrawRefCanvas() {
-                refCtx.clearRect(0, 0, refCanvas.width, refCanvas.height);
-                CanvasEngine.drawBackdrop(refCtx, refCanvas.width, refCanvas.height);
-                if (sourceComposite) {
-                    refCtx.drawImage(sourceComposite, 0, 0);
-                }
+            const resetBallsWrap = el('div', {}, {
+                position: 'relative', display: 'inline-flex', alignItems: 'center'
+            }, [resetBallsBtn, resetBallsHint]);
 
-                const active = getActiveSelection();
-                if (active && active.cells.length > 0) {
-                    const isNoOp = isTargetAlreadyMatching({ kind: 'cells', cells: active.cells }, source || lastSource);
-                    refCtx.fillStyle = isNoOp
-                        ? 'rgba(140, 150, 175, 0.14)'
-                    : (active.isSingle ? 'rgba(92, 184, 92, 0.26)' : 'rgba(212, 175, 55, 0.24)');
-                    active.cells.forEach(([x, y]) => refCtx.fillRect(x * Config.TILE_SIZE, y * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE));
-                    refCtx.strokeStyle = isNoOp ? '#7a8299' : (active.isSingle ? '#7ee87e' : '#ffd700');
-                    refCtx.lineWidth = 2.5;
-                    CanvasEngine.strokePerimeter(refCtx, active.cells);
-                }
+            const previewHeader = el('div', {}, {
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+                borderBottom: '1px solid #333', paddingBottom: '5px'
+            }, [
+                el('strong', { text: 'LIVE MAP PREVIEW' }, {
+                    fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
+                    fontSize: '13.5px',
+                    fontWeight: '800',
+                    letterSpacing: '0.8px',
+                    color: '#c8b472',
+                    textShadow: '0 -1px 1px rgba(0, 0, 0, 0.98), 0 1px 0 rgba(255, 255, 255, 0.16)',
+                    userSelect: 'none'
+                }),
+                el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
+            ]);
 
-                const hovExtraFile = State.hoveredAnimInfo ? State.hoveredAnimInfo.item.file : null;
-                refExtrasGrid.querySelectorAll('[data-ref-extra]').forEach(card => {
-                    const f = card.dataset.refExtra;
-                    const match = hovExtraFile && (
-                        !State.isShiftHeld
-                        ? f === hovExtraFile
-                        : State.hoveredAnimInfo.group.items.some(it => it.file === f)
-                    );
-                    card.style.borderColor = match ? (!State.isShiftHeld ? '#7ee87e' : '#ffd700') : '#2c3d30';
-                    card.style.backgroundColor = match ? '#223325' : '#121814';
-                });
-            }
+            const previewCanvasWrap = el('div', {}, {
+                border: '1px solid #3f434e', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#121212',
+                alignSelf: 'center', lineHeight: '0',
+                boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.05)'
+            }, [MapPreview.canvas]);
 
-            function renderRefExtrasStrip() {
-                refExtrasGrid.innerHTML = '';
-                const previewList = [
-                    { file: 'portal.png', label: 'Portal' },
-                    { file: 'speedpad.png', label: 'Boost' },
-                    { file: 'splats.png', label: 'Splats' },
-                    { file: 'gravitywell.png', label: 'Vortex' }
-                ];
-                previewList.forEach(item => {
-                    const srcVal = sourceExtrasMap.get(item.file) ?? null;
-                    const box = el('div', { 'data-ref-extra': item.file, title: item.label + ' (' + item.file + ')' }, {
-                        backgroundColor: '#121814', border: '1px solid #2c3d30', borderRadius: '4px',
-                        padding: '3px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px'
-                    });
-                    const thumb = el('div', {}, {
-                        width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        overflow: 'hidden', backgroundColor: '#16181d', borderRadius: '2px'
-                    });
-                    const url = typeof srcVal === 'string' ? srcVal : (srcVal && srcVal.src ? srcVal.src : null);
-                    if (!url) {
-                        thumb.textContent = '—';
-                        thumb.style.fontSize = '10px';
-                        thumb.style.color = '#666';
-                    } else if (item.file === 'portal.png' || item.file === 'speedpad.png') {
-                        const anim = el('div', { className: 'tp-mixer-anim-active' }, { width: '26px', height: '26px' });
-                        setSafeBgUrl(anim, url);
-                        thumb.appendChild(anim);
-                    } else {
-                        thumb.appendChild(el('img', { src: url }, {
-                            width: '26px', height: '26px', objectFit: 'contain', imageRendering: 'pixelated'
-                        }));
-                    }
-                    box.append(thumb, el('span', { text: item.label }, { fontSize: '9px', color: '#9ab09e' }));
-                    refExtrasGrid.appendChild(box);
-                });
-            }
+            lastPreviewPointer = null;
+            let pointerDownPos = null;
+            let isDraggingPreview = false;
+            let suppressNextClick = false;
+            let pendingDragBall = null;
+            let pendingDragOffset = null;
 
-            async function buildSourcePreview(nextSource) {
-                const seq = ++renderSeq;
-                sourceExtrasMap.clear();
-                const canvas = document.createElement('canvas');
-                canvas.width = Config.COLS * Config.TILE_SIZE;
-                canvas.height = Config.ROWS * Config.TILE_SIZE;
-                const ctx = canvas.getContext('2d');
-                ctx.imageSmoothingEnabled = false;
+            MapPreview.canvas.style.cursor = 'pointer';
+            let cachedPreviewRect = null;
+            const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
+            MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
 
-                if (nextSource.kind === 'pack') {
-                    const pack = State.packs[nextSource.packIdx];
-                    if (pack) {
-                        const img = await ImageLoader.loadPackImage(pack);
-                        if (seq !== renderSeq) return;
-                        if (img) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        await Promise.all(Config.ALL_EXTRA_ITEMS.map(async it => {
-                            const exImg = await ImageLoader.loadExtraImage(pack, it.file);
-                            sourceExtrasMap.set(it.file, exImg || null);
-                        }));
-                    }
-                } else if (nextSource.kind === 'preset') {
-                    const decoded = await ShareCodec.decode(nextSource.code);
-                    if (seq !== renderSeq) return;
-                    if (decoded.ok) {
-                        const { data } = decoded;
-                        const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
-                        const baseIdx = slugToIdx.get(data.b) ?? 0;
-                        let customBaseImg = null;
-                        if (data.b === Config.CUSTOM_SLUG && data.u) {
-                            customBaseImg = await ImageLoader.loadExternalCORS(data.u);
-                        }
-                        if (!customBaseImg && State.packs[baseIdx]) {
-                            await ImageLoader.loadPackImage(State.packs[baseIdx]);
-                        }
-                        const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
-                        if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
+            const updatePreviewHover = e => {
+                if (isDraggingPreview || MapPreview.isDraggingBall) return;
+                State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
+                const rect = getPreviewRect();
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
+                const overBall = Boolean(MapPreview.findBallAt(px, py));
 
-                        if (data.c && typeof data.c === 'object') {
-                            for (const [slug, indices] of Object.entries(data.c)) {
-                                const pIdx = slugToIdx.get(slug);
-                                if (pIdx === undefined || !Array.isArray(indices)) continue;
-                                const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
-                                if (!pImg) continue;
-                                indices.forEach(flat => {
-                                    const x = flat % Config.COLS;
-                                    const y = Math.floor(flat / Config.COLS);
-                                    const T = Config.TILE_SIZE;
-                                    ctx.clearRect(x * T, y * T, T, T);
-                                    ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                                });
-                            }
-                        }
-
-                        for (const item of Config.ALL_EXTRA_ITEMS) {
-                            const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
-                            if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
-                                sourceExtrasMap.set(item.file, token.slice(Config.CUSTOM_EXTRA_PREFIX.length));
-                            } else if (token && slugToIdx.has(token)) {
-                                const exImg = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(token)], item.file);
-                                sourceExtrasMap.set(item.file, exImg || null);
-                            }
-                        }
-
-                        const expandP = (p = {}) => ({
-                            hue: Number(p.h) || 0,
-                            sat: p.s !== undefined ? Number(p.s) : 100,
-                            bright: p.b !== undefined ? Number(p.b) : 100,
-                            contrast: p.c !== undefined ? Number(p.c) : 100,
-                            tintEnabled: Boolean(p.te),
-                            tintColor: p.tc || '#00e5ff',
-                            tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
-                            circleMask: Boolean(p.cm),
-                            circleRadius: p.cr !== undefined ? Number(p.cr) : 19
-                        });
-                        const resolveSrc = tok => {
-                            if (tok === null) return null;
-                            if (tok === Config.CUSTOM_SLUG && data.u) return data.u;
-                            if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
-                            return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
-                        };
-
-                        const previewCellItems = [];
-                        if (Array.isArray(data.rc)) {
-                            for (const grp of data.rc) {
-                                const srcVal = resolveSrc(grp?.src);
-                                if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
-                                const params = expandP(grp.p);
-                                grp.cells.forEach(flat => {
-                                    const x = flat % Config.COLS;
-                                    const y = Math.floor(flat / Config.COLS);
-                                    if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
-                                        previewCellItems.push({ x, y, source: srcVal, params });
-                                    }
-                                });
-                            }
-                        }
-                        const previewExtraItems = [];
-                        if (data.re && typeof data.re === 'object') {
-                            for (const [file, spec] of Object.entries(data.re)) {
-                                const srcVal = resolveSrc(spec?.src);
-                                if (srcVal === undefined) continue;
-                                previewExtraItems.push({
-                                    file,
-                                    source: srcVal,
-                                    activeParams: expandP(spec.ap || spec.p || {}),
-                                    cooldownParams: expandP(spec.cp || spec.p || {})
-                                });
-                            }
-                        }
-                        if (previewCellItems.length > 0 || previewExtraItems.length > 0) {
-                            const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
-                                cellItems: previewCellItems,
-                                extraItems: previewExtraItems
-                            });
-                            if (seq !== renderSeq) return;
-                            const T = Config.TILE_SIZE;
-                            const cellsByUrl = new Map();
-                            bakedCells.forEach(bc => {
-                                let arr = cellsByUrl.get(bc.dataUrl);
-                                if (!arr) { arr = []; cellsByUrl.set(bc.dataUrl, arr); }
-                                arr.push([bc.x, bc.y]);
-                            });
-                            for (const [dataUrl, coords] of cellsByUrl.entries()) {
-                                const bImg = await ImageLoader.loadExternalCORS(dataUrl);
-                                if (!bImg) continue;
-                                const box = CanvasEngine.getBoundingBox(coords);
-                                coords.forEach(([x, y]) => {
-                                    const sx = (x - box.minX) * T;
-                                    const sy = (y - box.minY) * T;
-                                    ctx.clearRect(x * T, y * T, T, T);
-                                    ctx.drawImage(bImg, sx, sy, T, T, x * T, y * T, T, T);
-                                });
-                            }
-                            for (const be of bakedExtras) {
-                                sourceExtrasMap.set(be.file, be.dataUrl);
-                            }
-                        }
-                    }
-                }
-
-                if (seq !== renderSeq) return;
-                sourceComposite = canvas;
-                renderRefExtrasStrip();
-                redrawRefCanvas();
+                const altClone = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
+                MapPreview.canvas.style.cursor = (StampMode.isActive || altClone)
+                    ? StampMode.cursor
+                : (RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer'));
+                State.previewHoveredTarget = hit;
+                MapPreview.setHoveredTile(hit ? hit.highlight : null);
                 redrawMainCanvas();
                 refreshAnimHighlights();
-            }
 
-            const syncUI = (inspectOverride = null) => {
-                const active = Boolean(source);
-                const inspectOpen = inspectOverride !== null ? Boolean(inspectOverride) : (typeof isInspectMode !== 'undefined' && isInspectMode);
-                if (active) {
-                    const kindTag = source.kind === 'preset' ? 'Preset' : 'Pack';
-                    drawerTitle.textContent = kindTag + ': ' + source.name;
-                    drawerWrap.style.transition = 'max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease';
-                    drawerBody.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
-                    drawerWrap.style.maxWidth = (drawerWidth + 24) + 'px';
-                    drawerWrap.style.opacity = '1';
-                    drawerWrap.style.pointerEvents = 'auto';
-                    drawerBody.style.transform = 'translateX(0)';
-                    requestAnimationFrame(() => applyDrawerPosition(drawerWidth, drawerOffsetY));
-                } else {
-                    drawerWrap.style.transition = 'max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.12s';
-                    drawerBody.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)';
-                    drawerWrap.style.maxWidth = '0px';
-                    drawerWrap.style.opacity = '0';
-                    drawerWrap.style.pointerEvents = 'none';
-                    drawerBody.style.transform = 'translateX(-100%)';
-                }
-                const baseAssemblyW = modalBevelShell.getBoundingClientRect().width || 692;
-                const soloMaxSpacer = Math.max(0, window.innerWidth - baseAssemblyW - 36);
-                const previewMaxSpacer = Math.max(0, window.innerWidth - (baseAssemblyW + TABLET_FULL_W) - 36);
-                const spacerTargetW = isPreviewOpen
-                ? (inspectOpen ? Math.min(previewMaxSpacer, 340) : 0)
-                : (inspectOpen
-                   ? Math.min(soloMaxSpacer, Math.max(drawerWidth, 420))
-                   : (active ? Math.min(soloMaxSpacer, drawerWidth) : 0));
-                stampLayoutSpacer.style.transition = 'width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
-                setSpacerWidth(spacerTargetW);
-                invalidateCanvasRects(320);
-
-                if (typeof stampToolBtn !== 'undefined') {
-                    stampLed.classList.toggle('is-green', active);
-                    UIHelpers.applyPrimaryToolKeycap(stampToolBtn, {
-                        theme: 'green',
-                        state: active ? 'active' : 'idle'
-                    });
-                }
-                syncModeLightStrip();
-                RecolorBar.syncCursors();
-                ensureConduitLoop(380);
-            };
-
-            const enter = nextSource => {
-                if (RecolorBar.isToolMode) RecolorBar.close();
-                source = nextSource;
-                lastSource = nextSource;
-                conduitFill = 0;
-                conduitFillStartTs = performance.now() + 120;
-                syncUI();
-                buildSourcePreview(nextSource);
-                [0, 55, 110].forEach((delay, idx) => {
-                    setTimeout(() => {
-                        if (source === nextSource) triggerConduitPulse('to-tablet', 1.0 - idx * 0.08);
-                    }, delay);
-                });
-            };
-
-            const exit = () => {
-                if (!source) return;
-                source = null;
-                syncUI();
-            };
-
-            changeBtn.addEventListener('click', () => {
-                triggerConduitPulse('to-button', 0.85);
-                if (source && source.kind === 'preset') {
-                    Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, enter);
-                } else {
-                    Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: enter });
-                }
-            });
-            doneBtn.addEventListener('click', () => {
-                triggerConduitPulse('to-button', 0.8);
-                exit();
-            });
-
-            const activeFlyers = new Set();
-            const activeFlightResolvers = new Set();
-
-            const skipFlights = () => {
-                activeFlyers.forEach(f => f.remove());
-                activeFlyers.clear();
-                const resolvers = Array.from(activeFlightResolvers);
-                activeFlightResolvers.clear();
-                resolvers.forEach(fn => fn());
-            };
-
-            const isTargetAlreadyMatching = (target, srcOverride = null) => {
-                const activeSrc = srcOverride || source;
-                if (!activeSrc || !target) return true;
-                if (activeSrc.kind === 'pack') {
-                    if (target.kind === 'cells') {
-                        return target.cells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === activeSrc.packIdx);
-                    }
-                    if (target.kind === 'extra' && !target.scope) {
-                        const pack = State.packs[activeSrc.packIdx];
-                        return target.items.every(it => {
-                            const expected = pack?.extras?.[it.file] ? activeSrc.packIdx : null;
-                            return (State.extraAssignments[it.file] ?? null) === expected;
-                        });
-                    }
-                }
-                return false;
-            };
-
-            const launchCloneTileFlight = (target, fastSwipe = false) => {
-                if (!sourceComposite || !target || target.kind !== 'cells' || !target.cells.length) return null;
-                const refRect = refCanvas.getBoundingClientRect();
-                const mainRect = mainCanvas.getBoundingClientRect();
-                if (!refRect.width || !mainRect.width) return null;
-
-                const box = CanvasEngine.getBoundingBox(target.cells);
-                const T = Config.TILE_SIZE;
-                const scaleRefX = refRect.width / refCanvas.width;
-                const scaleRefY = refRect.height / refCanvas.height;
-                const scaleMainX = mainRect.width / mainCanvas.width;
-                const scaleMainY = mainRect.height / mainCanvas.height;
-
-                const srcX = refRect.left + box.minX * T * scaleRefX;
-                const srcY = refRect.top + box.minY * T * scaleRefY;
-                const srcW = box.w * T * scaleRefX;
-                const srcH = box.h * T * scaleRefY;
-
-                const dstX = mainRect.left + box.minX * T * scaleMainX;
-                const dstY = mainRect.top + box.minY * T * scaleMainY;
-                const dstW = box.w * T * scaleMainX;
-                const dstH = box.h * T * scaleMainY;
-
-                const flyer = CanvasEngine.renderCellsPreview(target.cells, sourceComposite, 1);
-                Object.assign(flyer.style, {
-                    position: 'fixed',
-                    left: `${Math.round(srcX)}px`,
-                    top: `${Math.round(srcY)}px`,
-                    width: `${Math.round(srcW)}px`,
-                    height: `${Math.round(srcH)}px`,
-                    margin: '0',
-                    borderRadius: '3px',
-                    border: '1.5px solid #7ee87e',
-                    backgroundColor: '#121212',
-                    pointerEvents: 'none',
-                    zIndex: '10011',
-                    transformOrigin: 'center center'
-                });
-                document.body.appendChild(flyer);
-                activeFlyers.add(flyer);
-
-                flyer.style.transformOrigin = 'top left';
-
-                const dx = dstX - srcX;
-                const dy = dstY - srcY;
-                const sx = dstW / Math.max(1, srcW);
-                const sy = dstH / Math.max(1, srcH);
-                const hoverLift = fastSwipe ? -7 : -12;
-                const hoverXShift = fastSwipe ? -2 : -4;
-                const hoverScale = fastSwipe ? 1.02 : 1.035;
-                const duration = fastSwipe ? 135 : 230;
-
-                if (typeof flyer.animate !== 'function') {
-                    activeFlyers.delete(flyer);
-                    flyer.remove();
-                    return null;
-                }
-
-                // Ground shadow directly on target cells: tightens and darkens as piece slams down, then disappears
-                const shadowEl = el('div', {}, {
-                    position: 'fixed',
-                    left: `${Math.round(dstX)}px`,
-                    top: `${Math.round(dstY)}px`,
-                    width: `${Math.round(dstW)}px`,
-                    height: `${Math.round(dstH)}px`,
-                    borderRadius: '4px',
-                    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-                    boxShadow: '0 0 12px 4px rgba(0, 0, 0, 0.75)',
-                    pointerEvents: 'none',
-                    zIndex: '10010',
-                    transformOrigin: 'center center',
-                    opacity: '0'
-                });
-                document.body.appendChild(shadowEl);
-                activeFlyers.add(shadowEl);
-
-                shadowEl.animate([
-                    { opacity: 0, transform: 'translate(8px, 10px) scale(1.12)', filter: 'blur(5px)', offset: 0 },
-                    { opacity: 0.32, transform: 'translate(6px, 8px) scale(1.08)', filter: 'blur(4px)', offset: 0.45 },
-                    { opacity: 0.78, transform: 'translate(3px, 4px) scale(1.02)', filter: 'blur(2px)', offset: 0.78 },
-                    { opacity: 0.92, transform: 'translate(0px, 0px) scale(0.99)', filter: 'blur(0.5px)', offset: 0.96 },
-                    { opacity: 0, transform: 'translate(0px, 0px) scale(0.98)', filter: 'blur(0px)', offset: 1 }
-                ], { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
-
-                const keyframes = fastSwipe
-                ? [
-                    { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 3px 8px rgba(0,0,0,0.65)', offset: 0 },
-                    { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 10px 16px rgba(0,0,0,0.8), 0 0 6px rgba(126,232,126,0.35)', offset: 0.62 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
-                ]
-                : [
-                    { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 2px 5px rgba(0,0,0,0.6)', offset: 0 },
-                    { transform: 'translate(-2px, -4px) scale(1.03, 1.03)', boxShadow: '0 6px 12px rgba(0,0,0,0.75), 0 0 6px rgba(126,232,126,0.35)', offset: 0.16 },
-                    { transform: `translate(${Math.round(dx + hoverXShift)}px, ${Math.round(dy + hoverLift)}px) scale(${(sx * hoverScale).toFixed(3)}, ${(sy * hoverScale).toFixed(3)})`, boxShadow: '0 14px 20px rgba(0,0,0,0.85), 0 0 8px rgba(126,232,126,0.45)', offset: 0.76 },
-                    { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
-                ];
-
-                const anim = flyer.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
-                anim.onfinish = () => {
-                    activeFlyers.delete(flyer);
-                    activeFlyers.delete(shadowEl);
-                    flyer.remove();
-                    shadowEl.remove();
-                };
-
-                return new Promise(resolve => {
-                    let done = false;
-                    const finish = () => {
-                        if (done) return;
-                        done = true;
-                        clearTimeout(timer);
-                        activeFlightResolvers.delete(finish);
-                        resolve();
-                    };
-                    const timer = setTimeout(finish, Math.max(0, duration - 25));
-                    activeFlightResolvers.add(finish);
-                });
-            };
-
-            let swipeSyncRaf = null;
-            const scheduleCoalescedSwipeSync = () => {
-                CanvasEngine.rebuildComposite();
-                redrawMainCanvas();
-                if (swipeSyncRaf !== null) return;
-                swipeSyncRaf = requestAnimationFrame(() => {
-                    swipeSyncRaf = null;
-                    syncAllUI(false);
-                });
-            };
-
-            async function stampTarget(target, coords = null, skipHistory = false, srcOverride = null, fastSwipe = skipHistory) {
-                const activeSrc = srcOverride || source;
-                if (!activeSrc || !target || isTargetAlreadyMatching(target, activeSrc)) return;
-
-                const isSingleStamp = (target.kind === 'cells' && target.cells.length === 1)
-                || (target.kind === 'extra' && target.items.length === 1);
-                if (source) {
-                    triggerConduitPulse('to-button', isSingleStamp ? (0.65 + Math.random() * 0.15) : (0.88 + Math.random() * 0.12));
-                    const flightPromise = launchCloneTileFlight(target, fastSwipe);
-                    if (flightPromise) {
-                        await flightPromise;
-                    }
-                }
-
-                if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
-                    const puffCount = fastSwipe ? 3 : 6;
-                    for (let i = 0; i < puffCount; i++) {
-                        const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
-                        const dist = 12 + Math.random() * 8;
-                        const size = Math.round(14 + Math.random() * 8);
-                        const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
-                            left: `${coords.x}px`,
-                            top: `${coords.y}px`,
-                            width: `${size}px`,
-                            height: `${size}px`
-                        });
-                        puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-                        puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-                        puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
-                        document.body.appendChild(puff);
-                        setTimeout(() => puff.remove(), 400);
-                    }
-                }
-                if (activeSrc.kind === 'preset') {
-                    const res = await Dialogs.importPresetCategories(activeSrc.code, {
-                        cells: target.kind === 'cells' ? target.cells : null,
-                        extraFiles: target.kind === 'extra' ? target.items.map(it => it.file) : null
-                    }, null);
-                    if (!res.ok) {
-                        showWorkshopNotice(res.error);
-                        return;
-                    }
-                    if (skipHistory) scheduleCoalescedSwipeSync();
-                    else await syncAllUI(true);
-                    triggerTargetSavePulse(target.kind === 'cells' ? { cells: target.cells } : { files: target.items.map(it => it.file) });
-                    if (res.warnings?.length > 0) showWorkshopNotice(res.warnings.join(' '));
-                    return;
-                }
-
-                // Stamping from a Pack
-                const pack = State.packs[activeSrc.packIdx];
-                if (!pack) return;
-                if (target.kind === 'cells') {
-                    await ImageLoader.loadPackImage(pack);
-                    target.cells.forEach(([x, y]) => {
-                        State.cellAssignments[x + ',' + y] = activeSrc.packIdx;
-                        State.clearCellRecolor(x, y);
-                    });
-                    if (skipHistory) scheduleCoalescedSwipeSync();
-                    else await syncAllUI(true);
-                    triggerTargetSavePulse({ cells: target.cells });
-                } else if (target.kind === 'extra') {
-                    const scope = target.scope || null;
-                    for (const item of target.items) {
-                        const img = await ImageLoader.loadExtraImage(pack, item.file);
-                        if (scope && target.items.length === 1) {
-                            const T = Config.TILE_SIZE;
-                            const isSplats = item.file === 'splats.png';
-                            const w = isSplats ? 840 : 5 * T;
-                            const h = isSplats ? 240 : T;
-                            const curRes = await ImageLoader.resolveExtraAssignment(item.file);
-                            const baseImg = curRes.img || await ImageLoader.loadExternalCORS('/images/' + item.file);
-                            const out = document.createElement('canvas');
-                            out.width = w;
-                            out.height = h;
-                            const oCtx = out.getContext('2d');
-                            if (baseImg) oCtx.drawImage(baseImg, 0, 0, w, h);
-                            if (isSplats) {
-                                const halfH = Math.floor(h / 2);
-                                if (scope === 'active') {
-                                    oCtx.clearRect(0, 0, w, halfH);
-                                    if (img) oCtx.drawImage(img, 0, 0, w, halfH, 0, 0, w, halfH);
-                                } else if (scope === 'cooldown') {
-                                    oCtx.clearRect(0, halfH, w, h - halfH);
-                                    if (img) oCtx.drawImage(img, 0, halfH, w, h - halfH, 0, halfH, w, h - halfH);
-                                }
-                            } else if (scope === 'active') {
-                                oCtx.clearRect(0, 0, 4 * T, T);
-                                if (img) oCtx.drawImage(img, 0, 0, 4 * T, T, 0, 0, 4 * T, T);
-                            } else if (scope === 'cooldown') {
-                                oCtx.clearRect(4 * T, 0, T, T);
-                                if (img) oCtx.drawImage(img, 4 * T, 0, T, T, 4 * T, 0, T, T);
-                            }
-                            const dataUrl = out.toDataURL('image/png');
-                            await ImageLoader.loadExternalCORS(dataUrl);
-                            State.extraAssignments[item.file] = dataUrl;
-                        } else {
-                            State.extraAssignments[item.file] = img ? activeSrc.packIdx : null;
-                        }
-                        State.clearExtraRecolor(item.file);
-                    }
-                    await syncAllUI(!skipHistory);
-                    triggerTargetSavePulse({ files: target.items.map(it => it.file) });
-                }
-            }
-
-            return {
-                drawer: drawerWrap,
-                conduit: conduitCanvas,
-                spacer: stampLayoutSpacer,
-                get isActive() { return Boolean(source); },
-                get isGhostActive() { return Boolean(source || (State.isAltHeld && lastSource && !document.querySelector('[data-tp-submodal="true"]'))); },
-                get effectiveSource() { return source || (State.isAltHeld ? lastSource : null); },
-                get sourceCanvas() { return sourceComposite; },
-                getExtraPreviewUrl(file) {
-                    const val = sourceExtrasMap.get(file);
-                    if (!val) return null;
-                    return typeof val === 'string' ? val : (val.src || null);
-                },
-                get isFlightActive() { return activeFlightResolvers.size > 0 || activeFlyers.size > 0; },
-                get lastSource() { return lastSource; },
-                get cursor() {
-                    const fill = !State.isShiftHeld ? '#7ee87e' : '#f2f5fc';
-                    return makeStampCursor(fill, pressStage);
-                },
-                enter,
-                exit() {
-                    skipFlights();
-                    exit();
-                },
-                skipFlights,
-                pulsePress,
-                redrawRefCanvas,
-                syncLayout: syncUI,
-                redrawConduit: () => renderConduit(performance.now()),
-                isTargetAlreadyMatching,
-                stampTarget
-            };
-        })();
-
-        const isPreviewOpenInit = (() => {
-            try { return localStorage.getItem(Config.PREVIEW_OPEN_KEY) === 'true'; } catch (_) { return false; }
-        })();
-
-        const bgModes = [
-            { id: 'dark', label: 'Dark' },
-            { id: 'floor', label: 'Floor' },
-            { id: 'light', label: 'Light' }
-        ];
-
-        const bgButtons = bgModes.map((m, i) => {
-            const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
-            const labelSpan = el('span', { text: m.label }, {
-                display: 'inline-block', transition: 'transform 0.08s ease'
-            });
-            const b = el('button', { className: 'tp-btn' }, {
-                height: '24px', boxSizing: 'border-box', padding: '0 6px', fontSize: '11px',
-                borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
-            }, [labelSpan]);
-            b.addEventListener('click', () => {
-                CanvasEngine.setBgMode(m.id);
-                syncBgButtons();
-                redrawMainCanvas();
-                syncSpecimenWellBackdrops();
-            });
-            return { id: m.id, btn: b, labelSpan };
-        });
-
-        function syncBgButtons() {
-            bgButtons.forEach(({ id, btn }) => {
-                const active = CanvasEngine.bgMode === id;
-                btn.classList.toggle('tp-btn-latched', active);
-                btn.classList.toggle('tp-btn-amber-lit', active);
-                btn.style.zIndex = active ? '0' : '1';
-                btn.style.position = 'relative';
-            });
-        }
-        syncBgButtons();
-
-        let cachedFloorTileUrl = '';
-        function syncSpecimenWellBackdrops() {
-            const mode = CanvasEngine.bgMode;
-            if (mode === 'floor') {
-                const fCanvas = document.createElement('canvas');
-                fCanvas.width = Config.TILE_SIZE;
-                fCanvas.height = Config.TILE_SIZE;
-                fCanvas.getContext('2d').drawImage(
-                    CanvasEngine.compositeCanvas,
-                    13 * Config.TILE_SIZE, 4 * Config.TILE_SIZE, Config.TILE_SIZE, Config.TILE_SIZE,
-                    0, 0, Config.TILE_SIZE, Config.TILE_SIZE
-                );
-                cachedFloorTileUrl = fCanvas.toDataURL('image/png');
-            }
-            document.querySelectorAll('.tp-specimen-well').forEach(well => {
-                if (mode === 'light') {
-                    well.style.backgroundColor = '#d4d4d4';
-                    well.style.backgroundImage = 'none';
-                } else if (mode === 'floor' && cachedFloorTileUrl) {
-                    well.style.backgroundColor = '#121318';
-                    setSafeBgUrl(well, cachedFloorTileUrl);
-                    well.style.backgroundSize = 'auto 100%';
-                    well.style.backgroundRepeat = 'repeat';
-                    well.style.backgroundOrigin = 'content-box';
-                    well.style.backgroundPosition = '0 0';
-                    well.style.imageRendering = 'pixelated';
-                } else {
-                    well.style.backgroundColor = '#121318';
-                    well.style.backgroundImage = 'none';
-                }
-            });
-        }
-
-        const bgGroup = el('div', {}, {
-            display: 'inline-flex', alignItems: 'stretch', height: '24px', borderRadius: '4px',
-            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.45)'
-        }, bgButtons.map(x => x.btn));
-
-        let isPreviewOpen = isPreviewOpenInit;
-        const previewBtnLabel = el('span', { text: 'Preview' }, {
-            display: 'inline-block', transition: 'transform 0.08s ease', lineHeight: '1'
-        });
-        const previewToggleBtn = el('button', {
-            type: 'button',
-            className: 'tp-btn',
-            title: 'Toggle Live Map Preview • Right-Click to toggle Clean / Cluttered'
-        }, {
-            height: '24px', boxSizing: 'border-box', padding: '0 8px', fontSize: '11px',
-            fontWeight: '600', lineHeight: '1', outline: 'none'
-        }, [previewBtnLabel]);
-
-        const syncPreviewButtonStyle = () => {
-            const active = isPreviewOpen;
-            previewToggleBtn.classList.toggle('tp-btn-latched', active);
-            previewToggleBtn.classList.toggle('tp-btn-amber-lit', active);
-        };
-        syncPreviewButtonStyle();
-
-        const makeToolIcon = pathHtml => {
-            const ns = ['http:/', 'www.w3.org', '2000', 'svg'].join('/');
-            const svg = document.createElementNS(ns, 'svg');
-            svg.setAttribute('width', '13');
-            svg.setAttribute('height', '13');
-            svg.setAttribute('viewBox', '0 0 16 16');
-            svg.style.flexShrink = '0';
-            svg.innerHTML = pathHtml;
-            return svg;
-        };
-
-        const recolorLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
-        const recolorToolSvg = makeToolIcon('<path fill="currentColor" d="M12.6 1.6a1.7 1.7 0 0 1 2.4 2.4L8.4 10.6 6 8.2l6.6-6.6zM5.3 9.1l1.8 1.8c-.6 1.7-1.8 3-4.4 3.3.8-1.4 1.2-3.2 2.6-5.1z"/>');
-        const recolorToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Recolor Tool [R] (or Right-Click anywhere)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [recolorLed, recolorToolSvg]);
-        recolorToolBtn.addEventListener('click', () => {
-            if (StampMode.isActive) StampMode.exit();
-            RecolorBar.setToolMode(!RecolorBar.isToolMode);
-        });
-
-        const stampLed = el('span', { className: 'tp-led-dot' }, { marginRight: '5px' });
-        const stampToolSvg = makeToolIcon('<g transform="rotate(90 8 8)"><path fill="currentColor" d="M2 2h7v7H2V2zm9 3h3v9H5v-3h2v1h5V7h-1V5z"/></g>');
-        const stampToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Clone Tool [C]: Clone single tiles or Shift+Click groups (Alt+Click anywhere, or Shift+C / Right-Click to resume)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 7px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', outline: 'none' }, [stampLed, stampToolSvg]);
-        stampToolBtn.addEventListener('click', () => {
-            if (StampMode.isActive) {
-                StampMode.exit();
-                return;
-            }
-            if (RecolorBar.isToolMode) RecolorBar.close();
-            Dialogs.openBasePackPickerSubwindow(selectBasePack, { initialStampMode: true, onEnterStampMode: StampMode.enter });
-        });
-        stampToolBtn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (StampMode.isActive) {
-                StampMode.exit();
-            } else if (StampMode.lastSource) {
-                if (RecolorBar.isToolMode) RecolorBar.close();
-                StampMode.enter(StampMode.lastSource);
-            }
-        });
-        UIHelpers.applyPrimaryToolKeycap(recolorToolBtn, { theme: 'cyan', state: 'idle' });
-        UIHelpers.applyPrimaryToolKeycap(stampToolBtn, { theme: 'green', state: 'idle' });
-
-        let isInspectMode = false;
-        let inspectZoom = 2.0;
-        let isShiftWheelZooming = false;
-        let shiftWheelTimer = null;
-        const bumpShiftWheelLock = () => {
-            isShiftWheelZooming = true;
-            State.isShiftHeld = false;
-            if (shiftWheelTimer) clearTimeout(shiftWheelTimer);
-            shiftWheelTimer = setTimeout(() => {
-                isShiftWheelZooming = false;
-                shiftWheelTimer = null;
-            }, 350);
-        };
-        const inspectToolSvg = makeToolIcon('<path fill="currentColor" d="M6.8 1.5a5.3 5.3 0 1 0 3.3 9.4l3.5 3.5 1.4-1.4-3.5-3.5a5.3 5.3 0 0 0-4.7-8zm0 2a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6z"/>');
-        const inspectToolBtn = el('button', {
-            className: 'tp-btn',
-            title: 'Inspect Loupe [I]: Magnify & compare Before/After live while editing (Scroll wheel to zoom)'
-        }, { height: '24px', boxSizing: 'border-box', padding: '0 8px', lineHeight: '1', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', outline: 'none' }, [inspectToolSvg]);
-
-        const setInspectMode = val => {
-            isInspectMode = Boolean(val);
-            if (!isInspectMode) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-            } else if (RecolorBar.isEditing) {
-                refreshPinnedRecolorInspect();
-            }
-            inspectToolBtn.classList.toggle('tp-btn-latched', isInspectMode);
-            inspectToolBtn.classList.toggle('tp-btn-amber-lit', isInspectMode);
-            syncFooterLegend();
-            RecolorBar.syncCursors();
-            StampMode.syncLayout(isInspectMode);
-        };
-
-        inspectToolBtn.addEventListener('click', () => setInspectMode(!isInspectMode));
-        const onWinResize = () => {
-            cachedMainRect = null;
-            cachedPreviewRect = null;
-            if (isInspectMode || StampMode.isActive) StampMode.syncLayout(isInspectMode);
-            StampMode.redrawConduit();
-        };
-        window.addEventListener('resize', onWinResize);
-
-        [resetBtn, applyExportBtn].forEach(b => {
-            b.style.padding = '4px 8px';
-            b.style.whiteSpace = 'nowrap';
-        });
-        [undoBtn, redoBtn].forEach(b => {
-            b.style.padding = '4px 8px';
-        });
-
-        const makeToolbarSep = () => el('div', {}, {
-            width: '1px', height: '18px', backgroundColor: '#343741', margin: '0 -1px', flexShrink: '0'
-        });
-
-        const historyGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '4px'
-        }, [resetBtn, undoBtn, redoBtn]);
-
-        const toolsGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '4px'
-        }, [recolorToolBtn, stampToolBtn]);
-
-        const viewGroup = el('div', {}, {
-            display: 'flex', alignItems: 'center', gap: '9px'
-        }, [bgGroup, inspectToolBtn, previewToggleBtn]);
-
-        const deckTotalWidth = `${Config.COLS * Config.TILE_SIZE + 14}px`;
-        const topBarWidth = deckTotalWidth;
-        animBar.style.width = deckTotalWidth;
-        staticExtrasBar.style.width = deckTotalWidth;
-        workshopNotice.style.width = deckTotalWidth;
-        const centerControls = el('div', {}, {
-            display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'space-between', gap: '4px',
-            backgroundColor: '#16171b', border: '1px solid #2e3038', borderRadius: '6px',
-            padding: '4px 8px', marginTop: '2px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
-        }, [
-            ledBank,
-            el('div', {}, {
-                height: '1px',
-                backgroundColor: '#2e3038',
-                boxShadow: '0 1px 0 rgba(255, 255, 255, 0.04)',
-                margin: '0 -8px'
-            }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [baseWrapper, presetsBtn])
-        ]);
-        const headerRightCluster = el('div', {}, {
-            display: 'flex', flexDirection: 'row', alignItems: 'stretch', alignSelf: 'stretch', gap: '6px', flex: '1', minWidth: '156px',
-            marginTop: '2px'
-        }, [uploadStatusPill, closeBtn]);
-        const headerTopRow = el('div', {}, {
-            display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px', width: '100%',
-            paddingBottom: '13px'
-        }, [title, centerControls, headerRightCluster]);
-        title.style.alignSelf = 'stretch';
-        title.style.marginBottom = '-6px';
-        const controls = el('div', {}, {
-            display: 'flex', flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'space-between', width: '100%',
-            boxSizing: 'border-box', backgroundColor: '#16171b', border: '1px solid #2e3038',
-            borderRadius: '6px', padding: '5px 8px', boxShadow: 'inset 0 1px 3px rgba(0, 0, 0, 0.45)'
-        }, [
-            historyGroup,
-            makeToolbarSep(),
-            toolsGroup,
-            makeToolbarSep(),
-            viewGroup,
-            makeToolbarSep(),
-            applyExportBtn
-        ]);
-        centerControls.style.alignSelf = 'stretch';
-
-        const topBarCastShadow = el('div', {}, {
-            position: 'absolute',
-            left: '0',
-            right: '0',
-            bottom: '-15px',
-            height: '15px',
-            // Matching 11 o'clock directional lighting: softer on left corner, deeper toward right
-            background: 'linear-gradient(90deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.84) 45%, rgba(0, 0, 0, 0.98) 100%)',
-            maskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-            webkitMaskImage: 'linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 42%, transparent 100%)',
-            pointerEvents: 'none',
-            zIndex: '-1'
-        });
-
-        const recolorTapFill = el('div', {}, {
-            position: 'absolute',
-            inset: '0',
-            borderRadius: 'inherit',
-            backgroundColor: '#66f2ff',
-            boxShadow: '0 0 10px 1px rgba(0, 229, 255, 0.95), inset 0 0 1.5px #ffffff',
-            transformOrigin: 'top center',
-            transform: 'scaleY(0)',
-            opacity: '0',
-            transition: 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.06s ease'
-        });
-
-        const makeStripTap = () => el('div', {}, {
-            position: 'absolute',
-            bottom: '3px',
-            width: '4px',
-            height: '8px',
-            transform: 'translateX(-50%)',
-            borderRadius: '2px 2px 0 0',
-            backgroundColor: '#152c36',
-            borderTop: '1px solid #081014',
-            borderLeft: '1px solid #081014',
-            borderRight: '1px solid #3c5c6b',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
-            transition: 'border-color 0.12s ease',
-            pointerEvents: 'none',
-            zIndex: '1'
-        }, [recolorTapFill]);
-        const recolorStripTap = makeStripTap();
-
-        const modeLightFill = el('div', {}, {
-            position: 'absolute',
-            inset: '-1px',
-            borderRadius: '2px',
-            backgroundColor: '#66f2ff',
-            border: '1px solid #00b8d4',
-            boxShadow: '0 0 12px 2px rgba(0, 229, 255, 0.92), inset 0 0 2px #ffffff',
-            transformOrigin: '24% 50%',
-            transform: 'scaleX(0)',
-            opacity: '0',
-            pointerEvents: 'none'
-        });
-
-        const modeLightStrip = el('div', {}, {
-            position: 'relative',
-            width: '100%',
-            height: '4px',
-            marginTop: '3px',
-            borderRadius: '2px',
-            backgroundColor: '#152c36',
-            borderTop: '1px solid #081014',
-            borderLeft: '1px solid #081014',
-            borderRight: '1px solid #3c5c6b',
-            borderBottom: '1px solid #3c5c6b',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92)',
-            pointerEvents: 'none'
-        }, [modeLightFill, recolorStripTap]);
-
-        function positionModeStripTaps() {
-            const stripR = modeLightStrip.getBoundingClientRect();
-            if (!stripR.width || !recolorToolBtn || !recolorToolBtn.isConnected) return;
-            const bR = recolorToolBtn.getBoundingClientRect();
-            const cx = Math.round((bR.left + bR.width * 0.5) - stripR.left);
-            const gapH = Math.max(4, Math.round(stripR.top - bR.bottom) + 1);
-            recolorStripTap.style.left = `${cx}px`;
-            recolorStripTap.style.height = `${gapH}px`;
-            modeLightFill.style.transformOrigin = `${cx}px 50%`;
-        }
-
-        let wasRecolorLit = false;
-        function syncModeLightStrip() {
-            if (!modeLightStrip) return;
-            syncFooterLegend();
-            positionModeStripTaps();
-            const isRecolor = Boolean(RecolorBar.isToolMode);
-            if (isRecolor === wasRecolorLit) return;
-            wasRecolorLit = isRecolor;
-
-            if (isRecolor) {
-                recolorStripTap.style.borderColor = '#00b8d4';
-                recolorTapFill.style.transition = 'transform 0.085s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.05s ease';
-                recolorTapFill.style.transform = 'scaleY(1)';
-                recolorTapFill.style.opacity = '1';
-
-                modeLightFill.style.transition = 'transform 0.19s cubic-bezier(0.22, 1, 0.36, 1) 0.075s, opacity 0.06s ease 0.075s';
-                modeLightFill.style.transform = 'scaleX(1)';
-                modeLightFill.style.opacity = '1';
-            } else {
-                modeLightFill.style.transition = 'transform 0.14s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.08s ease 0.07s';
-                modeLightFill.style.transform = 'scaleX(0)';
-                modeLightFill.style.opacity = '0';
-
-                recolorTapFill.style.transition = 'transform 0.07s ease 0.11s, opacity 0.06s ease 0.12s';
-                recolorTapFill.style.transform = 'scaleY(0)';
-                recolorTapFill.style.opacity = '0';
-                recolorStripTap.style.borderTopColor = '#081014';
-                recolorStripTap.style.borderLeftColor = '#081014';
-                recolorStripTap.style.borderRightColor = '#3c5c6b';
-            }
-        }
-
-        const topBar = el('div', { className: 'tp-metal-grain' }, {
-            display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '7px',
-            alignSelf: 'stretch', margin: '-10px -12px 0 -12px', boxSizing: 'border-box',
-            backgroundColor: '#3f4452',
-            backgroundImage: 'linear-gradient(170deg, #4d5363 0%, #3b404e 58%, #2e323e 100%)',
-            borderTop: '1px solid #9ea7bd',
-            borderLeft: '1px solid #8890a6',
-            borderRight: '1px solid #16181f',
-            borderBottom: '3px solid #0e1015',
-            borderRadius: '7px 7px 5px 5px',
-            padding: '10px 12px 6px 12px',
-            boxShadow: [
-                'inset 0 1px 0 rgba(255, 255, 255, 0.28)',
-                'inset 1px 0 0 rgba(255, 255, 255, 0.16)',
-                'inset 0 -1px 0 rgba(255, 255, 255, 0.06)'
-            ].join(', '),
-            position: 'relative',
-            zIndex: '5'
-        }, [
-            topBarCastShadow,
-            headerTopRow,
-            controls,
-            modeLightStrip
-        ]);
-
-        const footerLegend = el('div', {}, {
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '4px',
-            fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
-            fontSize: '10.5px',
-            letterSpacing: '0.2px',
-            color: '#9fb3c8',
-            backgroundColor: '#0d1015',
-            backgroundImage: 'repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0px, rgba(0, 0, 0, 0.24) 1px, transparent 1px, transparent 3px)',
-            borderTop: '1px solid #07080a',
-            borderLeft: '1px solid #07080a',
-            borderRight: '1px solid #484e5e',
-            borderBottom: '1px solid #484e5e',
-            borderRadius: '5px',
-            padding: '5px 9px',
-            height: '42px',
-            marginTop: 'auto',
-            width: topBarWidth,
-            maxWidth: '100%',
-            boxSizing: 'border-box',
-            boxShadow: 'inset 0 2px 7px rgba(0, 0, 0, 0.96), inset 0 0 12px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.1)',
-            textShadow: '0 0 5px rgba(159, 179, 200, 0.25)',
-            transition: 'border-color 0.18s ease, box-shadow 0.18s ease'
-        });
-
-        function syncFooterLegend() {
-            if (!footerLegend) return;
-            const makeItem = (keyText, descText, keyColor) => el('span', {}, { whiteSpace: 'nowrap' }, [
-                el('b', { text: keyText }, { color: keyColor, textShadow: `0 0 6px ${keyColor}66` }),
-                ` ${descText}`
-            ]);
-            const makeRow = nodes => el('div', {}, {
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '11px', lineHeight: '1.2'
-            }, nodes);
-
-            let row1;
-            let row2;
-            let rightBottomBorder = '#484e5e';
-            if (StampMode.isActive) {
-                rightBottomBorder = '#356e3d';
-                row1 = [
-                    makeItem('Click/Drag:', 'Clone Single', '#7ee87e'),
-                    makeItem('Shift+Click:', 'Clone Group', '#f2f5fc'),
-                    makeItem('Right-Click:', 'Exit Clone', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('C / Esc:', 'Exit', '#9aa2b8'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
-                : [makeItem('C / Esc:', 'Exit Clone', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866'), makeItem('Ctrl+Z / Y:', 'Undo / Redo', '#8ecae6')];
-            } else if (RecolorBar.isEditing) {
-                rightBottomBorder = '#266878';
-                row1 = [
-                    makeItem('Drag/Scroll:', 'Adjust', '#00e5ff'),
-                    makeItem('Shift:', 'Fine', '#f2f5fc'),
-                    makeItem('Right-Click Control:', 'Zero', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('Scroll Loupe:', 'Zoom (Shift Fast)', '#ffe866'), makeItem('Esc:', 'Cancel', '#ff9e80')]
-                : [makeItem('Right-Click Tile:', 'Switch', '#00e5ff'), makeItem('I:', 'Inspect Before/After', '#ffe866'), makeItem('Esc:', 'Cancel Edit', '#ff9e80')];
-            } else if (RecolorBar.isArmed) {
-                rightBottomBorder = '#266878';
-                row1 = [
-                    makeItem('Click:', 'Recolor Group', '#00e5ff'),
-                    makeItem('Shift+Click:', 'Single', '#f2f5fc'),
-                    makeItem('Right-Click:', 'Disarm', '#ffd166')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('R / Esc:', 'Disarm', '#ffd166')]
-                : [makeItem('R / Esc:', 'Disarm Recolor', '#ffd166'), makeItem('I:', 'Inspect Loupe', '#ffe866')];
-            } else {
-                row1 = [
-                    makeItem('Click:', 'Swap Group', '#ffd700'),
-                    makeItem('Shift+Click:', 'Single', '#f2f5fc'),
-                    makeItem('Alt+Drag:', 'Clone', '#7ee87e'),
-                    makeItem('Right-Click:', 'Recolor', '#00e5ff')
-                ];
-                row2 = isInspectMode
-                    ? [makeItem('Scroll:', 'Zoom Loupe (Shift Fast)', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff'), makeItem('Ctrl+Z:', 'Undo', '#8ecae6')]
-                : [makeItem('R:', 'Recolor', '#00e5ff'), makeItem('C:', 'Clone (Shift+C Resume)', '#7ee87e'), makeItem('I:', 'Inspect', '#ffe866'), makeItem('Shift+Apply:', 'Export', '#7ab8ff')];
-            }
-
-            footerLegend.style.borderRightColor = rightBottomBorder;
-            footerLegend.style.borderBottomColor = rightBottomBorder;
-            footerLegend.innerHTML = '';
-            footerLegend.append(makeRow(row1), makeRow(row2));
-        }
-
-        const lowerDeckPlate = el('div', {}, {
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-            alignSelf: 'stretch',
-            margin: '-6px -12px -9px -12px',
-            padding: '12px 12px 9px 12px',
-            boxSizing: 'border-box',
-            backgroundColor: 'transparent',
-            backgroundImage: 'none',
-            border: 'none',
-            boxShadow: 'none',
-            zIndex: '4'
-        }, [
-            canvasWrap,
-            animBar,
-            staticExtrasBar,
-            footerLegend
-        ]);
-
-        const leftPane = el('div', {}, {
-            display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '10px',
-            width: deckTotalWidth, flexShrink: '0'
-        }, [topBar, workshopNotice, RecolorBar.bay, lowerDeckPlate]);
-
-        const animToggleBtn = el('button', { className: 'tp-btn', text: MapPreview.isAnimating ? '❚❚' : '▶', title: 'Pause / Resume animations' }, {
-            padding: '3px 7px', fontSize: '11px'
-        });
-        animToggleBtn.addEventListener('click', () => {
-            MapPreview.setAnimating(!MapPreview.isAnimating);
-            animToggleBtn.textContent = MapPreview.isAnimating ? '❚❚' : '▶';
-        });
-
-        const cleanLabelSpan = el('span', { text: 'Clean' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-        const clutteredLabelSpan = el('span', { text: 'Cluttered' }, { display: 'inline-block', transition: 'transform 0.08s ease' });
-        const cleanBtn = el('button', { className: 'tp-btn' }, {
-            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
-            borderRadius: '4px 0 0 4px', outline: 'none'
-        }, [cleanLabelSpan]);
-        const clutteredBtn = el('button', { className: 'tp-btn' }, {
-            height: '22px', boxSizing: 'border-box', padding: '0 7px', fontSize: '11px',
-            borderRadius: '0 4px 4px 0', marginLeft: '-1px', outline: 'none'
-        }, [clutteredLabelSpan]);
-
-        const previewCaption = el('div', {
-            text: 'Switch to Cluttered to inspect all remaining tiles & effects.'
-        }, {
-            fontSize: '11px', color: '#9ea5b8', textAlign: 'center', maxWidth: `${MapPreview.canvas.width}px`, lineHeight: '1.2',
-            textShadow: '0 -1px 0 rgba(0, 0, 0, 0.96), 0 1px 0 rgba(255, 255, 255, 0.12)'
-        });
-
-        function syncClutterButtons() {
-            const c = MapPreview.isCluttered;
-            const applyKeycap = (btn, active) => {
-                btn.classList.toggle('tp-btn-latched', active);
-                btn.classList.toggle('tp-btn-amber-lit', active);
-                btn.style.zIndex = active ? '0' : '1';
-                btn.style.position = 'relative';
-            };
-            applyKeycap(cleanBtn, !c);
-            applyKeycap(clutteredBtn, c);
-            previewCaption.style.visibility = c ? 'hidden' : 'visible';
-        }
-        cleanBtn.addEventListener('click', () => { MapPreview.setCluttered(false); syncClutterButtons(); });
-        clutteredBtn.addEventListener('click', () => { MapPreview.setCluttered(true); syncClutterButtons(); });
-        syncClutterButtons();
-
-        const resetBallsBtn = el('button', {
-            className: 'tp-btn',
-            text: '↺',
-            title: 'Reset dragged ball positions'
-        }, { padding: '3px 7px', fontSize: '11px', display: 'none', color: '#ffd166', borderColor: '#8a6d28' });
-
-        const resetBallsHint = el('div', {
-            text: '▲ Click ↺ to reset balls'
-        }, {
-            position: 'absolute',
-            top: 'calc(100% + 5px)',
-            right: '0',
-            backgroundColor: '#2b2414',
-            color: '#ffd166',
-            border: '1px solid #d4af37',
-            borderRadius: '4px',
-            padding: '3px 7px',
-            fontSize: '10.5px',
-            fontWeight: '600',
-            whiteSpace: 'nowrap',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.7)',
-            zIndex: '25',
-            pointerEvents: 'none',
-            display: 'none'
-        });
-
-        let resetBallsHintTimer = null;
-        const hideResetBallsHint = () => {
-            resetBallsHint.style.display = 'none';
-            if (resetBallsHintTimer) {
-                clearTimeout(resetBallsHintTimer);
-                resetBallsHintTimer = null;
-            }
-        };
-
-        const syncResetBallsBtn = () => {
-            const shouldShow = MapPreview.isBallMoved();
-            const wasHidden = resetBallsBtn.style.display === 'none';
-            resetBallsBtn.style.display = shouldShow ? 'inline-block' : 'none';
-            if (!shouldShow) {
-                hideResetBallsHint();
-                return;
-            }
-            if (wasHidden) {
-                resetBallsBtn.classList.remove('tp-reset-balls-blink');
-                void resetBallsBtn.offsetWidth;
-                resetBallsBtn.classList.add('tp-reset-balls-blink');
-
-                let alreadySeen = false;
-                try { alreadySeen = localStorage.getItem(Config.BALL_RESET_SEEN_KEY) === 'true'; } catch (_) {}
-                if (!alreadySeen) {
-                    try { localStorage.setItem(Config.BALL_RESET_SEEN_KEY, 'true'); } catch (_) {}
-                    resetBallsHint.style.display = 'block';
-                    if (resetBallsHintTimer) clearTimeout(resetBallsHintTimer);
-                    resetBallsHintTimer = setTimeout(hideResetBallsHint, 3800);
-                }
-            }
-        };
-
-        resetBallsBtn.addEventListener('click', () => {
-            MapPreview.resetBalls();
-            syncResetBallsBtn();
-        });
-        syncResetBallsBtn();
-
-        const resetBallsWrap = el('div', {}, {
-            position: 'relative', display: 'inline-flex', alignItems: 'center'
-        }, [resetBallsBtn, resetBallsHint]);
-
-        const previewHeader = el('div', {}, {
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
-            borderBottom: '1px solid #333', paddingBottom: '5px'
-        }, [
-            el('strong', { text: 'LIVE MAP PREVIEW' }, {
-                fontFamily: "'Arial Narrow', 'Bahnschrift', 'Helvetica Neue', sans-serif",
-                fontSize: '13.5px',
-                fontWeight: '800',
-                letterSpacing: '0.8px',
-                color: '#c8b472',
-                textShadow: '0 -1px 1px rgba(0, 0, 0, 0.98), 0 1px 0 rgba(255, 255, 255, 0.16)',
-                userSelect: 'none'
-            }),
-            el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px' }, [resetBallsWrap, el('div', {}, { display: 'inline-flex' }, [cleanBtn, clutteredBtn]), animToggleBtn])
-        ]);
-
-        const previewCanvasWrap = el('div', {}, {
-            border: '1px solid #3f434e', borderRadius: '4px', overflow: 'hidden', backgroundColor: '#121212',
-            alignSelf: 'center', lineHeight: '0',
-            boxShadow: 'inset 0 2px 6px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.05)'
-        }, [MapPreview.canvas]);
-
-        lastPreviewPointer = null;
-        let pointerDownPos = null;
-        let isDraggingPreview = false;
-        let suppressNextClick = false;
-        let pendingDragBall = null;
-        let pendingDragOffset = null;
-
-        MapPreview.canvas.style.cursor = 'pointer';
-        let cachedPreviewRect = null;
-        const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
-        MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
-
-        const updatePreviewHover = e => {
-            if (isDraggingPreview || MapPreview.isDraggingBall) return;
-            State.isShiftHeld = e.shiftKey && !isShiftWheelZooming;
-            const rect = getPreviewRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
-            const overBall = Boolean(MapPreview.findBallAt(px, py));
-
-            const altClone = State.isAltHeld && !document.querySelector('[data-tp-submodal="true"]') && !StampMode.isActive;
-            MapPreview.canvas.style.cursor = (StampMode.isActive || altClone)
-                ? StampMode.cursor
-            : (RecolorBar.isToolMode ? RecolorBar.cursor : (overBall ? 'grab' : 'pointer'));
-            State.previewHoveredTarget = hit;
-            MapPreview.setHoveredTile(hit ? hit.highlight : null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-
-            if (!hit || !isInspectMode) {
-                tooltip.style.display = 'none';
-                tooltip.style.left = '-9999px';
-                return;
-            }
-
-            renderPreviewInspectTooltip(hit, overBall, e);
-        };
-
-        async function renderPreviewInspectTooltip(hit, overBall, e) {
-            tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
-            tooltip.innerHTML = '';
-
-            if (hit.kind === 'cells') {
-                const uniquePacks = new Set(hit.cells.map(([x, y]) => {
-                    const val = State.cellAssignments[`${x},${y}`];
-                    return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
-                }));
-                const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
-
-                const leftSpace = previewCanvasWrap.getBoundingClientRect().left - 40;
-                const maxDim = Math.max(240, Math.min(leftSpace, window.innerHeight * 0.78));
-                const zoomScale = CanvasEngine.getPreviewScale(hit.cells, maxDim, inspectZoom);
-                const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
-                if (zoomScale < inspectZoom) {
-                    inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
-                }
-
-                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, zoomScale, atMax));
-
-                const previewCanvas = CanvasEngine.renderCellsPreview(hit.cells, CanvasEngine.compositeCanvas, zoomScale);
-                previewCanvas.style.border = '1px solid #444';
-                previewCanvas.style.backgroundColor = '#1e1e1e';
-                tooltip.appendChild(previewCanvas);
-            } else if (hit.kind === 'extra') {
-                const resolvedList = await Promise.all(hit.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
-                const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
-                const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
-
-                const baseW = hit.isStatic ? (hit.file === 'splats.png' ? 168 : 48) : (hit.isSingle ? (hit.initialScope ? 40 : 86) : 216);
-                const maxZ = getMaxExtraZoom(baseW, 44, true);
-                if (inspectZoom > maxZ) inspectZoom = maxZ;
-                tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, inspectZoom, inspectZoom >= maxZ));
-
-                const firstRes = resolvedList[0];
-                if (firstRes?.img) {
-                    if (hit.isStatic) {
-                        const isSplats = hit.file === 'splats.png';
-                        const hPx = Math.round(48 * inspectZoom);
-                        const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
-                        tooltip.appendChild(el('img', { src: firstRes.url }, {
-                            width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
-                            border: '1px solid #444', background: '#1e1e1e'
-                        }));
-                    } else if (hit.isSingle) {
-                        const pxSize = `${Math.round(40 * inspectZoom)}px`;
-                        const rowChildren = [];
-                        if (hit.initialScope !== 'cooldown') {
-                            const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(active, firstRes.url);
-                            rowChildren.push(active);
-                        }
-                        if (hit.initialScope !== 'active') {
-                            const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                            setSafeBgUrl(inactive, firstRes.url);
-                            rowChildren.push(inactive);
-                        }
-                        tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
-                    } else {
-                        const pxSize = `${Math.round(32 * inspectZoom)}px`;
-                        const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
-                        hit.items.forEach((it, idx) => {
-                            const res = resolvedList[idx];
-                            const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
-                            if (!res?.img) {
-                                col.appendChild(el('div', { text: 'Default' }, {
-                                    width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
-                                }));
-                            } else {
-                                const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
-                                const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
-                                setSafeBgUrl(a, res.url);
-                                setSafeBgUrl(b, res.url);
-                                col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
-                            }
-                            col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
-                            pairsRow.appendChild(col);
-                        });
-                        tooltip.appendChild(pairsRow);
-                    }
-                }
-            }
-
-            if (overBall) {
-                tooltip.appendChild(el('div', { text: 'Drag ball to test collisions & speed wake' }, {
-                    fontSize: '10px', color: '#888', textAlign: 'center'
-                }));
-            }
-
-            tooltip.style.visibility = 'hidden';
-            tooltip.style.display = 'flex';
-            positionTooltip(e);
-        }
-
-        let previewWheelRaf = false;
-        MapPreview.canvas.addEventListener('wheel', e => {
-            if (!isInspectMode || !State.previewHoveredTarget) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const dir = e.deltaY < 0 ? 1 : -1;
-            const step = e.shiftKey ? 2.0 : 0.5;
-            if (e.shiftKey) bumpShiftWheelLock();
-            const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
-            if (nextZoom === inspectZoom) return;
-            inspectZoom = nextZoom;
-
-            const coords = { clientX: e.clientX, clientY: e.clientY };
-            if (previewWheelRaf) return;
-            previewWheelRaf = true;
-            requestAnimationFrame(() => {
-                previewWheelRaf = false;
-                if (!isInspectMode || !State.previewHoveredTarget) return;
-                const rect = MapPreview.canvas.getBoundingClientRect();
-                const px = (coords.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-                const py = (coords.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-                const overBall = Boolean(MapPreview.findBallAt(px, py));
-                renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, coords);
-            });
-        }, { passive: false });
-
-        MapPreview.canvas.addEventListener('mouseleave', () => {
-            lastPreviewPointer = null;
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-        });
-
-        MapPreview.canvas.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            cachedPreviewRect = MapPreview.canvas.getBoundingClientRect();
-            const rect = cachedPreviewRect;
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            pointerDownPos = { x: e.clientX, y: e.clientY };
-            isDraggingPreview = false;
-            suppressNextClick = false;
-            pendingDragBall = (StampMode.isActive || e.altKey) ? null : MapPreview.findBallAt(px, py);
-            pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
-            if (pendingDragBall) MapPreview.canvas.setPointerCapture(e.pointerId);
-        });
-
-        MapPreview.canvas.addEventListener('pointermove', e => {
-            const rect = getPreviewRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-
-            if (pointerDownPos && !isDraggingPreview) {
-                if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) >= 5) {
-                    isDraggingPreview = true;
-                    suppressNextClick = true;
-                    State.previewHoveredTarget = null;
-                    MapPreview.setHoveredTile(null);
-                    redrawMainCanvas();
-                    refreshAnimHighlights();
+                if (!hit || !isInspectMode) {
                     tooltip.style.display = 'none';
                     tooltip.style.left = '-9999px';
-                    if (pendingDragBall && pendingDragOffset) {
-                        MapPreview.beginBallDrag(pendingDragBall, pendingDragBall.x + pendingDragOffset.x, pendingDragBall.y + pendingDragOffset.y);
-                        MapPreview.canvas.style.cursor = 'grabbing';
+                    return;
+                }
+
+                renderPreviewInspectTooltip(hit, overBall, e);
+            };
+
+            async function renderPreviewInspectTooltip(hit, overBall, e) {
+                tooltip.style.borderColor = hit.isSingle ? '#7ee87e' : '#d4af37';
+                tooltip.innerHTML = '';
+
+                if (hit.kind === 'cells') {
+                    const uniquePacks = new Set(hit.cells.map(([x, y]) => {
+                        const val = State.cellAssignments[`${x},${y}`];
+                        return State.isCellCustom(val) ? 'Recolored' : (State.packs[val]?.name || 'Unknown');
+                    }));
+                    const sourceText = uniquePacks.size === 1 ? Array.from(uniquePacks)[0] : 'Mixed Packs';
+
+                    const leftSpace = previewCanvasWrap.getBoundingClientRect().left - 40;
+                    const maxDim = Math.max(240, Math.min(leftSpace, window.innerHeight * 0.78));
+                    const zoomScale = CanvasEngine.getPreviewScale(hit.cells, maxDim, inspectZoom);
+                    const atMax = zoomScale < inspectZoom - 0.01 || inspectZoom >= 12.0;
+                    if (zoomScale < inspectZoom) {
+                        inspectZoom = Math.max(1.5, Math.round(zoomScale * 10) / 10);
+                    }
+
+                    tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, zoomScale, atMax));
+
+                    const previewCanvas = CanvasEngine.renderCellsPreview(hit.cells, CanvasEngine.compositeCanvas, zoomScale);
+                    previewCanvas.style.border = '1px solid #444';
+                    previewCanvas.style.backgroundColor = '#1e1e1e';
+                    tooltip.appendChild(previewCanvas);
+                } else if (hit.kind === 'extra') {
+                    const resolvedList = await Promise.all(hit.items.map(it => ImageLoader.resolveExtraAssignment(it.file)));
+                    const uniqueSources = new Set(resolvedList.map(r => r.sourceName));
+                    const sourceText = uniqueSources.size === 1 ? Array.from(uniqueSources)[0] : 'Mixed Packs';
+
+                    const baseW = hit.isStatic ? (hit.file === 'splats.png' ? 168 : 48) : (hit.isSingle ? (hit.initialScope ? 40 : 86) : 216);
+                    const maxZ = getMaxExtraZoom(baseW, 44, true);
+                    if (inspectZoom > maxZ) inspectZoom = maxZ;
+                    tooltip.appendChild(buildInspectHeader(hit.title, hit.isSingle ? '#7ee87e' : '#ffd700', sourceText, inspectZoom, inspectZoom >= maxZ));
+
+                    const firstRes = resolvedList[0];
+                    if (firstRes?.img) {
+                        if (hit.isStatic) {
+                            const isSplats = hit.file === 'splats.png';
+                            const hPx = Math.round(48 * inspectZoom);
+                            const wPx = isSplats ? Math.round(hPx * 3.5) : hPx;
+                            tooltip.appendChild(el('img', { src: firstRes.url }, {
+                                width: `${wPx}px`, height: `${hPx}px`, imageRendering: 'pixelated',
+                                border: '1px solid #444', background: '#1e1e1e'
+                            }));
+                        } else if (hit.isSingle) {
+                            const pxSize = `${Math.round(40 * inspectZoom)}px`;
+                            const rowChildren = [];
+                            if (hit.initialScope !== 'cooldown') {
+                                const active = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                                setSafeBgUrl(active, firstRes.url);
+                                rowChildren.push(active);
+                            }
+                            if (hit.initialScope !== 'active') {
+                                const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                                setSafeBgUrl(inactive, firstRes.url);
+                                rowChildren.push(inactive);
+                            }
+                            tooltip.appendChild(el('div', {}, { display: 'flex', gap: '6px', background: '#1e1e1e', border: '1px solid #444', padding: '4px' }, rowChildren));
+                        } else {
+                            const pxSize = `${Math.round(32 * inspectZoom)}px`;
+                            const pairsRow = el('div', {}, { display: 'flex', gap: '8px', justifyContent: 'center' });
+                            hit.items.forEach((it, idx) => {
+                                const res = resolvedList[idx];
+                                const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                                if (!res?.img) {
+                                    col.appendChild(el('div', { text: 'Default' }, {
+                                        width: '114px', height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                                    }));
+                                } else {
+                                    const a = el('div', { className: 'tp-mixer-anim-active' }, { width: pxSize, height: pxSize });
+                                    const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: pxSize, height: pxSize });
+                                    setSafeBgUrl(a, res.url);
+                                    setSafeBgUrl(b, res.url);
+                                    col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, [a, b]));
+                                }
+                                col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                                pairsRow.appendChild(col);
+                            });
+                            tooltip.appendChild(pairsRow);
+                        }
                     }
                 }
+
+                if (overBall) {
+                    tooltip.appendChild(el('div', { text: 'Drag ball to test collisions & speed wake' }, {
+                        fontSize: '10px', color: '#888', textAlign: 'center'
+                    }));
+                }
+
+                tooltip.style.visibility = 'hidden';
+                tooltip.style.display = 'flex';
+                positionTooltip(e);
             }
 
-            if (MapPreview.isDraggingBall) {
-                MapPreview.updateBallDrag(px, py);
-                syncResetBallsBtn();
-                return;
-            }
+            let previewWheelRaf = false;
+            MapPreview.canvas.addEventListener('wheel', e => {
+                if (!isInspectMode || !State.previewHoveredTarget) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const dir = e.deltaY < 0 ? 1 : -1;
+                const step = e.shiftKey ? 2.0 : 0.5;
+                if (e.shiftKey) bumpShiftWheelLock();
+                const nextZoom = Math.max(1.5, Math.min(12.0, Math.round((inspectZoom + dir * step) * 2) / 2));
+                if (nextZoom === inspectZoom) return;
+                inspectZoom = nextZoom;
 
-            lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
-            updatePreviewHover(e);
-        });
+                const coords = { clientX: e.clientX, clientY: e.clientY };
+                if (previewWheelRaf) return;
+                previewWheelRaf = true;
+                requestAnimationFrame(() => {
+                    previewWheelRaf = false;
+                    if (!isInspectMode || !State.previewHoveredTarget) return;
+                    const rect = MapPreview.canvas.getBoundingClientRect();
+                    const px = (coords.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                    const py = (coords.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                    const overBall = Boolean(MapPreview.findBallAt(px, py));
+                    renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, coords);
+                });
+            }, { passive: false });
 
-        const endPreviewPointer = e => {
-            if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
-                MapPreview.canvas.releasePointerCapture(e.pointerId);
-            }
-            if (MapPreview.isDraggingBall) {
-                MapPreview.endBallDrag();
-                syncResetBallsBtn();
-                MapPreview.canvas.style.cursor = 'pointer';
-            }
-            pendingDragBall = null;
-            pendingDragOffset = null;
-            pointerDownPos = null;
-            isDraggingPreview = false;
-        };
+            MapPreview.canvas.addEventListener('mouseleave', () => {
+                lastPreviewPointer = null;
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+            });
 
-        MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
-        MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
-        MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
-
-        MapPreview.canvas.addEventListener('click', e => {
-            e.stopPropagation();
-            if (suppressNextClick) {
+            MapPreview.canvas.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                cachedPreviewRect = MapPreview.canvas.getBoundingClientRect();
+                const rect = cachedPreviewRect;
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+                isDraggingPreview = false;
                 suppressNextClick = false;
-                return;
-            }
-            State.isShiftHeld = e.shiftKey;
-            const rect = MapPreview.canvas.getBoundingClientRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
-            if (!hit) return;
+                pendingDragBall = (StampMode.isActive || e.altKey) ? null : MapPreview.findBallAt(px, py);
+                pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
+                if (pendingDragBall) MapPreview.canvas.setPointerCapture(e.pointerId);
+            });
 
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
+            MapPreview.canvas.addEventListener('pointermove', e => {
+                const rect = getPreviewRect();
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
 
-            if (hit.kind === 'cells') {
-                if (StampMode.isActive) {
-                    StampMode.stampTarget({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                if (pointerDownPos && !isDraggingPreview) {
+                    if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) >= 5) {
+                        isDraggingPreview = true;
+                        suppressNextClick = true;
+                        State.previewHoveredTarget = null;
+                        MapPreview.setHoveredTile(null);
+                        redrawMainCanvas();
+                        refreshAnimHighlights();
+                        tooltip.style.display = 'none';
+                        tooltip.style.left = '-9999px';
+                        if (pendingDragBall && pendingDragOffset) {
+                            MapPreview.beginBallDrag(pendingDragBall, pendingDragBall.x + pendingDragOffset.x, pendingDragBall.y + pendingDragOffset.y);
+                            MapPreview.canvas.style.cursor = 'grabbing';
+                        }
+                    }
+                }
+
+                if (MapPreview.isDraggingBall) {
+                    MapPreview.updateBallDrag(px, py);
+                    syncResetBallsBtn();
                     return;
                 }
-                if (e.altKey) {
-                    triggerAltClone({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                    return;
+
+                lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+                updatePreviewHover(e);
+            });
+
+            const endPreviewPointer = e => {
+                if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
+                    MapPreview.canvas.releasePointerCapture(e.pointerId);
                 }
-                if (RecolorBar.isToolMode) {
-                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-                    return;
+                if (MapPreview.isDraggingBall) {
+                    MapPreview.endBallDrag();
+                    syncResetBallsBtn();
+                    MapPreview.canvas.style.cursor = 'pointer';
                 }
-                Dialogs.openCellsPickerSubwindow(
-                    hit.id,
-                    hit.title,
-                    hit.cells,
-                    () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
-                );
-            } else if (hit.kind === 'extra') {
-                if (StampMode.isActive) {
-                    StampMode.stampTarget({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (e.altKey) {
-                    triggerAltClone({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                if (RecolorBar.isToolMode) {
-                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
-                    return;
-                }
-                Dialogs.openExtraPickerSubwindow(
-                    hit.title,
-                    hit.items,
-                    hit.isStatic,
-                    () => syncAllUI(true),
-                    () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
-                );
-            }
-        });
-
-        MapPreview.canvas.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (StampMode.isActive) {
-                StampMode.exit();
-                return;
-            }
-            if (RecolorBar.isArmed) {
-                RecolorBar.setToolMode(false);
-                return;
-            }
-            State.isShiftHeld = e.shiftKey;
-            const rect = MapPreview.canvas.getBoundingClientRect();
-            const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
-            const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
-            const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
-            if (!hit) return;
-
-            State.previewHoveredTarget = null;
-            MapPreview.setHoveredTile(null);
-            redrawMainCanvas();
-            refreshAnimHighlights();
-            tooltip.style.display = 'none';
-            tooltip.style.left = '-9999px';
-
-            if (hit.kind === 'cells') {
-                RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
-            } else if (hit.kind === 'extra') {
-                RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
-            }
-        });
-
-        const TABLET_FULL_W = MapPreview.canvas.width + 26;
-
-        const previewTabletBody = el('div', {}, {
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: '6px',
-            width: `${TABLET_FULL_W}px`,
-            backgroundColor: '#23262f',
-            backgroundImage: 'linear-gradient(175deg, #2a2e38 0%, #1e2129 100%)',
-            borderTop: '1px solid #4c5263',
-            borderRight: '1px solid #16181f',
-            borderBottom: '1px solid #12141a',
-            borderLeft: 'none',
-            borderRadius: '0 6px 6px 0',
-            padding: '10px 10px 9px 14px',
-            boxShadow: [
-                'inset 12px 0 18px -8px rgba(0, 0, 0, 0.95)',
-                'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
-                'inset 0 -1px 0 rgba(0, 0, 0, 0.6)',
-                '14px 18px 38px rgba(0, 0, 0, 0.85)'
-            ].join(', '),
-            boxSizing: 'border-box',
-            flexShrink: '0'
-        }, [previewHeader, previewCanvasWrap, previewCaption]);
-
-        const rightPreviewPane = el('div', {}, {
-            display: 'flex',
-            justifyContent: 'flex-end',
-            overflow: 'hidden',
-            flexShrink: '0',
-            padding: '18px 0 24px 0',
-            margin: '-18px 0 -24px 0',
-            maxWidth: '0px',
-            opacity: '0',
-            pointerEvents: 'none',
-            transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease 0.16s'
-        }, [previewTabletBody]);
-
-        const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
-            fontSize: '11px',
-            fontWeight: '700',
-            color: '#c2c9db',
-            lineHeight: '1',
-            pointerEvents: 'none',
-            textShadow: '0 1px 2px rgba(0, 0, 0, 0.9)'
-        });
-
-        const knurledPad = el('div', {}, {
-            width: '10px',
-            height: '96px',
-            borderRadius: '3px',
-            backgroundColor: '#16181f',
-            backgroundImage: [
-                'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
-                'radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px)'
-            ].join(', '),
-            backgroundSize: '4px 4px',
-            backgroundPosition: '0 0, 2px 2px',
-            border: '1px solid #0b0c10',
-            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.14)',
-            pointerEvents: 'none'
-        });
-
-        const tabletGripTab = el('div', {
-            title: isPreviewOpenInit ? 'Click or swipe left to retract Live Map Preview' : 'Click or swipe right to pull out Live Map Preview'
-        }, {
-            position: 'relative',
-            zIndex: '3',
-            width: '21px',
-            height: '148px',
-            marginLeft: '-2px',
-            borderRadius: '0 10px 10px 0',
-            backgroundColor: '#282c36',
-            backgroundImage: 'linear-gradient(90deg, #21242d 0%, #353a47 42%, #262a34 100%)',
-            borderTop: '1px solid #6b7388',
-            borderRight: '1px solid #14161d',
-            borderBottom: '1px solid #101217',
-            borderLeft: '1px solid #181a22',
-            boxShadow: [
-                '6px 10px 22px rgba(0, 0, 0, 0.85)',
-                'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
-                'inset -1px 0 0 rgba(255, 255, 255, 0.1)',
-                'inset 0 -1px 2px rgba(0, 0, 0, 0.65)'
-            ].join(', '),
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '7px',
-            cursor: 'grab',
-            pointerEvents: 'auto',
-            flexShrink: '0',
-            userSelect: 'none',
-            touchAction: 'none'
-        }, [gripChevron, knurledPad]);
-
-        tabletGripTab.addEventListener('mouseenter', () => {
-            gripChevron.style.color = '#ffd700';
-            tabletGripTab.style.borderColor = '#6b738a';
-        });
-        tabletGripTab.addEventListener('mouseleave', () => {
-            gripChevron.style.color = '#c2c9db';
-            tabletGripTab.style.borderTopColor = '#6b7388';
-            tabletGripTab.style.borderRightColor = '#14161d';
-            tabletGripTab.style.borderBottomColor = '#101217';
-            tabletGripTab.style.borderLeftColor = '#181a22';
-        });
-
-        const syncPreviewVisibility = async open => {
-            isPreviewOpen = open;
-            invalidateCanvasRects(360);
-            syncPreviewButtonStyle();
-            StampMode.syncLayout(isInspectMode);
-            gripChevron.textContent = open ? '◂' : '▸';
-            tabletGripTab.title = open
-                ? 'Click or swipe left to retract Live Map Preview'
-            : 'Click or swipe right to pull out Live Map Preview';
-            try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
-            if (open) {
-                await MapPreview.refreshExtras();
-                MapPreview.render();
-                MapPreview.startLoop();
-                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
-                rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
-                rightPreviewPane.style.opacity = '1';
-                rightPreviewPane.style.pointerEvents = 'auto';
-            } else {
-                rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
-                rightPreviewPane.style.maxWidth = '0px';
-                rightPreviewPane.style.opacity = '0';
-                rightPreviewPane.style.pointerEvents = 'none';
-                MapPreview.stopLoop();
-            }
-        };
-
-        let gripDrag = null;
-        tabletGripTab.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            gripDrag = {
-                startX: e.clientX,
-                startOpen: isPreviewOpen,
-                moved: false,
-                lastRatio: isPreviewOpen ? 1 : 0
+                pendingDragBall = null;
+                pendingDragOffset = null;
+                pointerDownPos = null;
+                isDraggingPreview = false;
             };
-            tabletGripTab.style.cursor = 'grabbing';
-            tabletGripTab.setPointerCapture(e.pointerId);
-        });
 
-        tabletGripTab.addEventListener('pointermove', async e => {
-            if (!gripDrag) return;
-            const dx = e.clientX - gripDrag.startX;
-            if (!gripDrag.moved && Math.abs(dx) >= 6) {
-                gripDrag.moved = true;
-                rightPreviewPane.style.transition = 'none';
-                rightPreviewPane.style.opacity = '1';
-                if (!gripDrag.startOpen) {
+            MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
+            MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
+            MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
+
+            MapPreview.canvas.addEventListener('click', e => {
+                e.stopPropagation();
+                if (suppressNextClick) {
+                    suppressNextClick = false;
+                    return;
+                }
+                State.isShiftHeld = e.shiftKey;
+                const rect = MapPreview.canvas.getBoundingClientRect();
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                const hit = MapPreview.getHitTarget(px, py, StampMode.isActive ? !State.isShiftHeld : State.isShiftHeld);
+                if (!hit) return;
+
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+
+                if (hit.kind === 'cells') {
+                    if (StampMode.isActive) {
+                        StampMode.stampTarget({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    if (e.altKey) {
+                        triggerAltClone({ kind: 'cells', title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    if (RecolorBar.isToolMode) {
+                        RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    Dialogs.openCellsPickerSubwindow(
+                        hit.id,
+                        hit.title,
+                        hit.cells,
+                        () => syncAllUI(true),
+                        () => RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells })
+                    );
+                } else if (hit.kind === 'extra') {
+                    if (StampMode.isActive) {
+                        StampMode.stampTarget({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    if (e.altKey) {
+                        triggerAltClone({ kind: 'extra', title: hit.title, items: hit.items, scope: hit.initialScope || null }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    if (RecolorBar.isToolMode) {
+                        RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                        return;
+                    }
+                    Dialogs.openExtraPickerSubwindow(
+                        hit.title,
+                        hit.items,
+                        hit.isStatic,
+                        () => syncAllUI(true),
+                        () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
+                    );
+                }
+            });
+
+            MapPreview.canvas.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (StampMode.isActive) {
+                    StampMode.exit();
+                    return;
+                }
+                if (RecolorBar.isArmed) {
+                    RecolorBar.setToolMode(false);
+                    return;
+                }
+                State.isShiftHeld = e.shiftKey;
+                const rect = MapPreview.canvas.getBoundingClientRect();
+                const px = (e.clientX - rect.left) * (MapPreview.canvas.width / rect.width);
+                const py = (e.clientY - rect.top) * (MapPreview.canvas.height / rect.height);
+                const hit = MapPreview.getHitTarget(px, py, State.isShiftHeld);
+                if (!hit) return;
+
+                State.previewHoveredTarget = null;
+                MapPreview.setHoveredTile(null);
+                redrawMainCanvas();
+                refreshAnimHighlights();
+                tooltip.style.display = 'none';
+                tooltip.style.left = '-9999px';
+
+                if (hit.kind === 'cells') {
+                    RecolorBar.openForTarget({ kind: 'cells', id: hit.id, title: hit.title, cells: hit.cells }, { x: e.clientX, y: e.clientY });
+                } else if (hit.kind === 'extra') {
+                    RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
+                }
+            });
+
+            const TABLET_FULL_W = MapPreview.canvas.width + 26;
+
+            const previewTabletBody = el('div', {}, {
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: '6px',
+                width: `${TABLET_FULL_W}px`,
+                backgroundColor: '#23262f',
+                backgroundImage: 'linear-gradient(175deg, #2a2e38 0%, #1e2129 100%)',
+                borderTop: '1px solid #4c5263',
+                borderRight: '1px solid #16181f',
+                borderBottom: '1px solid #12141a',
+                borderLeft: 'none',
+                borderRadius: '0 6px 6px 0',
+                padding: '10px 10px 9px 14px',
+                boxShadow: [
+                    'inset 12px 0 18px -8px rgba(0, 0, 0, 0.95)',
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+                    'inset 0 -1px 0 rgba(0, 0, 0, 0.6)',
+                    '14px 18px 38px rgba(0, 0, 0, 0.85)'
+                ].join(', '),
+                boxSizing: 'border-box',
+                flexShrink: '0'
+            }, [previewHeader, previewCanvasWrap, previewCaption]);
+
+            const rightPreviewPane = el('div', {}, {
+                display: 'flex',
+                justifyContent: 'flex-end',
+                overflow: 'hidden',
+                flexShrink: '0',
+                padding: '18px 0 24px 0',
+                margin: '-18px 0 -24px 0',
+                maxWidth: '0px',
+                opacity: '0',
+                pointerEvents: 'none',
+                transition: 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease 0.16s'
+            }, [previewTabletBody]);
+
+            const gripChevron = el('span', { text: isPreviewOpenInit ? '◂' : '▸' }, {
+                fontSize: '11px',
+                fontWeight: '700',
+                color: '#c2c9db',
+                lineHeight: '1',
+                pointerEvents: 'none',
+                textShadow: '0 1px 2px rgba(0, 0, 0, 0.9)'
+            });
+
+            const knurledPad = el('div', {}, {
+                width: '10px',
+                height: '96px',
+                borderRadius: '3px',
+                backgroundColor: '#16181f',
+                backgroundImage: [
+                    'radial-gradient(rgba(255, 255, 255, 0.34) 1px, transparent 1px)',
+                    'radial-gradient(rgba(255, 255, 255, 0.24) 1px, transparent 1px)'
+                ].join(', '),
+                backgroundSize: '4px 4px',
+                backgroundPosition: '0 0, 2px 2px',
+                border: '1px solid #0b0c10',
+                boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 255, 255, 0.14)',
+                pointerEvents: 'none'
+            });
+
+            const tabletGripTab = el('div', {
+                title: isPreviewOpenInit ? 'Click or swipe left to retract Live Map Preview' : 'Click or swipe right to pull out Live Map Preview'
+            }, {
+                position: 'relative',
+                zIndex: '3',
+                width: '21px',
+                height: '148px',
+                marginLeft: '-2px',
+                borderRadius: '0 10px 10px 0',
+                backgroundColor: '#282c36',
+                backgroundImage: 'linear-gradient(90deg, #21242d 0%, #353a47 42%, #262a34 100%)',
+                borderTop: '1px solid #6b7388',
+                borderRight: '1px solid #14161d',
+                borderBottom: '1px solid #101217',
+                borderLeft: '1px solid #181a22',
+                boxShadow: [
+                    '6px 10px 22px rgba(0, 0, 0, 0.85)',
+                    'inset 0 1px 0 rgba(255, 255, 255, 0.26)',
+                    'inset -1px 0 0 rgba(255, 255, 255, 0.1)',
+                    'inset 0 -1px 2px rgba(0, 0, 0, 0.65)'
+                ].join(', '),
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '7px',
+                cursor: 'grab',
+                pointerEvents: 'auto',
+                flexShrink: '0',
+                userSelect: 'none',
+                touchAction: 'none'
+            }, [gripChevron, knurledPad]);
+
+            tabletGripTab.addEventListener('mouseenter', () => {
+                gripChevron.style.color = '#ffd700';
+                tabletGripTab.style.borderColor = '#6b738a';
+            });
+            tabletGripTab.addEventListener('mouseleave', () => {
+                gripChevron.style.color = '#c2c9db';
+                tabletGripTab.style.borderTopColor = '#6b7388';
+                tabletGripTab.style.borderRightColor = '#14161d';
+                tabletGripTab.style.borderBottomColor = '#101217';
+                tabletGripTab.style.borderLeftColor = '#181a22';
+            });
+
+            const syncPreviewVisibility = async open => {
+                isPreviewOpen = open;
+                invalidateCanvasRects(360);
+                syncPreviewButtonStyle();
+                StampMode.syncLayout(isInspectMode);
+                gripChevron.textContent = open ? '◂' : '▸';
+                tabletGripTab.title = open
+                    ? 'Click or swipe left to retract Live Map Preview'
+                : 'Click or swipe right to pull out Live Map Preview';
+                try { localStorage.setItem(Config.PREVIEW_OPEN_KEY, String(open)); } catch (_) {}
+                if (open) {
                     await MapPreview.refreshExtras();
                     MapPreview.render();
                     MapPreview.startLoop();
+                    rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease 0s';
+                    rightPreviewPane.style.maxWidth = `${TABLET_FULL_W}px`;
+                    rightPreviewPane.style.opacity = '1';
+                    rightPreviewPane.style.pointerEvents = 'auto';
+                } else {
+                    rightPreviewPane.style.transition = 'max-width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease 0.20s';
+                    rightPreviewPane.style.maxWidth = '0px';
+                    rightPreviewPane.style.opacity = '0';
+                    rightPreviewPane.style.pointerEvents = 'none';
+                    MapPreview.stopLoop();
                 }
+            };
+
+            let gripDrag = null;
+            tabletGripTab.addEventListener('pointerdown', e => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                gripDrag = {
+                    startX: e.clientX,
+                    startOpen: isPreviewOpen,
+                    moved: false,
+                    lastRatio: isPreviewOpen ? 1 : 0
+                };
+                tabletGripTab.style.cursor = 'grabbing';
+                tabletGripTab.setPointerCapture(e.pointerId);
+            });
+
+            tabletGripTab.addEventListener('pointermove', async e => {
+                if (!gripDrag) return;
+                const dx = e.clientX - gripDrag.startX;
+                if (!gripDrag.moved && Math.abs(dx) >= 6) {
+                    gripDrag.moved = true;
+                    rightPreviewPane.style.transition = 'none';
+                    rightPreviewPane.style.opacity = '1';
+                    if (!gripDrag.startOpen) {
+                        await MapPreview.refreshExtras();
+                        MapPreview.render();
+                        MapPreview.startLoop();
+                    }
+                }
+                if (!gripDrag.moved) return;
+
+                const baseW = gripDrag.startOpen ? TABLET_FULL_W : 0;
+                const curW = Math.max(0, Math.min(TABLET_FULL_W, baseW + dx));
+                const ratio = curW / TABLET_FULL_W;
+                gripDrag.lastRatio = ratio;
+                rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
+                StampMode.redrawConduit();
+            });
+
+            endGripSwipe = e => {
+                if (!gripDrag) return;
+                if (e?.pointerId !== undefined && tabletGripTab.hasPointerCapture?.(e.pointerId)) {
+                    tabletGripTab.releasePointerCapture(e.pointerId);
+                }
+                const { moved, startOpen, lastRatio } = gripDrag;
+                gripDrag = null;
+                tabletGripTab.style.cursor = 'grab';
+
+                if (!moved) {
+                    syncPreviewVisibility(!startOpen);
+                    return;
+                }
+                const nextOpen = startOpen ? (lastRatio > 0.78) : (lastRatio > 0.18);
+                syncPreviewVisibility(nextOpen);
+            };
+            tabletGripTab.addEventListener('pointerup', endGripSwipe);
+            tabletGripTab.addEventListener('pointercancel', endGripSwipe);
+            tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
+
+            previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
+            previewToggleBtn.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isPreviewOpen) syncPreviewVisibility(true);
+                MapPreview.setCluttered(!MapPreview.isCluttered);
+                syncClutterButtons();
+                if (typeof previewToggleBtn.animate === 'function') {
+                    previewToggleBtn.animate([
+                        { transform: 'scale(0.95)', filter: 'brightness(1.45)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), 0 0 10px 1px rgba(255, 215, 0, 0.55)' },
+                        { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)' }
+                    ], { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                }
+            });
+
+            modal.append(leftPane);
+
+            const workshopAssembly = el('div', {}, {
+                position: 'relative',
+                zIndex: '2',
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                flexShrink: '0',
+                maxWidth: '98vw',
+                maxHeight: '96vh',
+                pointerEvents: 'none'
+            }, [
+                el('div', {}, { position: 'relative', zIndex: '5', display: 'flex', maxHeight: '96vh', pointerEvents: 'auto' }, [modalBevelShell, StampMode.drawer]),
+                el('div', {}, { position: 'relative', zIndex: '1', marginLeft: '-3px', display: 'flex', alignItems: 'center' }, [rightPreviewPane]),
+                tabletGripTab,
+                StampMode.spacer
+            ]);
+
+            backdrop.append(workshopAssembly, StampMode.conduit);
+            document.body.appendChild(backdrop);
+            if (initialShare) {
+                baseBtnText.textContent = 'Loading...';
+                uploadStatusPill.className = 'tp-status-pill tp-status-ready';
+                uploadStatusPill.style.color = '#80f6ff';
+                uploadStatusPill.style.borderColor = '#2b6777';
+                uploadStatusPill.textContent = '⏳ Loading\nshared mix...';
+                refreshBottomBars();
             }
-            if (!gripDrag.moved) return;
+            requestAnimationFrame(() => {
+                StampMode.redrawConduit();
+                positionModeStripTaps();
+                syncFooterLegend();
+            });
 
-            const baseW = gripDrag.startOpen ? TABLET_FULL_W : 0;
-            const curW = Math.max(0, Math.min(TABLET_FULL_W, baseW + dx));
-            const ratio = curW / TABLET_FULL_W;
-            gripDrag.lastRatio = ratio;
-            rightPreviewPane.style.maxWidth = `${Math.round(curW)}px`;
-            StampMode.redrawConduit();
-        });
-
-        endGripSwipe = e => {
-            if (!gripDrag) return;
-            if (e?.pointerId !== undefined && tabletGripTab.hasPointerCapture?.(e.pointerId)) {
-                tabletGripTab.releasePointerCapture(e.pointerId);
-            }
-            const { moved, startOpen, lastRatio } = gripDrag;
-            gripDrag = null;
-            tabletGripTab.style.cursor = 'grab';
-
-            if (!moved) {
-                syncPreviewVisibility(!startOpen);
+            const texDoc = await ImageLoader.getTexturesDoc();
+            if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+            if (!State.packs.length) {
+                gridLoadingOverlay?.remove();
+                alert('No texture packs detected yet—wait a moment for the page to finish loading.');
+                cleanupModal();
                 return;
             }
-            const nextOpen = startOpen ? (lastRatio > 0.78) : (lastRatio > 0.18);
-            syncPreviewVisibility(nextOpen);
-        };
-        tabletGripTab.addEventListener('pointerup', endGripSwipe);
-        tabletGripTab.addEventListener('pointercancel', endGripSwipe);
-        tabletGripTab.addEventListener('lostpointercapture', endGripSwipe);
 
-        previewToggleBtn.addEventListener('click', () => syncPreviewVisibility(!isPreviewOpen));
-        previewToggleBtn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!isPreviewOpen) syncPreviewVisibility(true);
-            MapPreview.setCluttered(!MapPreview.isCluttered);
-            syncClutterButtons();
-            if (typeof previewToggleBtn.animate === 'function') {
-                previewToggleBtn.animate([
-                    { transform: 'scale(0.95)', filter: 'brightness(1.45)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), 0 0 10px 1px rgba(255, 215, 0, 0.55)' },
-                    { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.78), inset -1px -1px 0 rgba(255, 215, 0, 0.35)' }
-                ], { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-            }
-        });
-
-        modal.append(leftPane);
-
-        const workshopAssembly = el('div', {}, {
-            position: 'relative',
-            zIndex: '2',
-            display: 'flex',
-            flexDirection: 'row',
-            alignItems: 'center',
-            flexShrink: '0',
-            maxWidth: '98vw',
-            maxHeight: '96vh',
-            pointerEvents: 'none'
-        }, [
-            el('div', {}, { position: 'relative', zIndex: '5', display: 'flex', maxHeight: '96vh', pointerEvents: 'auto' }, [modalBevelShell, StampMode.drawer]),
-            el('div', {}, { position: 'relative', zIndex: '1', marginLeft: '-3px', display: 'flex', alignItems: 'center' }, [rightPreviewPane]),
-            tabletGripTab,
-            StampMode.spacer
-        ]);
-
-        workshopAssembly.style.visibility = 'hidden';
-        StampMode.conduit.style.visibility = 'hidden';
-        backdrop.append(workshopAssembly, StampMode.conduit);
-        document.body.appendChild(backdrop);
-
-        const resolveDraftTarget = draftKey => {
-            if (!draftKey) return null;
-            if (draftKey.startsWith('cells:')) {
-                const coords = draftKey.slice(6).split(';').filter(Boolean).map(s => s.split(',').map(Number));
-                if (!coords.length) return null;
-                if (coords.length === 1) {
-                    const [x, y] = coords[0];
-                    const title = Config.SINGLE_TILE_NAMES[`${x},${y}`]
-                    || (x < 12 ? `Wall Tile (Row ${y + 1}, Col ${x + 1})` : `Tile (Row ${y + 1}, Col ${x + 1})`);
-                    return { kind: 'cells', id: `single_${x}_${y}`, title, cells: coords };
+            if (!initialShare) {
+                await Storage.loadSavedStateOrDefault();
+                const initialPackIndices = new Set([State.basePackIndex]);
+                Object.values(State.cellAssignments).forEach(v => {
+                    if (typeof v === 'number' && State.packs[v]) initialPackIndices.add(v);
+                });
+                await Promise.all(Array.from(initialPackIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
+                if (Array.from(initialPackIndices).some(idx => State.packs[idx]?.slug?.startsWith('studio_'))) {
+                    await ImageLoader.hydrateStudioPacksFromTemplates();
                 }
-                const matchedGroup = Config.EXACT_GROUPS.find(g => g.cells.length === coords.length && g.cells.every(([gx, gy]) => coords.some(([cx, cy]) => cx === gx && cy === gy)));
-                return { kind: 'cells', id: matchedGroup?.id || 'custom_cells', title: matchedGroup?.name || 'Custom Selection', cells: coords };
             }
-            if (draftKey.startsWith('extra:')) {
-                const files = draftKey.slice(6).split(';').filter(Boolean);
-                if (!files.length) return null;
-                const matchedAnim = Config.ANIMATED_GROUPS.find(g => g.items.length === files.length && g.items.every(it => files.includes(it.file)));
-                if (matchedAnim) return { kind: 'extra', title: matchedAnim.name, items: matchedAnim.items };
-                const allExtras = Config.ALL_EXTRA_ITEMS;
-                const items = files.map(f => allExtras.find(it => it.file === f)).filter(Boolean);
-                if (!items.length) return null;
-                return { kind: 'extra', title: items.length === 1 ? items[0].label : 'Extras', items };
-            }
-            return null;
-        };
 
-        await syncAllUI(false);
-        HistoryManager.push();
-        if (initialShare && (typeof initialShare === 'string' || typeof initialShare.code === 'string')) {
-            const shareObj = typeof initialShare === 'string' ? { code: initialShare, name: null } : initialShare;
-            const res = await Dialogs.applyMixShareCode(shareObj.code, () => syncAllUI(true), shareObj.name);
-            if (!res.ok) {
-                showWorkshopNotice(res.error);
-            } else {
-                const resolvedName = shareObj.name || State.presetBaseline?.name || null;
-                const saveSharedBtn = el('button', {
-                    type: 'button',
-                    className: 'tp-btn tp-btn-primary',
-                    text: 'Save Preset...'
-                }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
-                saveSharedBtn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isShareBanner;
-                    workshopNotice.style.display = 'none';
-                    Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter, resolvedName);
-                });
-                const dismissShareBtn = el('button', {
-                    type: 'button',
-                    text: '✕',
-                    title: 'Dismiss'
-                }, {
-                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
-                    padding: '0 2px 0 4px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
-                });
-                dismissShareBtn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isShareBanner;
-                    workshopNotice.style.display = 'none';
-                });
-                const shareActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [saveSharedBtn, dismissShareBtn]);
+            const resolveDraftTarget = draftKey => {
+                if (!draftKey) return null;
+                if (draftKey.startsWith('cells:')) {
+                    const coords = draftKey.slice(6).split(';').filter(Boolean).map(s => s.split(',').map(Number));
+                    if (!coords.length) return null;
+                    if (coords.length === 1) {
+                        const [x, y] = coords[0];
+                        const title = Config.SINGLE_TILE_NAMES[`${x},${y}`]
+                        || (x < 12 ? `Wall Tile (Row ${y + 1}, Col ${x + 1})` : `Tile (Row ${y + 1}, Col ${x + 1})`);
+                        return { kind: 'cells', id: `single_${x}_${y}`, title, cells: coords };
+                    }
+                    const matchedGroup = Config.EXACT_GROUPS.find(g => g.cells.length === coords.length && g.cells.every(([gx, gy]) => coords.some(([cx, cy]) => cx === gx && cy === gy)));
+                    return { kind: 'cells', id: matchedGroup?.id || 'custom_cells', title: matchedGroup?.name || 'Custom Selection', cells: coords };
+                }
+                if (draftKey.startsWith('extra:')) {
+                    const files = draftKey.slice(6).split(';').filter(Boolean);
+                    if (!files.length) return null;
+                    const matchedAnim = Config.ANIMATED_GROUPS.find(g => g.items.length === files.length && g.items.every(it => files.includes(it.file)));
+                    if (matchedAnim) return { kind: 'extra', title: matchedAnim.name, items: matchedAnim.items };
+                    const allExtras = Config.ALL_EXTRA_ITEMS;
+                    const items = files.map(f => allExtras.find(it => it.file === f)).filter(Boolean);
+                    if (!items.length) return null;
+                    return { kind: 'extra', title: items.length === 1 ? items[0].label : 'Extras', items };
+                }
+                return null;
+            };
 
-                const labelPart = resolvedName ? `"${resolvedName}"` : 'shared mix';
-                const warnDetail = res.warnings?.length ? ` — ${res.warnings.join(' ')}` : ' — modify freely or save as a preset.';
-                workshopNotice.dataset.isShareBanner = 'true';
-                showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, shareActions, 0);
-                if (ShareCodec.findImgurUrls().length > 0) {
-                    const mirrorInlineBtn = el('button', {
+            await syncAllUI(false);
+            HistoryManager.push();
+            if (initialShare && (typeof initialShare === 'string' || typeof initialShare.code === 'string')) {
+                const shareObj = typeof initialShare === 'string' ? { code: initialShare, name: null } : initialShare;
+                const res = await Dialogs.applyMixShareCode(shareObj.code, () => syncAllUI(true), shareObj.name);
+                if (!res.ok) {
+                    showWorkshopNotice(res.error);
+                } else {
+                    const resolvedName = shareObj.name || State.presetBaseline?.name || null;
+                    const saveSharedBtn = el('button', {
                         type: 'button',
-                        className: 'tp-btn',
-                        text: '☁ Mirror Imgur'
-                    }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0', color: '#8ecae6' });
-                    mirrorInlineBtn.addEventListener('click', async ev => {
-                        ev.stopPropagation();
-                        mirrorInlineBtn.disabled = true;
-                        const mRes = await ShareCodec.mirrorImgurAssetsToCatbox(m => { mirrorInlineBtn.textContent = `⏳ ${m}`; });
-                        if (mRes.ok) {
-                            await syncAllUI(true);
-                            showWorkshopNotice('✓ Mirrored Imgur links to Catbox and updated mix.', saveSharedBtn, 0);
-                        } else {
-                            mirrorInlineBtn.disabled = false;
-                            mirrorInlineBtn.textContent = '☁ Mirror Imgur';
-                        }
+                        className: 'tp-btn tp-btn-primary',
+                        text: 'Save Preset...'
+                    }, { padding: '2px 8px', fontSize: '11px', flexShrink: '0' });
+                    saveSharedBtn.addEventListener('click', e => {
+                        e.stopPropagation();
+                        delete workshopNotice.dataset.isShareBanner;
+                        workshopNotice.style.display = 'none';
+                        Dialogs.openPresetsDialog(() => syncAllUI(true), showWorkshopNotice, StampMode.enter, resolvedName);
                     });
-                    shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
+                    const dismissShareBtn = el('button', {
+                        type: 'button',
+                        text: '✕',
+                        title: 'Dismiss'
+                    }, {
+                        background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                        padding: '0 2px 0 4px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+                    });
+                    dismissShareBtn.addEventListener('click', e => {
+                        e.stopPropagation();
+                        delete workshopNotice.dataset.isShareBanner;
+                        workshopNotice.style.display = 'none';
+                    });
+                    const shareActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [saveSharedBtn, dismissShareBtn]);
+
+                    const labelPart = resolvedName ? `"${resolvedName}"` : 'shared mix';
+                    const warnDetail = res.warnings?.length ? ` — ${res.warnings.join(' ')}` : ' — modify freely or save as a preset.';
+                    workshopNotice.dataset.isShareBanner = 'true';
+                    showWorkshopNotice(`Loaded ${labelPart} from URL${warnDetail}`, shareActions, 0);
+                    if (ShareCodec.findImgurUrls().length > 0) {
+                        const mirrorInlineBtn = el('button', {
+                            type: 'button',
+                            className: 'tp-btn',
+                            text: '☁ Mirror Imgur'
+                        }, { padding: '2px 7px', fontSize: '11px', flexShrink: '0', color: '#8ecae6' });
+                        mirrorInlineBtn.addEventListener('click', async ev => {
+                            ev.stopPropagation();
+                            mirrorInlineBtn.disabled = true;
+                            const mRes = await ShareCodec.mirrorImgurAssetsToCatbox(m => { mirrorInlineBtn.textContent = `⏳ ${m}`; });
+                            if (mRes.ok) {
+                                await syncAllUI(true);
+                                showWorkshopNotice('✓ Mirrored Imgur links to Catbox and updated mix.', saveSharedBtn, 0);
+                            } else {
+                                mirrorInlineBtn.disabled = false;
+                                mirrorInlineBtn.textContent = '☁ Mirror Imgur';
+                            }
+                        });
+                        shareActions.insertBefore(mirrorInlineBtn, saveSharedBtn);
+                    }
                 }
             }
-        }
-        syncUndoRedoButtons();
-        workshopAssembly.style.visibility = 'visible';
-        StampMode.conduit.style.visibility = 'visible';
-        StampMode.redrawConduit();
-        positionModeStripTaps();
-        syncFooterLegend();
+            gridLoadingOverlay?.remove();
+            refreshBottomBars();
+            syncUndoRedoButtons();
+            requestAnimationFrame(() => {
+                StampMode.redrawConduit();
+                positionModeStripTaps();
+            });
 
-        const conduitResizeObs = new ResizeObserver(() => {
-            cachedMainRect = null;
-            cachedPreviewRect = null;
-            StampMode.redrawConduit();
-        });
-        conduitResizeObs.observe(modal);
-        modal.addEventListener('scroll', () => StampMode.redrawConduit(), { passive: true });
+            conduitResizeObs = new ResizeObserver(() => {
+                cachedMainRect = null;
+                cachedPreviewRect = null;
+                StampMode.redrawConduit();
+                positionModeStripTaps();
+            });
+            conduitResizeObs.observe(modal);
+            conduitResizeObs.observe(topBar);
+            conduitResizeObs.observe(workshopNotice);
+            modal.addEventListener('scroll', () => StampMode.redrawConduit(), { passive: true });
 
-        const draftKeys = Object.keys(State.recolorDrafts || {});
-        if (draftKeys.length > 0) {
-            const latestKey = draftKeys[draftKeys.length - 1];
-            const target = resolveDraftTarget(latestKey);
-            if (target) {
-                const extraCount = draftKeys.length > 1 ? ` (+${draftKeys.length - 1} more)` : '';
-                const discardLink = el('button', {
-                    type: 'button',
-                    text: draftKeys.length > 1 ? 'Discard All' : 'Discard',
-                    title: 'Clear saved recolor draft(s)'
-                }, {
-                    background: 'none', border: 'none', color: '#ff9e80', cursor: 'pointer',
-                    padding: '0 2px', textDecoration: 'underline', fontSize: '11px', fontWeight: '600', flexShrink: '0'
-                });
-                discardLink.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isDraftBanner;
-                    State.recolorDrafts = {};
-                    Storage.saveState();
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-                });
+            const draftKeys = Object.keys(State.recolorDrafts || {});
+            if (draftKeys.length > 0) {
+                const latestKey = draftKeys[draftKeys.length - 1];
+                const target = resolveDraftTarget(latestKey);
+                if (target) {
+                    const extraCount = draftKeys.length > 1 ? ` (+${draftKeys.length - 1} more)` : '';
+                    const discardLink = el('button', {
+                        type: 'button',
+                        text: draftKeys.length > 1 ? 'Discard All' : 'Discard',
+                        title: 'Clear saved recolor draft(s)'
+                    }, {
+                        background: 'none', border: 'none', color: '#ff9e80', cursor: 'pointer',
+                        padding: '0 2px', textDecoration: 'underline', fontSize: '11px', fontWeight: '600', flexShrink: '0'
+                    });
+                    discardLink.addEventListener('click', e => {
+                        e.stopPropagation();
+                        delete workshopNotice.dataset.isDraftBanner;
+                        State.recolorDrafts = {};
+                        Storage.saveState();
+                        workshopNotice.onclick = null;
+                        workshopNotice.style.display = 'none';
+                        if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+                    });
 
-                const dismissLink = el('button', {
-                    type: 'button',
-                    text: '✕',
-                    title: 'Hide banner (keeps draft saved)'
-                }, {
-                    background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
-                    padding: '0 2px 0 6px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
-                });
-                dismissLink.addEventListener('click', e => {
-                    e.stopPropagation();
-                    delete workshopNotice.dataset.isDraftBanner;
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                });
+                    const dismissLink = el('button', {
+                        type: 'button',
+                        text: '✕',
+                        title: 'Hide banner (keeps draft saved)'
+                    }, {
+                        background: 'none', border: 'none', color: '#bbb', cursor: 'pointer',
+                        padding: '0 2px 0 6px', fontSize: '12px', lineHeight: '1', flexShrink: '0'
+                    });
+                    dismissLink.addEventListener('click', e => {
+                        e.stopPropagation();
+                        delete workshopNotice.dataset.isDraftBanner;
+                        workshopNotice.onclick = null;
+                        workshopNotice.style.display = 'none';
+                    });
 
-                const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
+                    const rightActions = el('div', {}, { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' }, [discardLink, dismissLink]);
 
-                workshopNotice.dataset.isDraftBanner = 'true';
-                showWorkshopNotice(
-                    `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
-                    rightActions,
-                    0
-                );
-                workshopNotice.onclick = () => {
-                    delete workshopNotice.dataset.isDraftBanner;
-                    workshopNotice.onclick = null;
-                    workshopNotice.style.display = 'none';
-                    if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
-                    RecolorBar.openForTarget(target);
-                };
+                    workshopNotice.dataset.isDraftBanner = 'true';
+                    showWorkshopNotice(
+                        `Unsaved recolor draft for "${target.title}"${extraCount} — click to resume.`,
+                        rightActions,
+                        0
+                    );
+                    workshopNotice.onclick = () => {
+                        delete workshopNotice.dataset.isDraftBanner;
+                        workshopNotice.onclick = null;
+                        workshopNotice.style.display = 'none';
+                        if (workshopNoticeTimer) clearTimeout(workshopNoticeTimer);
+                        RecolorBar.openForTarget(target);
+                    };
+                }
             }
+            if (isPreviewOpen) {
+                setTimeout(() => {
+                    if (!isPoweringOff && isPreviewOpen) syncPreviewVisibility(true);
+                }, 90);
+            }
+            Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
+        } finally {
+            gridLoadingOverlay?.remove();
+            isOpeningMixer = false;
         }
-        if (isPreviewOpen) {
-            setTimeout(() => {
-                if (!isPoweringOff && isPreviewOpen) syncPreviewVisibility(true);
-            }, 90);
-        }
-        Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
-async function quickApplyPresetHeadless(preset, statusSelect) {
-    if (!preset || !preset.code) return;
-    const placeholderOpt = statusSelect.querySelector('option[value=""]');
-    const setStatus = txt => { if (placeholderOpt) placeholderOpt.textContent = txt; };
+    async function quickApplyPresetHeadless(preset, statusSelect) {
+        if (!preset || !preset.code) return;
+        const placeholderOpt = statusSelect.querySelector('option[value=""]');
+        const setStatus = txt => { if (placeholderOpt) placeholderOpt.textContent = txt; };
 
-    statusSelect.disabled = true;
-    setStatus(`⏳ Applying "${preset.name}"...`);
+        statusSelect.disabled = true;
+        setStatus(`⏳ Applying "${preset.name}"...`);
 
-    try {
-        if (!State.packs.length) {
-            const texDoc = await ImageLoader.getTexturesDoc();
-            State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-        }
-        if (!State.packs.length) {
-            setStatus('⚠️ Packs still loading...');
-            setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
-            return;
-        }
-
-        await Storage.seedUrlCacheFromPresets();
-        const res = await Dialogs.applyMixShareCode(preset.code, null, preset.name);
-        if (!res.ok) {
-            setStatus('⚠️ Invalid preset');
-            setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
-            return;
-        }
-
-        CanvasEngine.rebuildComposite();
-        Storage.saveState();
-
-        const entries = await Dialogs.gatherExportableEntries();
-        const unhosted = entries.filter(x => x.needsUpload);
-
-        if (unhosted.length > 0) {
-            if (typeof GM_xmlhttpRequest !== 'function') {
-                setStatus('⚠️ Needs URL — opening...');
-                await openMixerModal({ code: preset.code, name: preset.name });
-                setStatus('⚡ Apply Preset...');
-                statusSelect.disabled = false;
+        try {
+            if (!State.packs.length) {
+                const texDoc = await ImageLoader.getTexturesDoc();
+                State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+            }
+            if (!State.packs.length) {
+                setStatus('⚠️ Packs still loading...');
+                setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
                 return;
             }
-            for (let i = 0; i < unhosted.length; i++) {
-                const entry = unhosted[i];
-                setStatus(`☁ Hosting ${i + 1}/${unhosted.length}...`);
-                const blob = await entry.getBlob();
-                const up = await ImageLoader.uploadBlobToHost(blob, entry.filename, null, async catboxUrl => {
-                    await Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true });
+
+            await Storage.seedUrlCacheFromPresets();
+            const res = await Dialogs.applyMixShareCode(preset.code, null, preset.name);
+            if (!res.ok) {
+                setStatus('⚠️ Invalid preset');
+                setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
+                return;
+            }
+
+            CanvasEngine.rebuildComposite();
+            Storage.saveState();
+
+            const entries = await Dialogs.gatherExportableEntries();
+            const unhosted = entries.filter(x => x.needsUpload);
+
+            if (unhosted.length > 0) {
+                if (typeof GM_xmlhttpRequest !== 'function') {
+                    setStatus('⚠️ Needs URL — opening...');
+                    await openMixerModal({ code: preset.code, name: preset.name });
+                    setStatus('⚡ Apply Preset...');
+                    statusSelect.disabled = false;
+                    return;
+                }
+                for (let i = 0; i < unhosted.length; i++) {
+                    const entry = unhosted[i];
+                    setStatus(`☁ Hosting ${i + 1}/${unhosted.length}...`);
+                    const blob = await entry.getBlob();
+                    const up = await ImageLoader.uploadBlobToHost(blob, entry.filename, null, async catboxUrl => {
+                        await Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true });
+                        if (entry.filename === 'tiles.png') {
+                            const allPresets = Storage.getPresets();
+                            const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
+                            if (targetPreset && targetPreset.customTilesUrl !== catboxUrl) {
+                                targetPreset.customTilesUrl = catboxUrl;
+                                delete targetPreset.noCustomUrl;
+                                Storage.setPresets(allPresets);
+                            }
+                        }
+                    });
+                    if (!up.ok) {
+                        setStatus('⚠️ Upload failed');
+                        setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 2000);
+                        return;
+                    }
+                    entry.resolvedUrl = up.url;
+                    if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, up.url);
                     if (entry.filename === 'tiles.png') {
+                        await Storage.upgradeMatchingPresetWithUrl(up.url);
                         const allPresets = Storage.getPresets();
                         const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
-                        if (targetPreset && targetPreset.customTilesUrl !== catboxUrl) {
-                            targetPreset.customTilesUrl = catboxUrl;
+                        if (targetPreset && targetPreset.customTilesUrl !== up.url) {
+                            targetPreset.customTilesUrl = up.url;
                             delete targetPreset.noCustomUrl;
                             Storage.setPresets(allPresets);
                         }
                     }
-                });
-                if (!up.ok) {
-                    setStatus('⚠️ Upload failed');
-                    setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 2000);
-                    return;
                 }
-                entry.resolvedUrl = up.url;
-                if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, up.url);
-                if (entry.filename === 'tiles.png') {
-                    await Storage.upgradeMatchingPresetWithUrl(up.url);
-                    const allPresets = Storage.getPresets();
-                    const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
-                    if (targetPreset && targetPreset.customTilesUrl !== up.url) {
-                        targetPreset.customTilesUrl = up.url;
-                        delete targetPreset.noCustomUrl;
-                        Storage.setPresets(allPresets);
+            }
+
+            setStatus('✓ Applying...');
+            const fieldValues = {};
+            for (const entry of entries) {
+                fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
+            }
+            await ProfileSync.submitFieldValues(fieldValues);
+
+            try { localStorage.setItem('tp_rpg_mixer_active_name_v1', preset.name); } catch (_) {}
+            statusSelect.dataset.activePresetName = preset.name;
+            setStatus(`✓ ${preset.name}`);
+            statusSelect.style.color = '#8ce68c';
+            const grp = statusSelect.parentElement;
+            if (grp) {
+                grp.style.backgroundColor = '#1b2b20';
+                grp.style.backgroundImage = 'linear-gradient(155deg, #24382a 0%, #16241b 100%)';
+                grp.style.borderTopColor = '#66b560';
+                grp.style.borderLeftColor = '#549c4f';
+                grp.style.borderRightColor = '#142912';
+                grp.style.borderBottomColor = '#0f1f0e';
+            }
+            statusSelect.disabled = false;
+        } catch (_) {
+            setStatus('⚠️ Apply error');
+            setTimeout(() => {
+                setStatus('⚡ Apply Preset...');
+                statusSelect.disabled = false;
+            }, 1800);
+        }
+    }
+
+    function injectLauncherButton() {
+        if (document.getElementById('tp-rpg-mixer-btn')) return;
+
+
+        UIHelpers.injectStyles();
+
+        const selectLabelText = UIHelpers.el('span', { text: '⚡ Apply Preset...' }, {
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap'
+        });
+        const selectChevron = UIHelpers.el('span', { text: '▾' }, {
+            fontSize: '11px',
+            opacity: '0.85',
+            flexShrink: '0'
+        });
+        const selectInnerRow = UIHelpers.el('span', {}, {
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            width: '100%',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        }, [selectLabelText, selectChevron]);
+
+        const presetSelect = UIHelpers.el('select', {
+            id: 'tp-rpg-preset-quick-select',
+            className: 'tp-no-shift',
+            title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
+        }, {
+            colorScheme: 'dark',
+            position: 'absolute',
+            inset: '-1px',
+            width: 'calc(100% + 2px)',
+            height: 'calc(100% + 2px)',
+            opacity: '0',
+            margin: '0',
+            padding: '0',
+            border: 'none',
+            fontFamily: 'sans-serif',
+            fontSize: '13px',
+            cursor: 'pointer',
+            zIndex: '4'
+        });
+
+        const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: '31px',
+            minWidth: '136px',
+            maxWidth: '195px',
+            padding: '0 10px',
+            borderRadius: '4px 0 0 4px',
+            boxSizing: 'border-box',
+            fontFamily: 'sans-serif',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#e6e9f2',
+            position: 'relative',
+            zIndex: '1'
+        }, [selectInnerRow, presetSelect]);
+
+        const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
+            display: 'inline-block',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        });
+        const browsePresetsBtn = UIHelpers.el('button', {
+            type: 'button',
+            className: 'tp-btn',
+            title: 'Browse & apply presets visually'
+        }, {
+            color: '#ffd700',
+            borderRadius: '0 4px 4px 0',
+            marginLeft: '-1px',
+            height: '31px',
+            boxSizing: 'border-box',
+            padding: '0 10px',
+            fontSize: '13px',
+            lineHeight: '1',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+            zIndex: '1'
+        }, [browseIconSpan]);
+        browsePresetsBtn.addEventListener('click', () => {
+            if (presetSelect.disabled) return;
+            Dialogs.openPresetsVisualPickerSubwindow(chosen => quickApplyPresetHeadless(chosen, presetSelect));
+        });
+
+        const quickPresetGroup = UIHelpers.el('div', { id: 'tp-rpg-quick-group' }, {
+            display: 'inline-flex',
+            alignItems: 'stretch',
+            height: '31px',
+            boxSizing: 'border-box',
+            borderRadius: '4px',
+            boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)'
+        }, [selectKeycapWrap, browsePresetsBtn]);
+
+        let isQuickAppliedTheme = false;
+        const applyQuickGroupTheme = isApplied => {
+            isQuickAppliedTheme = Boolean(isApplied);
+            selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
+            browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
+            selectInnerRow.style.transform = '';
+            browseIconSpan.style.transform = '';
+            const labelColor = isQuickAppliedTheme ? '#8ce68c' : '#e6e9f2';
+            selectLabelText.style.color = labelColor;
+            selectChevron.style.color = labelColor;
+        };
+
+        const setKeycapPressed = (capEl, innerEl, pressed) => {
+            if (presetSelect.disabled) return;
+            capEl.classList.toggle('tp-btn-latched', pressed);
+            capEl.style.zIndex = pressed ? '2' : '1';
+            if (pressed) {
+                capEl.style.backgroundColor = '#181a20';
+                capEl.style.backgroundImage = 'linear-gradient(155deg, #16181e 0%, #22252e 100%)';
+                capEl.style.borderTopColor = '#0c0d11';
+                capEl.style.borderLeftColor = '#0c0d11';
+                capEl.style.borderRightColor = '#687187';
+                capEl.style.borderBottomColor = '#687187';
+                capEl.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16)';
+                innerEl.style.transform = 'translate(1.5px, 1.5px)';
+            } else {
+                capEl.style.backgroundColor = '';
+                capEl.style.backgroundImage = '';
+                capEl.style.borderTopColor = '';
+                capEl.style.borderLeftColor = '';
+                capEl.style.borderRightColor = '';
+                capEl.style.borderBottomColor = '';
+                capEl.style.boxShadow = '';
+                innerEl.style.transform = '';
+            }
+        };
+
+        presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, true));
+        presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+        presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+
+        browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
+        browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('pointerleave', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+        browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+
+        let showMinimizedInQuickSelect = false;
+
+        const populateQuickPresets = () => {
+            if (presetSelect.disabled) return;
+            const list = Storage.getPresets();
+            const meta = Storage.getPresetGroups();
+            const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+            const samplesHidden = Storage.isSamplesHidden();
+            const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
+
+            presetSelect.innerHTML = '';
+            presetSelect.appendChild(UIHelpers.el('option', { value: '', text: '⚡ Apply Preset...' }, {
+                backgroundColor: '#1a1d24', color: '#8ce68c', fontWeight: '700'
+            }));
+
+            const renderedIndices = new Set();
+            let visibleCount = 0;
+            let minimizedGroupCount = 0;
+            let totalEligibleCount = 0;
+
+            meta.order.forEach(groupName => {
+                if (groupName === sampleGroupName && samplesHidden) return;
+                const items = list
+                .map((item, idx) => ({ item, idx }))
+                .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
+                if (!items.length) return;
+                totalEligibleCount += items.length;
+
+                const isCollapsed = Boolean(meta.collapsed?.[groupName]);
+                if (isCollapsed) {
+                    minimizedGroupCount++;
+                    if (!showMinimizedInQuickSelect) {
+                        items.forEach(({ idx }) => renderedIndices.add(idx));
+                        return;
                     }
                 }
-            }
-        }
 
-        setStatus('✓ Applying...');
-        const fieldValues = {};
-        for (const entry of entries) {
-            fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
-        }
-        await ProfileSync.submitFieldValues(fieldValues);
-
-        try { localStorage.setItem('tp_rpg_mixer_active_name_v1', preset.name); } catch (_) {}
-        statusSelect.dataset.activePresetName = preset.name;
-        setStatus(`✓ ${preset.name}`);
-        statusSelect.style.color = '#8ce68c';
-        const grp = statusSelect.parentElement;
-        if (grp) {
-            grp.style.backgroundColor = '#1b2b20';
-            grp.style.backgroundImage = 'linear-gradient(155deg, #24382a 0%, #16241b 100%)';
-            grp.style.borderTopColor = '#66b560';
-            grp.style.borderLeftColor = '#549c4f';
-            grp.style.borderRightColor = '#142912';
-            grp.style.borderBottomColor = '#0f1f0e';
-        }
-        statusSelect.disabled = false;
-    } catch (_) {
-        setStatus('⚠️ Apply error');
-        setTimeout(() => {
-            setStatus('⚡ Apply Preset...');
-            statusSelect.disabled = false;
-        }, 1800);
-    }
-}
-
-function injectLauncherButton() {
-    if (document.getElementById('tp-rpg-mixer-btn')) return;
-
-
-    UIHelpers.injectStyles();
-
-    const selectLabelText = UIHelpers.el('span', { text: '⚡ Apply Preset...' }, {
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap'
-    });
-    const selectChevron = UIHelpers.el('span', { text: '▾' }, {
-        fontSize: '11px',
-        opacity: '0.85',
-        flexShrink: '0'
-    });
-    const selectInnerRow = UIHelpers.el('span', {}, {
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '8px',
-        width: '100%',
-        transition: 'transform 0.06s ease',
-        pointerEvents: 'none'
-    }, [selectLabelText, selectChevron]);
-
-    const presetSelect = UIHelpers.el('select', {
-        id: 'tp-rpg-preset-quick-select',
-        className: 'tp-no-shift',
-        title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
-    }, {
-        colorScheme: 'dark',
-        position: 'absolute',
-        inset: '-1px',
-        width: 'calc(100% + 2px)',
-        height: 'calc(100% + 2px)',
-        opacity: '0',
-        margin: '0',
-        padding: '0',
-        border: 'none',
-        fontFamily: 'sans-serif',
-        fontSize: '13px',
-        cursor: 'pointer',
-        zIndex: '4'
-    });
-
-    const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
-        display: 'inline-flex',
-        alignItems: 'center',
-        height: '31px',
-        minWidth: '136px',
-        maxWidth: '195px',
-        padding: '0 10px',
-        borderRadius: '4px 0 0 4px',
-        boxSizing: 'border-box',
-        fontFamily: 'sans-serif',
-        fontSize: '13px',
-        fontWeight: '600',
-        color: '#e6e9f2',
-        position: 'relative',
-        zIndex: '1'
-    }, [selectInnerRow, presetSelect]);
-
-    const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
-        display: 'inline-block',
-        transition: 'transform 0.06s ease',
-        pointerEvents: 'none'
-    });
-    const browsePresetsBtn = UIHelpers.el('button', {
-        type: 'button',
-        className: 'tp-btn',
-        title: 'Browse & apply presets visually'
-    }, {
-        color: '#ffd700',
-        borderRadius: '0 4px 4px 0',
-        marginLeft: '-1px',
-        height: '31px',
-        boxSizing: 'border-box',
-        padding: '0 10px',
-        fontSize: '13px',
-        lineHeight: '1',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        position: 'relative',
-        zIndex: '1'
-    }, [browseIconSpan]);
-    browsePresetsBtn.addEventListener('click', () => {
-        if (presetSelect.disabled) return;
-        Dialogs.openPresetsVisualPickerSubwindow(chosen => quickApplyPresetHeadless(chosen, presetSelect));
-    });
-
-    const quickPresetGroup = UIHelpers.el('div', { id: 'tp-rpg-quick-group' }, {
-        display: 'inline-flex',
-        alignItems: 'stretch',
-        height: '31px',
-        boxSizing: 'border-box',
-        borderRadius: '4px',
-        boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)'
-    }, [selectKeycapWrap, browsePresetsBtn]);
-
-    let isQuickAppliedTheme = false;
-    const applyQuickGroupTheme = isApplied => {
-        isQuickAppliedTheme = Boolean(isApplied);
-        selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
-        browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
-        selectInnerRow.style.transform = '';
-        browseIconSpan.style.transform = '';
-        const labelColor = isQuickAppliedTheme ? '#8ce68c' : '#e6e9f2';
-        selectLabelText.style.color = labelColor;
-        selectChevron.style.color = labelColor;
-    };
-
-    const setKeycapPressed = (capEl, innerEl, pressed) => {
-        if (presetSelect.disabled) return;
-        capEl.classList.toggle('tp-btn-latched', pressed);
-        capEl.style.zIndex = pressed ? '2' : '1';
-        if (pressed) {
-            capEl.style.backgroundColor = '#181a20';
-            capEl.style.backgroundImage = 'linear-gradient(155deg, #16181e 0%, #22252e 100%)';
-            capEl.style.borderTopColor = '#0c0d11';
-            capEl.style.borderLeftColor = '#0c0d11';
-            capEl.style.borderRightColor = '#687187';
-            capEl.style.borderBottomColor = '#687187';
-            capEl.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16)';
-            innerEl.style.transform = 'translate(1.5px, 1.5px)';
-        } else {
-            capEl.style.backgroundColor = '';
-            capEl.style.backgroundImage = '';
-            capEl.style.borderTopColor = '';
-            capEl.style.borderLeftColor = '';
-            capEl.style.borderRightColor = '';
-            capEl.style.borderBottomColor = '';
-            capEl.style.boxShadow = '';
-            innerEl.style.transform = '';
-        }
-    };
-
-    presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, true));
-    presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-    presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-    presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-    presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-
-    browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
-    browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-    browsePresetsBtn.addEventListener('pointerleave', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-    browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-    browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-
-    let showMinimizedInQuickSelect = false;
-
-    const populateQuickPresets = () => {
-        if (presetSelect.disabled) return;
-        const list = Storage.getPresets();
-        const meta = Storage.getPresetGroups();
-        const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
-        const samplesHidden = Storage.isSamplesHidden();
-        const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
-
-        presetSelect.innerHTML = '';
-        presetSelect.appendChild(UIHelpers.el('option', { value: '', text: '⚡ Apply Preset...' }, {
-            backgroundColor: '#1a1d24', color: '#8ce68c', fontWeight: '700'
-        }));
-
-        const renderedIndices = new Set();
-        let visibleCount = 0;
-        let minimizedGroupCount = 0;
-        let totalEligibleCount = 0;
-
-        meta.order.forEach(groupName => {
-            if (groupName === sampleGroupName && samplesHidden) return;
-            const items = list
-            .map((item, idx) => ({ item, idx }))
-            .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
-            if (!items.length) return;
-            totalEligibleCount += items.length;
-
-            const isCollapsed = Boolean(meta.collapsed?.[groupName]);
-            if (isCollapsed) {
-                minimizedGroupCount++;
-                if (!showMinimizedInQuickSelect) {
-                    items.forEach(({ idx }) => renderedIndices.add(idx));
-                    return;
-                }
-            }
-
-            const isFav = groupName === 'Favorites';
-            const groupLabel = (isFav ? '★ Favorites' : groupName) + (isCollapsed ? ' (minimized)' : '');
-            const optGroup = UIHelpers.el('optgroup', {
-                label: groupLabel
-            }, {
-                backgroundColor: '#16181f',
-                color: isFav ? '#ffd700' : '#9aa2b8',
-                fontWeight: '700'
+                const isFav = groupName === 'Favorites';
+                const groupLabel = (isFav ? '★ Favorites' : groupName) + (isCollapsed ? ' (minimized)' : '');
+                const optGroup = UIHelpers.el('optgroup', {
+                    label: groupLabel
+                }, {
+                    backgroundColor: '#16181f',
+                    color: isFav ? '#ffd700' : '#9aa2b8',
+                    fontWeight: '700'
+                });
+                items.forEach(({ item, idx }) => {
+                    renderedIndices.add(idx);
+                    visibleCount++;
+                    optGroup.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
+                        backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
+                    }));
+                });
+                presetSelect.appendChild(optGroup);
             });
-            items.forEach(({ item, idx }) => {
-                renderedIndices.add(idx);
+
+            list.forEach((item, idx) => {
+                if (renderedIndices.has(idx)) return;
+                if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
+                if (isSampleShadowed(item)) return;
+                totalEligibleCount++;
                 visibleCount++;
-                optGroup.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
+                presetSelect.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
                     backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
                 }));
             });
-            presetSelect.appendChild(optGroup);
-        });
 
-        list.forEach((item, idx) => {
-            if (renderedIndices.has(idx)) return;
-            if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
-            if (isSampleShadowed(item)) return;
-            totalEligibleCount++;
-            visibleCount++;
-            presetSelect.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
-                backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
-            }));
-        });
+            if (minimizedGroupCount > 0) {
+                const toggleText = showMinimizedInQuickSelect
+                ? '▾ Hide minimized groups'
+                : `▸ Show minimized groups (${minimizedGroupCount})`;
+                presetSelect.appendChild(UIHelpers.el('option', {
+                    value: '__toggle_minimized__',
+                    text: toggleText
+                }, {
+                    backgroundColor: '#16181f',
+                    color: '#8ecae6',
+                    fontStyle: 'italic',
+                    fontWeight: '600'
+                }));
+            }
 
-        if (minimizedGroupCount > 0) {
-            const toggleText = showMinimizedInQuickSelect
-            ? '▾ Hide minimized groups'
-            : `▸ Show minimized groups (${minimizedGroupCount})`;
-            presetSelect.appendChild(UIHelpers.el('option', {
-                value: '__toggle_minimized__',
-                text: toggleText
-            }, {
-                backgroundColor: '#16181f',
-                color: '#8ecae6',
-                fontStyle: 'italic',
-                fontWeight: '600'
-            }));
-        }
+            quickPresetGroup.style.display = (visibleCount > 0 || totalEligibleCount > 0) ? 'inline-flex' : 'none';
+        };
 
-        quickPresetGroup.style.display = (visibleCount > 0 || totalEligibleCount > 0) ? 'inline-flex' : 'none';
-    };
-
-    const getIdleLabel = () => presetSelect.dataset.activePresetName
-    ? `✓ ${presetSelect.dataset.activePresetName}`
+        const getIdleLabel = () => presetSelect.dataset.activePresetName
+        ? `✓ ${presetSelect.dataset.activePresetName}`
             : '⚡ Apply Preset...';
 
-    const origPopulate = populateQuickPresets;
-    const syncQuickSelectLabel = () => {
-        origPopulate();
-        const lbl = getIdleLabel();
-        const firstOpt = presetSelect.querySelector('option[value=""]');
-        if (firstOpt) firstOpt.textContent = lbl;
-        selectLabelText.textContent = lbl;
-    };
-    const labelObserver = new MutationObserver(() => {
-        const firstOpt = presetSelect.querySelector('option[value=""]');
-        if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
-    });
-    labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
+        const origPopulate = populateQuickPresets;
+        const syncQuickSelectLabel = () => {
+            origPopulate();
+            const lbl = getIdleLabel();
+            const firstOpt = presetSelect.querySelector('option[value=""]');
+            if (firstOpt) firstOpt.textContent = lbl;
+            selectLabelText.textContent = lbl;
+        };
+        const labelObserver = new MutationObserver(() => {
+            const firstOpt = presetSelect.querySelector('option[value=""]');
+            if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
+        });
+        labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
 
-    window.addEventListener('tp-workshop-profile-applied', e => {
-        const nextName = (e?.detail?.name || '').trim();
-        if (nextName) {
-            presetSelect.dataset.activePresetName = nextName;
-            applyQuickGroupTheme(true);
-        } else {
-            delete presetSelect.dataset.activePresetName;
-            applyQuickGroupTheme(false);
-        }
-        syncQuickSelectLabel();
-    });
-
-    try {
-        const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
-        if (cachedActive) {
-            presetSelect.dataset.activePresetName = cachedActive;
-            applyQuickGroupTheme(true);
-        }
-    } catch (_) {}
-
-    syncQuickSelectLabel();
-    const warmUpTexturesBridge = async () => {
-        const texDoc = await ImageLoader.getTexturesDoc();
-        if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-        let activeName = null;
-        const profileUrls = await ProfileSync.getProfileCustomUrls();
-        if (profileUrls.Tiles) {
-            if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
-                await Storage.loadSavedStateOrDefault();
+        window.addEventListener('tp-workshop-profile-applied', e => {
+            const nextName = (e?.detail?.name || '').trim();
+            if (nextName) {
+                presetSelect.dataset.activePresetName = nextName;
+                applyQuickGroupTheme(true);
+            } else {
+                delete presetSelect.dataset.activePresetName;
+                applyQuickGroupTheme(false);
             }
-            CanvasEngine.rebuildComposite();
-            const wsEntries = await Dialogs.gatherExportableEntries();
-            const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
-            const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
-            if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
-                const isMod = State.presetBaseline?.name
-                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
-                : State.isAnythingModified();
-                activeName = State.presetBaseline?.name
-                    ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-                : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
-            }
-        }
-        if (!activeName) {
-            activeName = await ProfileSync.detectActiveProfilePresetName();
-        }
-        if (!activeName && profileUrls.Tiles) {
-            try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
-        }
-        if (!activeName) return;
-        try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
-        presetSelect.dataset.activePresetName = activeName;
-        applyQuickGroupTheme(true);
-        const firstOpt = presetSelect.querySelector('option[value=""]');
-        if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
-    };
-
-    if (window.location.pathname.startsWith('/textures')) {
-        warmUpTexturesBridge();
-    } else if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(() => warmUpTexturesBridge(), { timeout: 1500 });
-    } else {
-        setTimeout(() => warmUpTexturesBridge(), 600);
-    }
-
-    presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
-    presetSelect.addEventListener('focus', syncQuickSelectLabel);
-    presetSelect.addEventListener('change', async () => {
-        if (presetSelect.value === '__toggle_minimized__') {
-            showMinimizedInQuickSelect = !showMinimizedInQuickSelect;
-            presetSelect.value = '';
             syncQuickSelectLabel();
-            requestAnimationFrame(() => {
-                try {
-                    if (typeof presetSelect.showPicker === 'function') presetSelect.showPicker();
-                    else presetSelect.focus();
-                } catch (_) { presetSelect.focus(); }
-            });
-            return;
+        });
+
+        try {
+            const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
+            if (cachedActive) {
+                presetSelect.dataset.activePresetName = cachedActive;
+                applyQuickGroupTheme(true);
+            }
+        } catch (_) {}
+
+        syncQuickSelectLabel();
+        const warmUpTexturesBridge = async () => {
+            const texDoc = await ImageLoader.getTexturesDoc();
+            if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+            let activeName = null;
+            const profileUrls = await ProfileSync.getProfileCustomUrls();
+            if (profileUrls.Tiles) {
+                if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                    await Storage.loadSavedStateOrDefault();
+                }
+                CanvasEngine.rebuildComposite();
+                const wsEntries = await Dialogs.gatherExportableEntries();
+                const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
+                const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
+                if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
+                    const isMod = State.presetBaseline?.name
+                    ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                    : State.isAnythingModified();
+                    activeName = State.presetBaseline?.name
+                        ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                    : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                }
+            }
+            if (!activeName) {
+                activeName = await ProfileSync.detectActiveProfilePresetName();
+            }
+            if (!activeName && profileUrls.Tiles) {
+                try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
+            }
+            if (!activeName) return;
+            try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
+            presetSelect.dataset.activePresetName = activeName;
+            applyQuickGroupTheme(true);
+            const firstOpt = presetSelect.querySelector('option[value=""]');
+            if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
+        };
+
+        if (window.location.pathname.startsWith('/textures')) {
+            warmUpTexturesBridge();
+        } else if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => warmUpTexturesBridge(), { timeout: 1500 });
+        } else {
+            setTimeout(() => warmUpTexturesBridge(), 600);
         }
-        const idx = Number(presetSelect.value);
-        const list = Storage.getPresets();
-        const chosen = Number.isInteger(idx) ? list[idx] : null;
-        presetSelect.value = '';
-        if (chosen) await quickApplyPresetHeadless(chosen, presetSelect);
-    });
 
-    const mixerBtnLabel = UIHelpers.el('span', { text: 'Texture Workshop' }, {
-        display: 'inline-block',
-        transition: 'transform 0.06s ease',
-        pointerEvents: 'none'
-    });
-    const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn' }, {
-        backgroundColor: '#2d5a27',
-        backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
-        color: '#f0f0f0',
-        borderTop: '1px solid #6cb862',
-        borderLeft: '1px solid #5ba352',
-        borderRight: '1px solid #1a3616',
-        borderBottom: '1px solid #142911',
-        borderRadius: '4px',
-        padding: '7px 14px',
-        fontFamily: 'sans-serif',
-        fontSize: '14px',
-        fontWeight: '600',
-        cursor: 'pointer',
-        outline: 'none',
-        textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
-        boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
-        transition: 'box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease',
-        whiteSpace: 'nowrap'
-    }, [mixerBtnLabel]);
-    btn.addEventListener('pointerdown', () => {
-        btn.style.backgroundColor = '#1e3d1a';
-        btn.style.backgroundImage = 'linear-gradient(155deg, #1b3817 0%, #274f22 100%)';
-        btn.style.borderTopColor = '#11210e';
-        btn.style.borderLeftColor = '#11210e';
-        btn.style.borderRightColor = '#6cb862';
-        btn.style.borderBottomColor = '#6cb862';
-        btn.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.8), inset -1px -1px 0 rgba(255, 255, 255, 0.18), 1px 1px 0 rgba(255, 255, 255, 0.14)';
-        mixerBtnLabel.style.transform = 'translate(1.5px, 1.5px)';
-    });
-    const resetLauncherBtn = () => {
-        btn.style.backgroundColor = '#2d5a27';
-        btn.style.backgroundImage = 'linear-gradient(155deg, #397032 0%, #244a1f 100%)';
-        btn.style.borderTopColor = '#6cb862';
-        btn.style.borderLeftColor = '#5ba352';
-        btn.style.borderRightColor = '#1a3616';
-        btn.style.borderBottomColor = '#142911';
-        btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
-        mixerBtnLabel.style.transform = '';
-    };
-    btn.addEventListener('pointerup', resetLauncherBtn);
-    btn.addEventListener('pointerleave', resetLauncherBtn);
-    btn.addEventListener('pointercancel', resetLauncherBtn);
-    btn.addEventListener('click', () => openMixerModal());
+        presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
+        presetSelect.addEventListener('focus', syncQuickSelectLabel);
+        presetSelect.addEventListener('change', async () => {
+            if (presetSelect.value === '__toggle_minimized__') {
+                showMinimizedInQuickSelect = !showMinimizedInQuickSelect;
+                presetSelect.value = '';
+                syncQuickSelectLabel();
+                requestAnimationFrame(() => {
+                    try {
+                        if (typeof presetSelect.showPicker === 'function') presetSelect.showPicker();
+                        else presetSelect.focus();
+                    } catch (_) { presetSelect.focus(); }
+                });
+                return;
+            }
+            const idx = Number(presetSelect.value);
+            const list = Storage.getPresets();
+            const chosen = Number.isInteger(idx) ? list[idx] : null;
+            presetSelect.value = '';
+            if (chosen) await quickApplyPresetHeadless(chosen, presetSelect);
+        });
 
-    const launcherCluster = UIHelpers.el('div', { id: 'tp-rpg-launcher-cluster' }, {
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '8px'
-    }, [quickPresetGroup, btn]);
+        const mixerBtnLabel = UIHelpers.el('span', { text: 'Texture Workshop' }, {
+            display: 'inline-block',
+            transition: 'transform 0.06s ease',
+            pointerEvents: 'none'
+        });
+        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn' }, {
+            backgroundColor: '#2d5a27',
+            backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
+            color: '#f0f0f0',
+            borderTop: '1px solid #6cb862',
+            borderLeft: '1px solid #5ba352',
+            borderRight: '1px solid #1a3616',
+            borderBottom: '1px solid #142911',
+            borderRadius: '4px',
+            padding: '7px 14px',
+            fontFamily: 'sans-serif',
+            fontSize: '14px',
+            fontWeight: '600',
+            cursor: 'pointer',
+            outline: 'none',
+            textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
+            boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
+            transition: 'box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease',
+            whiteSpace: 'nowrap'
+        }, [mixerBtnLabel]);
+        btn.addEventListener('pointerdown', () => {
+            btn.style.backgroundColor = '#1e3d1a';
+            btn.style.backgroundImage = 'linear-gradient(155deg, #1b3817 0%, #274f22 100%)';
+            btn.style.borderTopColor = '#11210e';
+            btn.style.borderLeftColor = '#11210e';
+            btn.style.borderRightColor = '#6cb862';
+            btn.style.borderBottomColor = '#6cb862';
+            btn.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.8), inset -1px -1px 0 rgba(255, 255, 255, 0.18), 1px 1px 0 rgba(255, 255, 255, 0.14)';
+            mixerBtnLabel.style.transform = 'translate(1.5px, 1.5px)';
+        });
+        const resetLauncherBtn = () => {
+            btn.style.backgroundColor = '#2d5a27';
+            btn.style.backgroundImage = 'linear-gradient(155deg, #397032 0%, #244a1f 100%)';
+            btn.style.borderTopColor = '#6cb862';
+            btn.style.borderLeftColor = '#5ba352';
+            btn.style.borderRightColor = '#1a3616';
+            btn.style.borderBottomColor = '#142911';
+            btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
+            mixerBtnLabel.style.transform = '';
+        };
+        btn.addEventListener('pointerup', resetLauncherBtn);
+        btn.addEventListener('pointerleave', resetLauncherBtn);
+        btn.addEventListener('pointercancel', resetLauncherBtn);
+        btn.addEventListener('click', () => openMixerModal());
 
-    const appRoot = document.querySelector('#root, main') || document.body;
-    const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-    .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-
-    const logOutBtn = !heading && window.location.pathname.startsWith('/profile')
-    ? Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out')
-    : null;
-
-    const releaseNotesLink = !heading && !logOutBtn
-    ? Array.from(document.querySelectorAll('nav a, header a, ul li a'))
-    .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES')
-    : null;
-    const topNavBar = releaseNotesLink
-    ? (releaseNotesLink.closest('ul') || releaseNotesLink.parentElement)
-    : null;
-
-    if (heading && heading.parentElement) {
-        const headerRow = UIHelpers.el('div', {}, {
-            display: 'flex',
-            flexWrap: 'wrap',
+        const launcherCluster = UIHelpers.el('div', { id: 'tp-rpg-launcher-cluster' }, {
+            display: 'inline-flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            width: '100%'
-        });
-        heading.parentElement.insertBefore(headerRow, heading);
-        headerRow.append(heading, launcherCluster);
-    } else if (logOutBtn && logOutBtn.parentElement) {
-        logOutBtn.parentElement.style.display = 'inline-flex';
-        logOutBtn.parentElement.style.alignItems = 'center';
-        logOutBtn.parentElement.style.gap = '8px';
-        logOutBtn.parentElement.insertBefore(launcherCluster, logOutBtn);
-    } else if (topNavBar) {
-        topNavBar.style.display = 'flex';
-        topNavBar.style.alignItems = 'center';
-        topNavBar.style.flexWrap = 'wrap';
-        topNavBar.style.width = '100%';
-        launcherCluster.style.marginLeft = 'auto';
-        topNavBar.appendChild(launcherCluster);
-    } else {
-        Object.assign(launcherCluster.style, {
-            position: 'fixed',
-            bottom: '18px',
-            right: '18px',
-            zIndex: '9998',
-            backgroundColor: 'rgba(18, 20, 26, 0.88)',
-            padding: '5px',
-            borderRadius: '6px',
-            border: '1px solid #353945',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.8)'
-        });
-        document.body.appendChild(launcherCluster);
-    }
-}
+            gap: '8px'
+        }, [quickPresetGroup, btn]);
 
-function hasTargetHeading() {
-    const path = window.location.pathname;
-    const appRoot = document.querySelector('#root, main') || document.body;
-    if (path.startsWith('/textures')) {
-        return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-            .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-    }
-    if (path.startsWith('/profile')) {
-        return Boolean(Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out'));
-    }
-    return Boolean(Array.from(document.querySelectorAll('nav a, header a, ul li a'))
-                   .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES'));
-}
+        let prewarmed = false;
+        launcherCluster.addEventListener('pointerenter', () => {
+            if (prewarmed) return;
+            prewarmed = true;
+            ImageLoader.getTexturesDoc().then(texDoc => {
+                if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+            });
+        }, { once: true });
 
-function extractPendingShareFromUrl() {
-    const hash = window.location.hash || '';
-    const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
-    if (hashMatch) {
-        const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
-        let name = null;
-        if (nameMatch) {
-            try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
+        const appRoot = document.querySelector('#root, main') || document.body;
+        const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+        .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+
+        const logOutBtn = !heading && window.location.pathname.startsWith('/profile')
+        ? Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out')
+        : null;
+
+        const releaseNotesLink = !heading && !logOutBtn
+        ? Array.from(document.querySelectorAll('nav a, header a, ul li a'))
+        .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES')
+        : null;
+        const topNavBar = releaseNotesLink
+        ? (releaseNotesLink.closest('ul') || releaseNotesLink.parentElement)
+        : null;
+
+        if (heading && heading.parentElement) {
+            const headerRow = UIHelpers.el('div', {}, {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                width: '100%'
+            });
+            heading.parentElement.insertBefore(headerRow, heading);
+            headerRow.append(heading, launcherCluster);
+        } else if (logOutBtn && logOutBtn.parentElement) {
+            logOutBtn.parentElement.style.display = 'inline-flex';
+            logOutBtn.parentElement.style.alignItems = 'center';
+            logOutBtn.parentElement.style.gap = '8px';
+            logOutBtn.parentElement.insertBefore(launcherCluster, logOutBtn);
+        } else if (topNavBar) {
+            topNavBar.style.display = 'flex';
+            topNavBar.style.alignItems = 'center';
+            topNavBar.style.flexWrap = 'wrap';
+            topNavBar.style.width = '100%';
+            launcherCluster.style.marginLeft = 'auto';
+            topNavBar.appendChild(launcherCluster);
+        } else {
+            Object.assign(launcherCluster.style, {
+                position: 'fixed',
+                bottom: '18px',
+                right: '18px',
+                zIndex: '9998',
+                backgroundColor: 'rgba(18, 20, 26, 0.88)',
+                padding: '5px',
+                borderRadius: '6px',
+                border: '1px solid #353945',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.8)'
+            });
+            document.body.appendChild(launcherCluster);
         }
-        return { code: hashMatch[1], name };
     }
-    try {
-        const params = new URLSearchParams(window.location.search);
-        const param = params.get('tpw');
-        if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
-            const name = (params.get('name') || '').trim() || null;
-            return { code: param, name };
-        }
-    } catch (_) {}
-    return null;
-}
 
-function tryBoot() {
-    if (isLiveGameRoute()) return true;
-    if (document.getElementById('tp-rpg-mixer-btn')) return true;
-    if (hasTargetHeading()) {
-        injectLauncherButton();
-        const sharedPayload = extractPendingShareFromUrl();
-        if (sharedPayload) {
-            try {
-                const cleanSearch = window.location.search
-                .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
-                .replace(/[?&]$/, '');
-                window.history.replaceState(null, '', window.location.pathname + cleanSearch);
-            } catch (_) {}
-            openMixerModal(sharedPayload);
+    function hasTargetHeading() {
+        const path = window.location.pathname;
+        const appRoot = document.querySelector('#root, main') || document.body;
+        if (path.startsWith('/textures')) {
+            return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+                .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
         }
-        return Boolean(document.getElementById('tp-rpg-mixer-btn'));
+        if (path.startsWith('/profile')) {
+            return Boolean(Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out'));
+        }
+        return Boolean(Array.from(document.querySelectorAll('nav a, header a, ul li a'))
+                       .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES'));
     }
-    return false;
-}
 
-const bootObserver = new MutationObserver(() => {
-    if (tryBoot()) bootObserver.disconnect();
-});
+    function extractPendingShareFromUrl() {
+        const hash = window.location.hash || '';
+        const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
+        if (hashMatch) {
+            const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
+            let name = null;
+            if (nameMatch) {
+                try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
+            }
+            return { code: hashMatch[1], name };
+        }
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const param = params.get('tpw');
+            if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
+                const name = (params.get('name') || '').trim() || null;
+                return { code: param, name };
+            }
+        } catch (_) {}
+        return null;
+    }
 
-window.addEventListener('hashchange', () => {
-    const sharedPayload = extractPendingShareFromUrl();
-    if (!sharedPayload) return;
-    try {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    } catch (_) {}
-    document.getElementById('tp-mixer-backdrop')?.remove();
-    openMixerModal(sharedPayload);
-});
-
-if (!tryBoot()) {
-    bootObserver.observe(document.body, { childList: true, subtree: true });
-    setTimeout(() => {
-        if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
+    function tryBoot() {
+        if (isLiveGameRoute()) return true;
+        if (document.getElementById('tp-rpg-mixer-btn')) return true;
+        if (hasTargetHeading()) {
             injectLauncherButton();
-            bootObserver.disconnect();
+            const sharedPayload = extractPendingShareFromUrl();
+            if (sharedPayload) {
+                try {
+                    const cleanSearch = window.location.search
+                    .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
+                    .replace(/[?&]$/, '');
+                    window.history.replaceState(null, '', window.location.pathname + cleanSearch);
+                } catch (_) {}
+                openMixerModal(sharedPayload);
+            }
+            return Boolean(document.getElementById('tp-rpg-mixer-btn'));
         }
-    }, 2500);
-}
+        return false;
+    }
+
+    const bootObserver = new MutationObserver(() => {
+        if (tryBoot()) bootObserver.disconnect();
+    });
+
+    window.addEventListener('hashchange', () => {
+        const sharedPayload = extractPendingShareFromUrl();
+        if (!sharedPayload) return;
+        try {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch (_) {}
+        document.getElementById('tp-mixer-backdrop')?.remove();
+        openMixerModal(sharedPayload);
+    });
+
+    if (!tryBoot()) {
+        bootObserver.observe(document.body, { childList: true, subtree: true });
+        setTimeout(() => {
+            if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
+                injectLauncherButton();
+                bootObserver.disconnect();
+            }
+        }, 2500);
+    }
 })();
