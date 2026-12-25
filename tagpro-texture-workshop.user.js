@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.1.5
+// @version      2.1.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.1.5',
+        VERSION: '2.1.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -99,6 +99,12 @@
                 name: 'Royal Velvet',
                 group: 'Samples',
                 code: 'TPB3:BcE9CsIwGAbg98tPK8VOgoM49wAiCJ5BHEScHAwx1ZD-hKQVF2-gR_Ag3sFzuLs7-Dzyvlm2xeFW_F4JjVD3UVcm6t6fgjpa03SRJSgvZ7fQlMMHo220bXNUwZFAWamOOGZzRxliY70JXmkHAmccgoaUcwaORAhIpMioZpjuEOBWnzUB2O7xfHzH6lq-J4wwSCFJMsmFEFIkDPgD'
+            },
+            {
+                sampleId: 'starfield',
+                name: 'Starfield',
+                group: 'Samples',
+                code: 'TPB3:PY2xSsNQGEa_Pze9tUXRQUEhppPg0DYUS6tS9QW0Tm7qtfaW2JImbXJjUydXN6mTDs4iOAhuvoBPIb6AzuJyJSDO5zvfyVzdvD5_fN_aecohUq3Q67pnyuBQw7oXVmgOkYplNxB-J_DFedCVjMN1vaEfMI71pF853WAc_rgdBilKRsPBxZhxrFVDldQZR6-laqMqlSBEO45U0Bdx6Amx6ahOouKwEzn_WScaeC0VlQe-CwKmjcMnTAD9JZWl8WjYzYf3O3OVACN_TUVitEw2FQwbaGAJWmvJqERlcmBVUCRoRxJtwVrBJzQgibZReEHq9gBbS6IdzOSQ4A1Ee7BOcJ8OG0RNzE-ABd0g2od5CaIjWLv4-cPHsGbpAItIP0QWjEwjw7iZzUzxHPAL'
             },
             {
                 sampleId: 'sunsetcoral',
@@ -193,6 +199,46 @@
             'splats.png': { w: 840, h: 240 },
             'gravitywell.png': { w: 40, h: 40 }
         },
+        WALL_QUADS: {
+            "1.310":[10.5,7.5],"1.410":[11,7.5],"1.110":[11,8],"1.210":[10.5,8],"1.310d":[0.5,3.5],"1.410d":[1,3.5],"1.210d":[0.5,4],
+            "1.321":[4.5,9.5],"1.421":[5,9.5],"1.121":[5,10],"1.221":[4.5,10],"1.321d":[1.5,2.5],"1.421d":[2,2.5],"1.221d":[1.5,3],
+            "1.332":[6.5,9.5],"1.432":[7,9.5],"1.132":[7,10],"1.232":[6.5,10],"1.332d":[9.5,2.5],"1.432d":[10,2.5],"1.132d":[10,3],
+            "1.343":[0.5,7.5],"1.443":[1,7.5],"1.143":[1,8],"1.243":[0.5,8],"1.343d":[10.5,3.5],"1.443d":[11,3.5],"1.143d":[11,4],
+            "1.354":[1.5,6.5],"1.454":[2,6.5],"1.154":[2,7],"1.254":[1.5,7],"1.454d":[9,1.5],"1.154d":[9,2],"1.254d":[8.5,2],
+            "1.365":[6.5,8.5],"1.465":[7,8.5],"1.165":[7,9],"1.265":[6.5,9],"1.465d":[11,1.5],"1.165d":[11,2],"1.265d":[10.5,2],
+            "1.376":[4.5,8.5],"1.476":[5,8.5],"1.176":[5,9],"1.276":[4.5,9],"1.376d":[0.5,1.5],"1.176d":[1,2],"1.276d":[0.5,2],
+            "1.307":[9.5,6.5],"1.407":[10,6.5],"1.107":[10,7],"1.207":[9.5,7],"1.307d":[2.5,1.5],"1.107d":[3,2],"1.207d":[2.5,2],
+            "1.320":[1.5,7.5],"1.420":[2,7.5],"1.220":[1.5,8],"1.320d":[10.5,0.5],"1.420d":[11,0.5],"1.220d":[10.5,1],
+            "1.331":[5.5,6.5],"1.431":[6,6.5],"1.131":[6,7],"1.231":[5.5,7],"1.331d":[5.5,0.5],"1.431d":[6,0.5],
+            "1.342":[9.5,7.5],"1.442":[10,7.5],"1.142":[10,8],"1.342d":[0.5,0.5],"1.442d":[1,0.5],"1.142d":[1,1],
+            "1.353":[4.5,5.5],"1.453":[5,5.5],"1.153":[5,6],"1.253":[4.5,6],"1.453d":[7,1.5],"1.153d":[7,2],
+            "1.464":[4,9.5],"1.164":[4,10],"1.264":[3.5,10],"1.464d":[2,3.5],"1.164d":[2,4],"1.264d":[1.5,4],
+            "1.375":[5.5,2.5],"1.475":[6,2.5],"1.175":[6,4],"1.275":[5.5,4],"1.175d":[6,3],"1.275d":[5.5,3],
+            "1.306":[7.5,9.5],"1.106":[8,10],"1.206":[7.5,10],"1.306d":[9.5,3.5],"1.106d":[10,4],"1.206d":[9.5,4],
+            "1.317":[6.5,5.5],"1.417":[7,5.5],"1.117":[7,6],"1.217":[6.5,6],"1.317d":[4.5,1.5],"1.217d":[4.5,2],
+            "1.327":[7.5,8.5],"1.427":[8,8.5],"1.101":[4,5],"1.227":[7.5,9],"1.327d":[8.5,3.5],"1.227d":[8.5,4],
+            "1.330":[8.5,7.5],"1.430":[9,7.5],"1.112":[2,0],"1.230":[8.5,8],"1.330d":[3.5,0.5],"1.430d":[4,0.5],
+            "1.341":[2.5,7.5],"1.441":[3,7.5],"1.141":[3,8],"1.223":[9.5,0],"1.341d":[7.5,0.5],"1.441d":[8,0.5],
+            "1.352":[3.5,8.5],"1.452":[4,8.5],"1.152":[4,9],"1.234":[7.5,5],"1.452d":[3,3.5],"1.152d":[3,4],
+            "1.345":[7.5,6.5],"1.463":[10,8.5],"1.163":[10,9],"1.263":[9.5,9],"1.463d":[2,0.5],"1.163d":[2,1],
+            "1.356":[6.5,7.5],"1.474":[9,9.5],"1.174":[9,10],"1.274":[8.5,10],"1.174d":[10,5],"1.274d":[9.5,5],
+            "1.305":[2.5,9.5],"1.467":[5,7.5],"1.105":[3,10],"1.205":[2.5,10],"1.105d":[2,5],"1.205d":[1.5,5],
+            "1.316":[1.5,8.5],"1.470":[4,6.5],"1.116":[2,9],"1.216":[1.5,9],"1.316d":[9.5,0.5],"1.216d":[9.5,1],
+            "1.337":[10.5,9.5],"1.437":[11,9.5],"1.102":[0,7],"1.237":[10.5,10],"1.337d":[10.5,4.5],"1.102d":[0,0],
+            "1.340":[8.5,10.5],"1.440":[9,10.5],"1.113":[6,8],"1.213":[5.5,8],"1.340d":[3.5,2.5],"1.440d":[8,2.5],
+            "1.351":[0.5,9.5],"1.451":[1,9.5],"1.151":[1,10],"1.224":[11.5,7],"1.224d":[11.5,0],"1.451d":[1,4.5],
+            "1.335":[11.5,8.5],"1.462":[0,5.5],"1.162":[0,5],"1.235":[11.5,9],"1.462d":[0,4.5],"1.162d":[0,6],
+            "1.346":[11.5,7.5],"1.473":[8,6.5],"1.173":[8,7],"1.273":[7.5,7],"1.346d":[2.5,4.5],"1.173d":[9,3],
+            "1.357":[5.5,10.5],"1.457":[6,10.5],"1.104":[6,5],"1.204":[5.5,5],"1.104d":[7,5],"1.204d":[4.5,5],
+            "1.315":[3.5,6.5],"1.460":[0,7.5],"1.115":[4,7],"1.215":[3.5,7],"1.460d":[9,4.5],"1.215d":[2.5,3],
+            "1.326":[11.5,5.5],"1.471":[0,8.5],"1.171":[0,9],"1.226":[11.5,5],"1.326d":[11.5,4.5],"1.226d":[11.5,6],
+            "1.347":[9.5,10.5],"1.447":[10,10.5],"1.103":[9,6],"1.203":[8.5,6],"1.347d":[3.5,1.5],"1.103d":[4,1],
+            "1.350":[1.5,10.5],"1.450":[2,10.5],"1.114":[3,6],"1.214":[2.5,6],"1.214d":[7.5,1],"1.450d":[8,1.5],
+            "1.325":[4.5,7.5],"1.461":[4,3.5],"1.161":[4,4],"1.225":[4.5,8],"1.225d":[8.5,5],"1.461d":[8,4.5],
+            "1.336":[7.5,3.5],"1.472":[7,7.5],"1.172":[7,8],"1.236":[7.5,4],"1.336d":[3.5,4.5],"1.172d":[3,5],
+            "1.300":[5.5,5.5],"1.400":[6,5.5],"1.100":[6,6],"1.200":[5.5,6],"1.300d":[5.5,8.5],"1.400d":[6,8.5],"1.100d":[6,10],"1.200d":[5.5,10]
+        },
+
 
         get ALL_EXTRA_ITEMS() {
             return [...this.ANIMATED_GROUPS.flatMap(g => g.items), ...this.STATIC_EXTRAS];
@@ -670,34 +716,45 @@
             return texturesFramePromise;
         }
 
-        const STUDIO_WALL_RLE = '1:15,13,1,26,2,26,2,26,2,26,1,13,2b,12,2,24,4,24,4,24,4,24,2,12,2d,11,3,22,6,22,6,22,6,22,3,11,2f,10,4,20,8,20,8,20,8,20,4,10,2h,z,5,1y,a,1y,a,1y,a,1y,5,z,2j,y,6,1w,c,1w,c,1w,c,1w,6,y,2l,x,7,1u,e,1u,e,1u,e,1u,7,x,2n,w,8,1s,g,1s,g,1s,g,1s,8,w,2p,v,9,1q,i,1q,i,1q,i,1q,9,v,2r,u,a,1o,k,1o,k,1o,k,1o,a,u,2t,t,b,1m,m,1m,m,1m,m,1m,b,t,2v,s,c,1k,o,1k,o,1k,o,1k,c,s,2x,r,d,1i,q,1i,q,1i,q,1i,d,r,2z,q,e,1g,s,1g,s,1g,s,1g,e,q,31,p,f,1e,u,1e,u,1e,u,1e,f,p,33,o,g,1c,w,1c,w,1c,w,1c,g,o,35,n,h,1a,y,1a,y,1a,y,1a,h,n,37,m,i,18,10,18,10,18,10,18,i,m,39,l,j,16,12,16,12,16,12,16,j,l,3b,k,k,14,14,14,14,14,14,14,k,k,3d,j,l,12,16,12,16,12,16,12,l,j,3f,i,m,10,18,10,18,10,18,10,m,i,3h,h,n,y,1a,y,1a,y,1a,y,n,h,3j,g,o,w,1c,w,1c,w,1c,w,o,g,3l,f,p,u,1e,u,1e,u,1e,u,p,f,3n,e,q,s,1g,s,1g,s,1g,s,q,e,3p,d,r,q,1i,q,1i,q,1i,q,r,d,3r,c,s,o,1k,o,1k,o,1k,o,s,c,3t,b,t,m,1m,m,1m,m,1m,m,t,b,3v,a,u,k,1o,k,1o,k,1o,k,u,a,3x,9,v,i,1q,i,1q,i,1q,i,v,9,3z,8,w,g,1s,g,1s,g,1s,g,w,8,41,7,x,e,1u,e,1u,e,1u,e,x,7,43,6,y,c,1w,c,1w,c,1w,c,y,6,45,5,z,a,1y,a,1y,a,1y,a,z,5,47,4,10,8,20,8,20,8,20,8,10,4,49,3,11,6,22,6,22,6,22,6,11,3,4b,2,12,4,24,4,24,4,24,4,12,2,4d,1,13,2,26,2,26,2,26,2,13,1,fj,13,b6,25,5l,2,5l,23,5l,4,5l,21,5l,6,5l,1z,5l,8,5l,1x,5l,a,5l,1v,5l,c,5l,1t,5l,e,5l,1r,5l,g,5l,1p,5l,i,5l,1n,5l,k,5l,1l,5l,m,5l,1j,5l,o,5l,1h,5l,q,5l,1f,5l,s,5l,1d,5l,u,5l,1b,5l,w,5l,19,5l,y,5l,17,5l,10,5l,15,5l,12,5l,13,5l,14,5l,11,5l,16,5l,z,5l,18,5l,x,5l,1a,5l,v,5l,1c,5l,t,5l,1e,5l,r,5l,1g,5l,p,5l,1i,5l,n,5l,1k,5l,l,5l,1m,5l,j,5l,1o,5l,h,5l,1q,5l,f,5l,1s,5l,d,5l,1u,5l,b,5l,1w,5l,9,5l,1y,5l,7,5l,20,5l,5,5l,22,5l,3,5l,24,5l,1,5l,26,b6,26,5l,1,5l,24,5l,3,5l,22,5l,5,5l,20,5l,7,5l,1y,5l,9,5l,1w,5l,b,5l,1u,5l,d,5l,1s,5l,f,5l,1q,5l,h,5l,1o,5l,j,5l,1m,5l,l,5l,1k,5l,n,5l,1i,5l,p,5l,1g,5l,r,5l,1e,5l,t,5l,1c,5l,v,5l,1a,5l,x,5l,18,5l,z,5l,16,5l,11,5l,14,5l,13,5l,12,5l,15,5l,10,5l,17,5l,y,5l,19,5l,w,5l,1b,5l,u,5l,1d,5l,s,5l,1f,5l,q,5l,1h,5l,o,5l,1j,5l,m,5l,1l,5l,k,5l,1n,5l,i,5l,1p,5l,g,5l,1r,5l,e,5l,1t,5l,c,5l,1v,5l,a,5l,1x,5l,8,5l,1z,5l,6,5l,21,5l,4,5l,23,5l,2,5l,25,b6,26,2a,13,4g,13,2a,25,2c,12,4g,12,2c,23,2e,11,4g,11,2e,21,2g,10,4g,10,2g,1z,2i,z,4g,z,2i,1x,2k,y,4g,y,2k,1v,2m,x,4g,x,2m,1t,2o,w,4g,w,2o,1r,2q,v,4g,v,2q,1p,2s,u,4g,u,2s,1n,2u,t,4g,t,2u,1l,2w,s,4g,s,2w,1j,2y,r,4g,r,2y,1h,30,q,4g,q,30,1f,32,p,4g,p,32,1d,34,o,4g,o,34,1b,36,n,4g,n,36,19,38,m,4g,m,38,17,3a,l,4g,l,3a,15,3c,k,4g,k,3c,13,3e,j,4g,j,3e,11,3g,i,4g,i,3g,z,3i,h,4g,h,3i,x,3k,g,4g,g,3k,v,3m,f,4g,f,3m,t,3o,e,4g,e,3o,r,3q,d,4g,d,3q,p,3s,c,4g,c,3s,n,3u,b,4g,b,3u,l,3w,a,4g,a,3w,j,3y,9,4g,9,3y,h,40,8,4g,8,40,f,42,7,4g,7,42,d,44,6,4g,6,44,b,46,5,4g,5,46,9,48,4,4g,4,48,7,4a,3,4g,3,4a,5,4c,2,4g,2,4c,3,4e,1,4g,1,4e,1,v4,1,4e,1,8w,2,4c,2,8w,3,4a,3,8w,4,48,4,8w,5,46,5,8w,6,44,6,8w,7,42,7,8w,8,40,8,8w,9,3y,9,8w,a,3w,a,8w,b,3u,b,8w,c,3s,c,8w,d,3q,d,8w,e,3o,e,8w,f,3m,f,8w,g,3k,g,8w,h,3i,h,8w,i,3g,i,8w,j,3e,j,8w,k,3c,k,8w,l,3a,l,8w,m,38,m,8w,n,36,n,8w,o,34,o,8w,p,32,p,8w,q,30,q,8w,r,2y,r,8w,s,2w,s,8w,t,2u,t,8w,u,2s,u,8w,v,2q,v,8w,w,2o,w,8w,x,2m,x,8w,y,2k,y,8w,z,2i,z,8w,10,2g,10,8w,11,2e,11,8w,12,2c,12,8w,13,2a,13,iw,1,26,1,13,2,4e,2,13,1,26,1,28,2,24,2,12,4,4c,4,12,2,24,2,28,3,22,3,11,6,4a,6,11,3,22,3,28,4,20,4,10,8,48,8,10,4,20,4,28,5,1y,5,z,a,46,a,z,5,1y,5,28,6,1w,6,y,c,44,c,y,6,1w,6,28,7,1u,7,x,e,42,e,x,7,1u,7,28,8,1s,8,w,g,40,g,w,8,1s,8,28,9,1q,9,v,i,3y,i,v,9,1q,9,28,a,1o,a,u,k,3w,k,u,a,1o,a,28,b,1m,b,t,m,3u,m,t,b,1m,b,28,c,1k,c,s,o,3s,o,s,c,1k,c,28,d,1i,d,r,q,3q,q,r,d,1i,d,28,e,1g,e,q,s,3o,s,q,e,1g,e,28,f,1e,f,p,u,3m,u,p,f,1e,f,28,g,1c,g,o,w,3k,w,o,g,1c,g,28,h,1a,h,n,y,3i,y,n,h,1a,h,28,i,18,i,m,10,3g,10,m,i,18,i,28,j,16,j,l,12,3e,12,l,j,16,j,28,k,14,k,k,14,3c,14,k,k,14,k,28,l,12,l,j,16,3a,16,j,l,12,l,28,m,10,m,i,18,38,18,i,m,10,m,28,n,y,n,h,1a,36,1a,h,n,y,n,28,o,w,o,g,1c,34,1c,g,o,w,o,28,p,u,p,f,1e,32,1e,f,p,u,p,28,q,s,q,e,1g,30,1g,e,q,s,q,28,r,q,r,d,1i,2y,1i,d,r,q,r,28,s,o,s,c,1k,2w,1k,c,s,o,s,28,t,m,t,b,1m,2u,1m,b,t,m,t,28,u,k,u,a,1o,2s,1o,a,u,k,u,28,v,i,v,9,1q,2q,1q,9,v,i,v,28,w,g,w,8,1s,2o,1s,8,w,g,w,28,x,e,x,7,1u,2m,1u,7,x,e,x,28,y,c,y,6,1w,2k,1w,6,y,c,y,28,z,a,z,5,1y,2i,1y,5,z,a,z,28,10,8,10,4,20,2g,20,4,10,8,10,28,11,6,11,3,22,2e,22,3,11,6,11,28,12,4,12,2,24,2c,24,2,12,4,12,28,13,2,13,1,26,2a,26,1,13,2,13,4h,26,2a,26,4g,2,29,24,2c,24,29,2,25,4,29,22,2e,22,29,4,23,6,29,20,2g,20,29,6,21,8,29,1y,2i,1y,29,8,1z,a,29,1w,2k,1w,29,a,1x,c,29,1u,2m,1u,29,c,1v,e,29,1s,2o,1s,29,e,1t,g,29,1q,2q,1q,29,g,1r,i,29,1o,2s,1o,29,i,1p,k,29,1m,2u,1m,29,k,1n,m,29,1k,2w,1k,29,m,1l,o,29,1i,2y,1i,29,o,1j,q,29,1g,30,1g,29,q,1h,s,29,1e,32,1e,29,s,1f,u,29,1c,34,1c,29,u,1d,w,29,1a,36,1a,29,w,1b,y,29,18,38,18,29,y,19,10,29,16,3a,16,29,10,17,12,29,14,3c,14,29,12,15,14,29,12,3e,12,29,14,13,16,29,10,3g,10,29,16,11,18,29,y,3i,y,29,18,z,1a,29,w,3k,w,29,1a,x,1c,29,u,3m,u,29,1c,v,1e,29,s,3o,s,29,1e,t,1g,29,q,3q,q,29,1g,r,1i,29,o,3s,o,29,1i,p,1k,29,m,3u,m,29,1k,n,1m,29,k,3w,k,29,1m,l,1o,29,i,3y,i,29,1o,j,1q,29,g,40,g,29,1q,h,1s,29,e,42,e,29,1s,f,1u,29,c,44,c,29,1u,d,1w,29,a,46,a,29,1w,b,1y,29,8,48,8,29,1y,9,20,29,6,4a,6,29,20,7,22,29,4,4c,4,29,22,5,24,29,2,4e,2,29,24,3,26,8y,26,4i,13,28,13,8z,12,13,2,13,12,91,11,12,4,12,11,93,10,11,6,11,10,95,z,10,8,10,z,97,y,z,a,z,y,99,x,y,c,y,x,9b,w,x,e,x,w,9d,v,w,g,w,v,9f,u,v,i,v,u,9h,t,u,k,u,t,9j,s,t,m,t,s,9l,r,s,o,s,r,9n,q,r,q,r,q,9p,p,q,s,q,p,9r,o,p,u,p,o,9t,n,o,w,o,n,9v,m,n,y,n,m,9x,l,m,10,m,l,9z,k,l,12,l,k,a1,j,k,14,k,j,a3,i,j,16,j,i,a5,h,i,18,i,h,a7,g,h,1a,h,g,a9,f,g,1c,g,f,ab,e,f,1e,f,e,ad,d,e,1g,e,d,af,c,d,1i,d,c,ah,b,c,1k,c,b,aj,a,b,1m,b,a,al,9,a,1o,a,9,an,8,9,1q,9,8,ap,7,8,1s,8,7,ar,6,7,1u,7,6,at,5,6,1w,6,5,av,4,5,1y,5,4,ax,3,4,20,4,3,az,2,3,22,3,2,b1,1,2,24,2,1,b4,26,5l,13,15,14,28,13,2,13,28,14,15,25,16,15,27,12,4,12,27,15,16,23,17,16,26,11,6,11,26,16,17,21,18,17,25,10,8,10,25,17,18,1z,19,18,24,z,a,z,24,18,19,1x,1a,19,23,y,c,y,23,19,1a,1v,1b,1a,22,x,e,x,22,1a,1b,1t,1c,1b,21,w,g,w,21,1b,1c,1r,1d,1c,20,v,i,v,20,1c,1d,1p,1e,1d,1z,u,k,u,1z,1d,1e,1n,1f,1e,1y,t,m,t,1y,1e,1f,1l,1g,1f,1x,s,o,s,1x,1f,1g,1j,1h,1g,1w,r,q,r,1w,1g,1h,1h,1i,1h,1v,q,s,q,1v,1h,1i,1f,1j,1i,1u,p,u,p,1u,1i,1j,1d,1k,1j,1t,o,w,o,1t,1j,1k,1b,1l,1k,1s,n,y,n,1s,1k,1l,19,1m,1l,1r,m,10,m,1r,1l,1m,17,1n,1m,1q,l,12,l,1q,1m,1n,15,1o,1n,1p,k,14,k,1p,1n,1o,13,1p,1o,1o,j,16,j,1o,1o,1p,11,1q,1p,1n,i,18,i,1n,1p,1q,z,1r,1q,1m,h,1a,h,1m,1q,1r,x,1s,1r,1l,g,1c,g,1l,1r,1s,v,1t,1s,1k,f,1e,f,1k,1s,1t,t,1u,1t,1j,e,1g,e,1j,1t,1u,r,1v,1u,1i,d,1i,d,1i,1u,1v,p,1w,1v,1h,c,1k,c,1h,1v,1w,n,1x,1w,1g,b,1m,b,1g,1w,1x,l,1y,1x,1f,a,1o,a,1f,1x,1y,j,1z,1y,1e,9,1q,9,1e,1y,1z,h,20,1z,1d,8,1s,8,1d,1z,20,f,21,20,1c,7,1u,7,1c,20,21,d,22,21,1b,6,1w,6,1b,21,22,b,23,22,1a,5,1y,5,1a,22,23,9,24,23,19,4,20,4,19,23,24,7,25,24,18,3,22,3,18,24,25,5,26,25,17,2,24,2,17,25,26,3,27,26,16,1,26,1,16,26,27,1,28,27,4i,27,4h,27,4g,27,29,1,29,26,4g,26,29,3,29,25,4g,25,29,5,29,24,4g,24,29,7,29,23,4g,23,29,9,29,22,4g,22,29,b,29,21,4g,21,29,d,29,20,4g,20,29,f,29,1z,4g,1z,29,h,29,1y,4g,1y,29,j,29,1x,4g,1x,29,l,29,1w,4g,1w,29,n,29,1v,4g,1v,29,p,29,1u,4g,1u,29,r,29,1t,4g,1t,29,t,29,1s,4g,1s,29,v,29,1r,4g,1r,29,x,29,1q,4g,1q,29,z,29,1p,4g,1p,29,11,29,1o,4g,1o,29,13,29,1n,4g,1n,29,15,29,1m,4g,1m,29,17,29,1l,4g,1l,29,19,29,1k,4g,1k,29,1b,29,1j,4g,1j,29,1d,29,1i,4g,1i,29,1f,29,1h,4g,1h,29,1h,29,1g,4g,1g,29,1j,29,1f,4g,1f,29,1l,29,1e,4g,1e,29,1n,29,1d,4g,1d,29,1p,29,1c,4g,1c,29,1r,29,1b,4g,1b,29,1t,29,1a,4g,1a,29,1v,29,19,4g,19,29,1x,29,18,4g,18,29,1z,29,17,4g,17,29,21,29,16,4g,16,29,23,29,15,4g,15,29,25,29,14,4g,14,29,27,b4,29,4f,1,26,1,4f,2b,4e,2,24,2,4e,2d,4d,3,22,3,4d,2f,4c,4,20,4,4c,2h,4b,5,1y,5,4b,2j,4a,6,1w,6,4a,2l,49,7,1u,7,49,2n,48,8,1s,8,48,2p,47,9,1q,9,47,2r,46,a,1o,a,46,2t,45,b,1m,b,45,2v,44,c,1k,c,44,2x,43,d,1i,d,43,2z,42,e,1g,e,42,31,41,f,1e,f,41,33,40,g,1c,g,40,35,3z,h,1a,h,3z,37,3y,i,18,i,3y,39,3x,j,16,j,3x,3b,3w,k,14,k,3w,3d,3v,l,12,l,3v,3f,3u,m,10,m,3u,3h,3t,n,y,n,3t,3j,3s,o,w,o,3s,3l,3r,p,u,p,3r,3n,3q,q,s,q,3q,3p,3p,r,q,r,3p,3r,3o,s,o,s,3o,3t,3n,t,m,t,3n,3v,3m,u,k,u,3m,3x,3l,v,i,v,3l,3z,3k,w,g,w,3k,41,3j,x,e,x,3j,43,3i,y,c,y,3i,45,3h,z,a,z,3h,47,3g,10,8,10,3g,49,3f,11,6,11,3f,4b,3e,12,4,12,3e,4d,3d,13,2,13,3d,27';
-        let studioAlphaMaskCache = null;
+        const STUDIO_CACHE_KEY = `tp_rpg_studio_packs_v${Config.VERSION}`;
+        const studioPackCache = new Map();
+        let studioHydratePromise = null;
 
-        function getStudioWallAlphaMask(W, H) {
-            if (studioAlphaMaskCache) return studioAlphaMaskCache;
-            const mask = new Uint8Array(W * H);
-            const [firstBitStr, runsStr] = STUDIO_WALL_RLE.split(':');
-            let bit = firstBitStr === '1' ? 255 : 0;
-            let pos = 0;
-            for (const tok of (runsStr || '').split(',')) {
-                const len = parseInt(tok, 36) || 0;
-                if (bit) mask.fill(255, pos, Math.min(mask.length, pos + len));
-                pos += len;
-                bit = bit ? 0 : 255;
+        function getCachedStudioUrls() {
+            try {
+                const raw = localStorage.getItem(STUDIO_CACHE_KEY);
+                const parsed = raw ? JSON.parse(raw) : null;
+                return (parsed && typeof parsed === 'object') ? parsed : null;
+            } catch (_) {
+                return null;
             }
-            studioAlphaMaskCache = mask;
-            return mask;
         }
 
-        const studioPackCache = new Map();
-
-        function renderStudioWallsFromRle(ctx, variant) {
+        function renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant) {
             const T = Config.TILE_SIZE;
             const W = 12 * T;
             const H = Config.ROWS * T;
             const isBevel = variant === 'bevel';
-            const isNeon = variant === 'neon';
-            const srcAlpha = getStudioWallAlphaMask(W, H);
+            const isNeonCorner = variant === 'neon_corner';
+            const isNeonVoid = variant === 'neon_void';
+            const isNeon = variant === 'neon' || isNeonCorner || isNeonVoid;
+
+            const readPixels = img => {
+                const tc = document.createElement('canvas');
+                tc.width = W;
+                tc.height = H;
+                const tctx = tc.getContext('2d', { willReadFrequently: true });
+                tctx.drawImage(img, 0, 0, W, H, 0, 0, W, H);
+                return tctx.getImageData(0, 0, W, H).data;
+            };
+
+            const classicPx = readPixels(classicImg);
+            const elecPx = readPixels(electricImg);
+
+            const isElecRimAt = (px, py) => {
+                const i = (py * W + px) * 4;
+                return elecPx[i + 3] >= 128 && (elecPx[i] + elecPx[i + 1] + elecPx[i + 2]) > 450;
+            };
 
             const outC = document.createElement('canvas');
             outC.width = W;
@@ -706,38 +763,73 @@
             const outImg = oCtx.createImageData(W, H);
             const dst = outImg.data;
 
-            const alphaAt = (x, y) => {
-                if (x < 0 || y < 0 || x >= W || y >= H) return 255;
-                return srcAlpha[y * W + x];
-            };
-
             for (let y = 0; y < H; y++) {
+                const qy0 = Math.floor(y / 20) * 20;
+                const qy = y - qy0;
                 for (let x = 0; x < W; x++) {
-                    const a = srcAlpha[y * W + x];
+                    const qx0 = Math.floor(x / 20) * 20;
+                    const qx = x - qx0;
+                    const p = y * W + x;
+                    const idx = p * 4;
+                    const a = classicPx[idx + 3];
                     if (a < 16) continue;
-                    const idx = (y * W + x) * 4;
+
+                    let isRim = isElecRimAt(x, y);
+                    if (isRim && isNeonVoid) {
+                        // Exact outer-void rim regions (Row 6 Col 1/12, Row 6-7 Cols 6-7, Row 11 Col 9 right-bottom, Row 11 Col 10 left-bottom)
+                        const isLeftOuterVoid = x >= 0 && x <= 4 && y >= 200 && y <= 239;
+                        const isRightOuterVoid = x >= 475 && x <= 479 && y >= 200 && y <= 239;
+                        const isTopOuterVoid = x >= 220 && x <= 259 && y >= 200 && y <= 204;
+                        const isBotOuterVoid = x >= 220 && x <= 259 && y >= 275 && y <= 279;
+                        const isRow11Col9RightBot = x >= 340 && x <= 359 && y >= 435 && y <= 439;
+                        const isRow11Col10LeftBot = x >= 360 && x <= 379 && y >= 435 && y <= 439;
+                        if (isLeftOuterVoid || isRightOuterVoid || isTopOuterVoid || isBotOuterVoid || isRow11Col9RightBot || isRow11Col10LeftBot) isRim = false;
+                    }
+                    if (isRim && isNeonCorner) {
+                        const isHorizBand = (qy <= 4 && !isElecRimAt(x, qy0 + 5)) || (qy >= 15 && !isElecRimAt(x, qy0 + 14));
+                        const isVertBand = (qx <= 4 && !isElecRimAt(qx0 + 5, y)) || (qx >= 15 && !isElecRimAt(qx0 + 14, y));
+
+                        if (isHorizBand) {
+                            const leftRim = isElecRimAt(qx0 + 1, y);
+                            const rightRim = isElecRimAt(qx0 + 18, y);
+                            if (leftRim && rightRim && qx >= 6 && qx <= 13) isRim = false;
+                            else if (!leftRim && rightRim && qx >= 11 && qx <= 16) isRim = false;
+                            else if (leftRim && !rightRim && qx >= 3 && qx <= 8) isRim = false;
+                        } else if (isVertBand) {
+                            const topRim = isElecRimAt(x, qy0 + 1);
+                            const botRim = isElecRimAt(x, qy0 + 18);
+                            if (topRim && botRim && qy >= 6 && qy <= 13) isRim = false;
+                            else if (!topRim && botRim && qy >= 11 && qy <= 16) isRim = false;
+                            else if (topRim && !botRim && qy >= 3 && qy <= 8) isRim = false;
+                        } else {
+                            // Option 1: Symmetrical corner chevrons (~10px) with uniform ~8px center gap on 45° slopes
+                            if ((qx + qy <= 6 || qx + qy >= 32) && Math.abs(qx - qy) <= 2) isRim = false;
+                            else if ((qx - qy <= -13 || qx - qy >= 13) && Math.abs((qx + qy) - 19) <= 2) isRim = false;
+                        }
+                    }
 
                     let r = 223, g = 56, b = 60;
-
                     if (isNeon) {
-                        const isRim = alphaAt(x - 2, y) < 128 || alphaAt(x + 2, y) < 128
-                        || alphaAt(x, y - 2) < 128 || alphaAt(x, y + 2) < 128
-                        || alphaAt(x - 2, y - 2) < 128 || alphaAt(x + 2, y + 2) < 128;
                         if (isRim) { r = 255; g = 66; b = 70; }
                         else { r = 24; g = 27; b = 34; }
                     } else if (isBevel) {
-                        const topOpen = alphaAt(x, y - 2) < 128 || alphaAt(x, y - 3) < 128;
-                        const leftOpen = alphaAt(x - 2, y) < 128 || alphaAt(x - 3, y) < 128;
-                        const botOpen = alphaAt(x, y + 2) < 128 || alphaAt(x, y + 3) < 128;
-                        const rightOpen = alphaAt(x + 2, y) < 128 || alphaAt(x + 3, y) < 128;
-
-                        if (topOpen || leftOpen) { r = 255; g = 132; b = 135; }
-                        else if (botOpen || rightOpen) { r = 122; g = 20; b = 24; }
-                        else { r = 217; g = 52; b = 56; }
-                    } else {
-                        const nearEdge = alphaAt(x - 1, y) < 128 || alphaAt(x + 1, y) < 128
-                        || alphaAt(x, y - 1) < 128 || alphaAt(x, y + 1) < 128;
-                        if (nearEdge) { r = 245; g = 88; b = 92; }
+                        // Derive 3D bevel highlights & shadows directly from Classic's hand-shaded luminance (mid-gray ~120)
+                        const lum = (classicPx[idx] + classicPx[idx + 1] + classicPx[idx + 2]) / 3;
+                        if (lum > 134) {
+                            const t = Math.min(1, (lum - 134) / 95);
+                            r = Math.round(217 + (255 - 217) * t);
+                            g = Math.round(52 + (156 - 52) * t);
+                            b = Math.round(56 + (158 - 56) * t);
+                        } else if (lum < 106) {
+                            const t = Math.min(1, (106 - lum) / 80);
+                            r = Math.round(217 + (96 - 217) * t);
+                            g = Math.round(52 + (14 - 52) * t);
+                            b = Math.round(56 + (18 - 56) * t);
+                        } else {
+                            r = 217; g = 52; b = 56;
+                        }
+                    } else if (isRim) {
+                        r = 245; g = 88; b = 92;
                     }
 
                     dst[idx] = r;
@@ -752,21 +844,10 @@
             ctx.drawImage(outC, 0, 0);
         }
 
-
-        function buildProceduralStudioPack(variant) {
-            if (studioPackCache.has(variant)) return studioPackCache.get(variant);
-
+        function drawStudioObjectsAndExtras(ctx, variant) {
             const T = Config.TILE_SIZE;
-            const c = document.createElement('canvas');
-            c.width = Config.COLS * T;
-            c.height = Config.ROWS * T;
-            const ctx = c.getContext('2d');
-            ctx.imageSmoothingEnabled = true;
-
             const isBevel = variant === 'bevel';
-            const isNeon = variant === 'neon';
-
-            renderStudioWallsFromRle(ctx, variant);
+            const isNeon = variant === 'neon' || variant === 'neon_void';
 
             const drawFloorCell = (gx, gy, baseCol, gridCol, accentCol = null) => {
                 const x = gx * T, y = gy * T;
@@ -792,6 +873,7 @@
             drawFloorCell(13, 5, '#3a351c', 'rgba(255,225,110,0.2)', 'rgba(255,225,110,0.22)');
             drawFloorCell(14, 5, '#6e1e24', 'rgba(255,110,110,0.25)');
             drawFloorCell(15, 5, '#1e386e', 'rgba(110,175,255,0.25)');
+
             const shadeCircle = (cx, cy, r, baseHex, hiHex, loHex) => {
                 if (isBevel) {
                     const g = ctx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.1, cx, cy, r);
@@ -876,7 +958,50 @@
                 ctx.globalAlpha = 1;
             });
             shadeCircle(13 * T, 10 * T, 38, '#e03c3e', '#ff9496', '#6e1114');
+        }
+        function hydrateStudioPacksFromTemplates() {
+            if (studioHydratePromise) return studioHydratePromise;
+            studioHydratePromise = (async () => {
+                const [classicImg, electricImg] = await Promise.all([
+                    loadExternalCORS('/textures/classic/tiles.png'),
+                    loadExternalCORS('/textures/electric/tiles.png')
+                ]);
+                if (!classicImg || !electricImg) return;
+                const T = Config.TILE_SIZE;
+                const cached = getCachedStudioUrls() || {};
+                for (const variant of ['flat', 'bevel', 'neon', 'neon_void']) {
+                    const packObj = studioPackCache.get(variant);
+                    if (!packObj) continue;
+                    const c = document.createElement('canvas');
+                    c.width = Config.COLS * T;
+                    c.height = Config.ROWS * T;
+                    const ctx = c.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant);
+                    drawStudioObjectsAndExtras(ctx, variant);
+                    const blob = typeof CanvasEngine !== 'undefined' ? await CanvasEngine.canvasToBlob(c) : null;
+                    const finalUrl = blob
+                    ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); })
+                    : c.toDataURL('image/png');
+                    cached[variant] = finalUrl;
+                    packObj.url = finalUrl;
+                    packObj.img.src = finalUrl;
+                    if (typeof packObj.img.decode === 'function') {
+                        try { await packObj.img.decode(); } catch (_) {}
+                    } else {
+                        await new Promise(r => { packObj.img.onload = r; packObj.img.onerror = r; });
+                    }
+                }
+                try { localStorage.setItem(STUDIO_CACHE_KEY, JSON.stringify(cached)); } catch (_) {}
+                if (typeof CanvasEngine !== 'undefined') CanvasEngine.rebuildComposite();
+            })();
+            return studioHydratePromise;
+        }
 
+        function buildProceduralStudioPack(variant) {
+            if (studioPackCache.has(variant)) return studioPackCache.get(variant);
+
+            const T = Config.TILE_SIZE;
             const makeAnimSheet = drawFrameFn => {
                 const ac = document.createElement('canvas');
                 ac.width = 5 * T;
@@ -916,8 +1041,20 @@
             });
 
             const tilesImg = new Image();
+            const c = document.createElement('canvas');
+            c.width = Config.COLS * T;
+            c.height = Config.ROWS * T;
+            drawStudioObjectsAndExtras(c.getContext('2d'), variant);
             tilesImg.src = c.toDataURL('image/png');
-            const titles = { flat: 'Studio Flat (Recolor Base)', bevel: 'Studio Bevel (Shaded Base)', neon: 'Studio Neon Rim (Dark Core)' };
+            setTimeout(() => hydrateStudioPacksFromTemplates(), 0);
+
+            const titles = {
+                flat: 'Studio Flat (Recolor Base)',
+                bevel: 'Studio Bevel (Shaded Base)',
+                neon: 'Studio Neon Rim (Dark Core)',
+                neon_void: 'Studio Neon (Void)'
+            };
+
             const packObj = {
                 name: titles[variant] || 'Studio Base',
                 slug: `studio_${variant}`,
@@ -972,7 +1109,7 @@
                 }
             });
 
-            ['flat', 'bevel', 'neon'].forEach(variant => {
+            ['flat', 'bevel', 'neon', 'neon_void'].forEach(variant => {
                 const sp = buildProceduralStudioPack(variant);
                 if (!found.has(sp.slug)) found.set(sp.slug, sp);
             });
@@ -1179,7 +1316,7 @@
             });
         }
 
-        return { getTexturesDoc, loadExternalCORS, evictExternalCache, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile, uploadBlobToHost };
+        return { getTexturesDoc, loadExternalCORS, evictExternalCache, loadPackImage, loadExtraImage, resolveExtraAssignment, discoverPacksFromPage, checkFileDimensions, loadLocalImageFile, uploadBlobToHost, hydrateStudioPacksFromTemplates };
     })();
 
     // =========================================================================
@@ -1888,8 +2025,8 @@
                         arr.push(flat);
                     } else if (State.isCellCustom(idx)) {
                         const meta = State.recolorMeta[`cell:${key}`];
-                        const srcRef = meta ? serializeSourceRef(meta.source) : '__local_unhosted__';
-                        if (!meta || srcRef === '__local_unhosted__') {
+                        const srcRef = meta ? serializeSourceRef(meta.source) : null;
+                        if (!meta || !srcRef || srcRef === '__local_unhosted__') {
                             unhostedFiles.push('tiles.png');
                         } else {
                             const p = meta.params || {};
@@ -2288,7 +2425,169 @@
             return `TPB3:${bytesToBase64Url(recompressed || out)}`;
         }
 
-        return { encode, decode, withEmbeddedName, hostLocalAssetsForSharing, isImgurUrl, findImgurUrls, mirrorImgurAssetsToCatbox };
+        const inFlightPresetUpgrades = new Map();
+        const isNonCatboxHostUrl = val => typeof val === 'string' && /^https?:\/\/(?:(?:i\.)?imgur\.com|iili\.io)\//i.test(val);
+
+        async function upgradePresetLinksToCatbox(presetName, onStatus = null) {
+            if (typeof GM_xmlhttpRequest !== 'function' || !presetName) return { ok: false };
+            const key = presetName.toLowerCase();
+            if (inFlightPresetUpgrades.has(key)) return inFlightPresetUpgrades.get(key);
+
+            const task = (async () => {
+                const list = Storage.getPresets();
+                const idx = list.findIndex(p => !p.sampleId && p.name.toLowerCase() === key);
+                if (idx < 0) return { ok: true, upgraded: false };
+                const preset = list[idx];
+
+                const decoded = await decode(preset.code);
+                if (!decoded.ok) return { ok: false };
+                const { data } = decoded;
+
+                const urlsToMirror = new Set();
+                if (isNonCatboxHostUrl(preset.customTilesUrl)) urlsToMirror.add(preset.customTilesUrl);
+                if (isNonCatboxHostUrl(data.u)) urlsToMirror.add(data.u);
+                const scanTok = tok => {
+                    if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        const u = tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                        if (isNonCatboxHostUrl(u)) urlsToMirror.add(u);
+                    }
+                };
+                Object.values(data.be || {}).forEach(scanTok);
+                Object.values(data.e || {}).forEach(scanTok);
+                (data.rc || []).forEach(g => scanTok(g?.src));
+                Object.values(data.re || {}).forEach(s => scanTok(s?.src));
+
+                if (urlsToMirror.size === 0) return { ok: true, upgraded: false };
+
+                const mapUrl = new Map();
+                let step = 0;
+                for (const oldUrl of urlsToMirror) {
+                    step++;
+                    if (onStatus) onStatus(`Mirroring ${step}/${urlsToMirror.size} to Catbox...`);
+                    const img = await ImageLoader.loadExternalCORS(oldUrl);
+                    if (!img) continue;
+                    const c = document.createElement('canvas');
+                    c.width = img.naturalWidth || img.width;
+                    c.height = img.naturalHeight || img.height;
+                    c.getContext('2d').drawImage(img, 0, 0);
+                    const hash = await Storage.computeCanvasHash(c);
+                    let cbUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                    if (!cbUrl || isNonCatboxHostUrl(cbUrl)) {
+                        const blob = await CanvasEngine.canvasToBlob(c);
+                        if (!blob) continue;
+                        const isTiles = c.width === Config.COLS * Config.TILE_SIZE && c.height === Config.ROWS * Config.TILE_SIZE;
+                        const up = await ImageLoader.uploadBlobToHost(blob, isTiles ? 'tiles.png' : 'custom-extra.png');
+                        if (!up.ok) continue;
+                        cbUrl = up.url;
+                        if (hash) Storage.saveCachedUrlForHash(hash, cbUrl);
+                    }
+                    mapUrl.set(oldUrl, cbUrl);
+                    Storage.removeCachedUrl(oldUrl);
+                }
+
+                if (mapUrl.size === 0) return { ok: false };
+
+                // Rewrite all matched URLs inside the raw compressed TPB3 string table (supports v3, v4, and v5)
+                const rewriteShareCodeUrls = async rawCode => {
+                    const cleaned = (rawCode || '').trim();
+                    if (!cleaned.startsWith('TPB3:')) return cleaned;
+                    const bytes = await inflateBytes(base64UrlToBytes(cleaned.slice(5)));
+                    if (!bytes || (bytes[0] !== 3 && bytes[0] !== 4 && bytes[0] !== 5)) return cleaned;
+                    const ver = bytes[0];
+                    let pos = 1;
+                    if (ver === 5) {
+                        const h = bytes[1];
+                        pos = 2 + ((h & 0x80) ? Math.ceil(((h & 0x7f) * 6) / 8) : (h & 0x7f));
+                    } else if (ver === 4) {
+                        pos = 3 + (bytes[1] | (bytes[2] << 8));
+                    }
+                    const isV3 = ver === 3;
+                    const strCount = isV3 ? (bytes[pos] | (bytes[pos + 1] << 8)) : bytes[pos];
+                    pos += isV3 ? 2 : 1;
+                    const prefixBytes = bytes.slice(0, pos - (isV3 ? 2 : 1));
+                    const entries = [];
+                    const kindToTag = { 2: 'cb:', 4: 'im:', 6: 'fi:' };
+                    const kindToExtraTag = { 3: 'cb:', 5: 'im:', 7: 'fi:' };
+                    const dec = new TextDecoder();
+                    const enc = new TextEncoder();
+                    for (let i = 0; i < strCount; i++) {
+                        const kind = bytes[pos++];
+                        if (kind === 0) {
+                            entries.push({ kind: 0, payload: null });
+                        } else {
+                            const sl = bytes[pos] | (bytes[pos + 1] << 8);
+                            pos += 2;
+                            const rawStr = dec.decode(bytes.subarray(pos, pos + sl));
+                            pos += sl;
+                            let fullUrl = null;
+                            if (!isV3 && kindToTag[kind]) fullUrl = expandUrl(kindToTag[kind] + rawStr);
+                            else if (!isV3 && kindToExtraTag[kind]) fullUrl = expandUrl(kindToExtraTag[kind] + rawStr);
+                            else if (rawStr.startsWith(Config.CUSTOM_EXTRA_PREFIX)) fullUrl = rawStr.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                            else if (/^https?:\/\//i.test(rawStr)) fullUrl = rawStr;
+
+                            if (fullUrl && mapUrl.has(fullUrl)) {
+                                const newShort = shortenUrl(mapUrl.get(fullUrl));
+                                const isExtra = (!isV3 && Boolean(kindToExtraTag[kind])) || rawStr.startsWith(Config.CUSTOM_EXTRA_PREFIX);
+                                if (!isV3 && newShort.startsWith('cb:')) {
+                                    entries.push({ kind: isExtra ? 3 : 2, payload: enc.encode(newShort.slice(3)) });
+                                } else {
+                                    entries.push({ kind: 1, payload: enc.encode((isExtra ? Config.CUSTOM_EXTRA_PREFIX : '') + newShort) });
+                                }
+                            } else {
+                                entries.push({ kind, payload: enc.encode(rawStr) });
+                            }
+                        }
+                    }
+                    const tail = bytes.subarray(pos);
+                    const out = [];
+                    for (let i = 0; i < prefixBytes.length; i++) out.push(prefixBytes[i]);
+                    if (isV3) out.push(entries.length & 0xff, (entries.length >> 8) & 0xff);
+                    else out.push(entries.length);
+                    for (const ent of entries) {
+                        out.push(ent.kind);
+                        if (ent.kind !== 0) {
+                            out.push(ent.payload.length & 0xff, (ent.payload.length >> 8) & 0xff);
+                            for (let j = 0; j < ent.payload.length; j++) out.push(ent.payload[j]);
+                        }
+                    }
+                    for (let i = 0; i < tail.length; i++) out.push(tail[i]);
+                    const rawOut = new Uint8Array(out);
+                    const comp = await deflateBytes(rawOut);
+                    return 'TPB3:' + bytesToBase64Url(comp || rawOut);
+                };
+
+                const freshList = Storage.getPresets();
+                const freshIdx = freshList.findIndex(p => !p.sampleId && p.name.toLowerCase() === key);
+                if (freshIdx < 0) return { ok: true, upgraded: false };
+                const target = freshList[freshIdx];
+                const prevCode = target.code;
+                const prevTilesUrl = target.customTilesUrl;
+
+                if (target.customTilesUrl && mapUrl.has(target.customTilesUrl)) {
+                    target.customTilesUrl = mapUrl.get(target.customTilesUrl);
+                    delete target.noCustomUrl;
+                }
+                target.code = await rewriteShareCodeUrls(target.code);
+                if (target.customTilesUrl) {
+                    target.code = await withEmbeddedName(target.code, target.name, target.customTilesUrl);
+                }
+                const didChange = target.code !== prevCode || target.customTilesUrl !== prevTilesUrl;
+                if (didChange) {
+                    Storage.setPresets(freshList);
+                    for (const [oldU, newU] of mapUrl.entries()) {
+                        await Storage.upgradeMatchingPresetWithUrl(newU, oldU);
+                    }
+                }
+                return { ok: true, upgraded: didChange, name: target.name };
+            })().finally(() => {
+                inFlightPresetUpgrades.delete(key);
+            });
+
+            inFlightPresetUpgrades.set(key, task);
+            return task;
+        }
+
+        return { encode, decode, withEmbeddedName, hostLocalAssetsForSharing, isImgurUrl, findImgurUrls, mirrorImgurAssetsToCatbox, upgradePresetLinksToCatbox };
     })();
 
     // =========================================================================
@@ -3182,11 +3481,16 @@
             return mask;
         }
 
-        function applyTileOverlay(targetCtx, width, height, { mode = 'none', color = '#ffffff', colors = null, alphas = null, widths = null, dashes = null, alpha = 28, thickness = 1, outline = false } = {}) {
+        function applyTileOverlay(targetCtx, width, height, { mode = 'none', color = '#ffffff', colors = null, alphas = null, widths = null, dashes = null, alpha = 28, thickness = 1, outline = false, minX = 0, minY = 0, wallMaskImg = null } = {}) {
             const mask = parseOverlayMask(mode);
             if (!mask) return;
             const T = Config.TILE_SIZE;
             const mid = T / 2;
+
+            const ovCanvas = document.createElement('canvas');
+            ovCanvas.width = width;
+            ovCanvas.height = height;
+            const ovCtx = ovCanvas.getContext('2d');
             const fallbackAlpha = Math.min(1, Math.max(0, Number(alpha) / 100));
             const fallbackLw = Math.max(0.5, Math.min(4, Number(thickness) || 1));
             const fallbackCol = color || '#ffffff';
@@ -3243,66 +3547,106 @@
                 ctx.moveTo(x + mid, y); ctx.lineTo(x + T, y + T);
             };
 
-            targetCtx.save();
-            targetCtx.lineCap = 'butt';
-            targetCtx.lineJoin = 'miter';
+            ovCtx.save();
+            ovCtx.lineCap = 'butt';
+            ovCtx.lineJoin = 'miter';
+
+            const drawOnOv = (id, traceFn, tx, ty) => {
+                const a = getAlpha(id);
+                if (a <= 0) return;
+                const lw = getLw(id);
+                const strokeCol = getCol(id);
+                const dashArr = getDashPattern(id, lw);
+                ovCtx.setLineDash(dashArr);
+                ovCtx.lineDashOffset = 0;
+                if (outline) {
+                    ovCtx.beginPath();
+                    traceFn(ovCtx, tx, ty, lw);
+                    ovCtx.strokeStyle = '#000000';
+                    ovCtx.globalAlpha = a * 0.75;
+                    ovCtx.lineWidth = lw + 2;
+                    ovCtx.stroke();
+                }
+                ovCtx.beginPath();
+                traceFn(ovCtx, tx, ty, lw);
+                ovCtx.strokeStyle = strokeCol;
+                ovCtx.globalAlpha = a;
+                ovCtx.lineWidth = lw;
+                ovCtx.stroke();
+                ovCtx.setLineDash([]);
+            };
 
             for (let ty = 0; ty < height; ty += T) {
+                const gy = minY + Math.round(ty / T);
                 for (let tx = 0; tx < width; tx += T) {
-                    targetCtx.save();
-                    targetCtx.beginPath();
-                    targetCtx.rect(tx, ty, T, T);
-                    targetCtx.clip();
+                    const gx = minX + Math.round(tx / T);
+                    ovCtx.save();
+                    ovCtx.beginPath();
+                    ovCtx.rect(tx, ty, T, T);
+                    ovCtx.clip();
 
                     if (mask & 1) {
-                        strokePass('grid', (ctx, x, y, lw) => {
+                        drawOnOv('grid', (ctx, x, y, lw) => {
                             const inset = lw / 2;
                             ctx.rect(x + inset, y + inset, T - lw, T - lw);
                         }, tx, ty);
                     }
                     if (mask & 2) {
-                        strokePass('cross', (ctx, x, y) => {
+                        drawOnOv('cross', (ctx, x, y) => {
                             ctx.moveTo(x + mid, y); ctx.lineTo(x + mid, y + T);
                             ctx.moveTo(x, y + mid); ctx.lineTo(x + T, y + mid);
                         }, tx, ty);
                     }
                     if (mask & 4) {
-                        strokePass('diag', (ctx, x, y) => {
+                        drawOnOv('diag', (ctx, x, y) => {
                             ctx.moveTo(x, y); ctx.lineTo(x + T, y + T);
                             ctx.moveTo(x + T, y); ctx.lineTo(x, y + T);
                         }, tx, ty);
                     }
                     if (mask & 16) {
-                        strokePass('deg30', traceContinuous30, tx, ty);
+                        drawOnOv('deg30', traceContinuous30, tx, ty);
                     }
                     if (mask & 8) {
                         const a = getAlpha('dots');
                         if (a > 0) {
                             const r = Math.max(1, getLw('dots'));
-                            const corners = [[tx + r, ty + r], [tx + T - r, ty + r], [tx + r, ty + T - r], [tx + T - r, ty + T - r]];
+                            const corners = Array.of(
+                                Array.of(tx + r, ty + r),
+                                Array.of(tx + T - r, ty + r),
+                                Array.of(tx + r, ty + T - r),
+                                Array.of(tx + T - r, ty + T - r)
+                            );
                             if (outline) {
-                                targetCtx.globalAlpha = a * 0.75;
-                                targetCtx.fillStyle = '#000000';
+                                ovCtx.globalAlpha = a * 0.75;
+                                ovCtx.fillStyle = '#000000';
                                 corners.forEach(([cx, cy]) => {
-                                    targetCtx.beginPath();
-                                    targetCtx.arc(cx, cy, r + 1, 0, Math.PI * 2);
-                                    targetCtx.fill();
+                                    ovCtx.beginPath();
+                                    ovCtx.arc(cx, cy, r + 1, 0, Math.PI * 2);
+                                    ovCtx.fill();
                                 });
                             }
-                            targetCtx.globalAlpha = a;
-                            targetCtx.fillStyle = getCol('dots');
+                            ovCtx.globalAlpha = a;
+                            ovCtx.fillStyle = getCol('dots');
                             corners.forEach(([cx, cy]) => {
-                                targetCtx.beginPath();
-                                targetCtx.arc(cx, cy, r, 0, Math.PI * 2);
-                                targetCtx.fill();
+                                ovCtx.beginPath();
+                                ovCtx.arc(cx, cy, r, 0, Math.PI * 2);
+                                ovCtx.fill();
                             });
                         }
                     }
 
-                    targetCtx.restore();
+                    // Clip wall tiles (gx < 12) strictly to Classic's physical wall alpha so sightlines never bleed into play area
+                    if (wallMaskImg && gx < 12) {
+                        ovCtx.globalCompositeOperation = 'destination-in';
+                        ovCtx.globalAlpha = 1;
+                        ovCtx.drawImage(wallMaskImg, gx * T, gy * T, T, T, tx, ty, T, T);
+                    }
+
+                    ovCtx.restore();
                 }
             }
-            targetCtx.restore();
+            ovCtx.restore();
+            targetCtx.drawImage(ovCanvas, 0, 0);
         }
 
         function strokePerimeter(ctx, cells) {
@@ -3618,9 +3962,15 @@
                 if (typeof bucket.source === 'string') {
                     srcImg = await ImageLoader.loadExternalCORS(bucket.source);
                 } else if (typeof bucket.source === 'number' && State.packs[bucket.source]) {
+                    if (State.packs[bucket.source].slug?.startsWith('studio_')) {
+                        await ImageLoader.hydrateStudioPacksFromTemplates();
+                    }
                     srcImg = await ImageLoader.loadPackImage(State.packs[bucket.source]);
                 }
                 if (!srcImg && State.basePack) {
+                    if (State.basePack.slug?.startsWith('studio_')) {
+                        await ImageLoader.hydrateStudioPacksFromTemplates();
+                    }
                     srcImg = await ImageLoader.loadPackImage(State.basePack);
                 }
                 if (!srcImg) continue;
@@ -3652,6 +4002,7 @@
                     filtered.height = bh;
                     applyColorFilterToCanvas(cropCanvas, filtered.getContext('2d'), bw, bh, opts);
                     if (params.overlayMode && params.overlayMode !== 'none') {
+                        const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
                         applyTileOverlay(filtered.getContext('2d'), bw, bh, {
                             mode: params.overlayMode,
                             color: params.overlayColor || '#ffffff',
@@ -3661,7 +4012,10 @@
                             widths: params.overlayWidths || null,
                             dashes: params.overlayDashes || null,
                             thickness: params.overlayThickness !== undefined ? Number(params.overlayThickness) : 1,
-                            outline: Boolean(params.overlayOutline)
+                            outline: Boolean(params.overlayOutline),
+                            minX: box.minX,
+                            minY: box.minY,
+                            wallMaskImg
                         });
                     }
                     if (params.circleMask) {
@@ -3823,47 +4177,7 @@
             [1,  1,   1,   1,   1,   1,   1,   1,   1,   1,   1,   1,  1]
         ];
 
-        // Exact 208 wall quadrant [x, y] coordinates from tagpro.tiles (px = x*40, py = y*40)
-        const WALL_QUADS = {
-            "1.310":[10.5,7.5],"1.410":[11,7.5],"1.110":[11,8],"1.210":[10.5,8],"1.310d":[0.5,3.5],"1.410d":[1,3.5],"1.210d":[0.5,4],
-            "1.321":[4.5,9.5],"1.421":[5,9.5],"1.121":[5,10],"1.221":[4.5,10],"1.321d":[1.5,2.5],"1.421d":[2,2.5],"1.221d":[1.5,3],
-            "1.332":[6.5,9.5],"1.432":[7,9.5],"1.132":[7,10],"1.232":[6.5,10],"1.332d":[9.5,2.5],"1.432d":[10,2.5],"1.132d":[10,3],
-            "1.343":[0.5,7.5],"1.443":[1,7.5],"1.143":[1,8],"1.243":[0.5,8],"1.343d":[10.5,3.5],"1.443d":[11,3.5],"1.143d":[11,4],
-            "1.354":[1.5,6.5],"1.454":[2,6.5],"1.154":[2,7],"1.254":[1.5,7],"1.454d":[9,1.5],"1.154d":[9,2],"1.254d":[8.5,2],
-            "1.365":[6.5,8.5],"1.465":[7,8.5],"1.165":[7,9],"1.265":[6.5,9],"1.465d":[11,1.5],"1.165d":[11,2],"1.265d":[10.5,2],
-            "1.376":[4.5,8.5],"1.476":[5,8.5],"1.176":[5,9],"1.276":[4.5,9],"1.376d":[0.5,1.5],"1.176d":[1,2],"1.276d":[0.5,2],
-            "1.307":[9.5,6.5],"1.407":[10,6.5],"1.107":[10,7],"1.207":[9.5,7],"1.307d":[2.5,1.5],"1.107d":[3,2],"1.207d":[2.5,2],
-            "1.320":[1.5,7.5],"1.420":[2,7.5],"1.220":[1.5,8],"1.320d":[10.5,0.5],"1.420d":[11,0.5],"1.220d":[10.5,1],
-            "1.331":[5.5,6.5],"1.431":[6,6.5],"1.131":[6,7],"1.231":[5.5,7],"1.331d":[5.5,0.5],"1.431d":[6,0.5],
-            "1.342":[9.5,7.5],"1.442":[10,7.5],"1.142":[10,8],"1.342d":[0.5,0.5],"1.442d":[1,0.5],"1.142d":[1,1],
-            "1.353":[4.5,5.5],"1.453":[5,5.5],"1.153":[5,6],"1.253":[4.5,6],"1.453d":[7,1.5],"1.153d":[7,2],
-            "1.464":[4,9.5],"1.164":[4,10],"1.264":[3.5,10],"1.464d":[2,3.5],"1.164d":[2,4],"1.264d":[1.5,4],
-            "1.375":[5.5,2.5],"1.475":[6,2.5],"1.175":[6,4],"1.275":[5.5,4],"1.175d":[6,3],"1.275d":[5.5,3],
-            "1.306":[7.5,9.5],"1.106":[8,10],"1.206":[7.5,10],"1.306d":[9.5,3.5],"1.106d":[10,4],"1.206d":[9.5,4],
-            "1.317":[6.5,5.5],"1.417":[7,5.5],"1.117":[7,6],"1.217":[6.5,6],"1.317d":[4.5,1.5],"1.217d":[4.5,2],
-            "1.327":[7.5,8.5],"1.427":[8,8.5],"1.101":[4,5],"1.227":[7.5,9],"1.327d":[8.5,3.5],"1.227d":[8.5,4],
-            "1.330":[8.5,7.5],"1.430":[9,7.5],"1.112":[2,0],"1.230":[8.5,8],"1.330d":[3.5,0.5],"1.430d":[4,0.5],
-            "1.341":[2.5,7.5],"1.441":[3,7.5],"1.141":[3,8],"1.223":[9.5,0],"1.341d":[7.5,0.5],"1.441d":[8,0.5],
-            "1.352":[3.5,8.5],"1.452":[4,8.5],"1.152":[4,9],"1.234":[7.5,5],"1.452d":[3,3.5],"1.152d":[3,4],
-            "1.345":[7.5,6.5],"1.463":[10,8.5],"1.163":[10,9],"1.263":[9.5,9],"1.463d":[2,0.5],"1.163d":[2,1],
-            "1.356":[6.5,7.5],"1.474":[9,9.5],"1.174":[9,10],"1.274":[8.5,10],"1.174d":[10,5],"1.274d":[9.5,5],
-            "1.305":[2.5,9.5],"1.467":[5,7.5],"1.105":[3,10],"1.205":[2.5,10],"1.105d":[2,5],"1.205d":[1.5,5],
-            "1.316":[1.5,8.5],"1.470":[4,6.5],"1.116":[2,9],"1.216":[1.5,9],"1.316d":[9.5,0.5],"1.216d":[9.5,1],
-            "1.337":[10.5,9.5],"1.437":[11,9.5],"1.102":[0,7],"1.237":[10.5,10],"1.337d":[10.5,4.5],"1.102d":[0,0],
-            "1.340":[8.5,10.5],"1.440":[9,10.5],"1.113":[6,8],"1.213":[5.5,8],"1.340d":[3.5,2.5],"1.440d":[8,2.5],
-            "1.351":[0.5,9.5],"1.451":[1,9.5],"1.151":[1,10],"1.224":[11.5,7],"1.224d":[11.5,0],"1.451d":[1,4.5],
-            "1.335":[11.5,8.5],"1.462":[0,5.5],"1.162":[0,5],"1.235":[11.5,9],"1.462d":[0,4.5],"1.162d":[0,6],
-            "1.346":[11.5,7.5],"1.473":[8,6.5],"1.173":[8,7],"1.273":[7.5,7],"1.346d":[2.5,4.5],"1.173d":[9,3],
-            "1.357":[5.5,10.5],"1.457":[6,10.5],"1.104":[6,5],"1.204":[5.5,5],"1.104d":[7,5],"1.204d":[4.5,5],
-            "1.315":[3.5,6.5],"1.460":[0,7.5],"1.115":[4,7],"1.215":[3.5,7],"1.460d":[9,4.5],"1.215d":[2.5,3],
-            "1.326":[11.5,5.5],"1.471":[0,8.5],"1.171":[0,9],"1.226":[11.5,5],"1.326d":[11.5,4.5],"1.226d":[11.5,6],
-            "1.347":[9.5,10.5],"1.447":[10,10.5],"1.103":[9,6],"1.203":[8.5,6],"1.347d":[3.5,1.5],"1.103d":[4,1],
-            "1.350":[1.5,10.5],"1.450":[2,10.5],"1.114":[3,6],"1.214":[2.5,6],"1.214d":[7.5,1],"1.450d":[8,1.5],
-            "1.325":[4.5,7.5],"1.461":[4,3.5],"1.161":[4,4],"1.225":[4.5,8],"1.225d":[8.5,5],"1.461d":[8,4.5],
-            "1.336":[7.5,3.5],"1.472":[7,7.5],"1.172":[7,8],"1.236":[7.5,4],"1.336d":[3.5,4.5],"1.172d":[3,5],
-            "1.300":[5.5,5.5],"1.400":[6,5.5],"1.100":[6,6],"1.200":[5.5,6],"1.300d":[5.5,8.5],"1.400d":[6,8.5],"1.100d":[6,10],"1.200d":[5.5,10]
-        };
-
+        const WALL_QUADS = Config.WALL_QUADS;
         const COMPUTED_WALL_MAP = (() => {
             const cols = GRID_W, rows = GRID_H;
             const grid = [];
@@ -6637,10 +6951,10 @@
 
             for (const item of Config.ALL_EXTRA_ITEMS) {
                 const rawVal = State.extraAssignments[item.file] ?? null;
-                const isLocal = State.isLocalDataUrl(rawVal);
                 const resolved = await ImageLoader.resolveExtraAssignment(item.file);
                 const img = resolved.img || await ImageLoader.loadExternalCORS(`/images/${item.file}`);
                 if (!img) continue;
+                const isLocal = State.isLocalDataUrl(rawVal) || State.isLocalDataUrl(img.src);
 
                 const hash = isLocal ? await getCanvasHashFromImage(img) : null;
                 const cachedExtraUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
@@ -7946,6 +8260,9 @@
 
             State.basePackIndex = targetBaseIdx;
             try { localStorage.removeItem(Config.RESET_PREFS_KEY); } catch (_) {}
+            if (State.basePack?.slug?.startsWith('studio_')) {
+                await ImageLoader.hydrateStudioPacksFromTemplates();
+            }
             await ImageLoader.loadPackImage(State.basePack);
 
             for (let y = 0; y < Config.ROWS; y++) {
@@ -8043,8 +8360,10 @@
                         srcVal = data.u;
                     } else if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
-                    } else if (slugToIdx.has(group.src)) {
+                    } else if (group.src && slugToIdx.has(group.src)) {
                         srcVal = slugToIdx.get(group.src);
+                    } else if (!group.src && targetBaseIdx >= 0) {
+                        srcVal = targetBaseIdx;
                     } else {
                         warnings.push(`Skipped recolored tiles from missing pack "${group.src}".`);
                         continue;
@@ -9272,7 +9591,16 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1', backgroundColor: '#3a1a1a', borderColor: '#8a3232' });
                             overwriteBtn.addEventListener('click', () => savePresetByName(item.name, false, item.group || 'General'));
 
-                            const persistUpgradedPresetCode = async () => {
+                            const persistUpgradedPresetCode = async (showSpinnerBtn = null) => {
+                                if (!item.sampleId) {
+                                    if (showSpinnerBtn) showSpinnerBtn.textContent = '⏳';
+                                    await ShareCodec.upgradePresetLinksToCatbox(item.name);
+                                    const latest = Storage.getPresets().find(p => !p.sampleId && p.name === item.name);
+                                    if (latest) {
+                                        item.code = latest.code;
+                                        item.customTilesUrl = latest.customTilesUrl;
+                                    }
+                                }
                                 if (item.sampleId || !item.customTilesUrl) return item.code;
                                 const upgraded = await ShareCodec.withEmbeddedName(item.code, item.name, item.customTilesUrl);
                                 if (upgraded !== item.code) {
@@ -9291,13 +9619,15 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1' });
                             cpBtn.addEventListener('click', async () => {
                                 try {
-                                    const baseCode = await persistUpgradedPresetCode();
+                                    const baseCode = await persistUpgradedPresetCode(cpBtn);
                                     const codeToCopy = await ShareCodec.withEmbeddedName(baseCode, includeNameInLink ? item.name : '', item.customTilesUrl);
                                     await navigator.clipboard.writeText(codeToCopy);
                                     cpBtn.textContent = '✓';
                                     cpBtn.style.color = '#8ce68c';
                                     setTimeout(() => { cpBtn.textContent = '📋'; cpBtn.style.color = ''; }, 1200);
-                                } catch (_) {}
+                                } catch (_) {
+                                    cpBtn.textContent = '📋';
+                                }
                             });
 
                             const linkBtn = el('button', {
@@ -9305,13 +9635,15 @@
                             }, { padding: '3px 6px', fontSize: '11px', lineHeight: '1', color: '#8ecae6' });
                             linkBtn.addEventListener('click', async () => {
                                 try {
-                                    const baseCode = await persistUpgradedPresetCode();
+                                    const baseCode = await persistUpgradedPresetCode(linkBtn);
                                     const url = await buildShareUrl(baseCode, item.name, item.customTilesUrl);
                                     await navigator.clipboard.writeText(url);
                                     linkBtn.textContent = '✓';
                                     linkBtn.style.color = '#8ce68c';
                                     setTimeout(() => { linkBtn.textContent = '🔗'; linkBtn.style.color = '#8ecae6'; }, 1200);
-                                } catch (_) {}
+                                } catch (_) {
+                                    linkBtn.textContent = '🔗';
+                                }
                             });
 
                             let armedDelete = false;
@@ -9555,6 +9887,28 @@
             renderBinBar();
             renderPresetList();
 
+            // Silently mirror any non-Catbox preset links in the background without delaying instant copy
+            (async () => {
+                const userPresets = Storage.getPresets().filter(p => !p.sampleId);
+                let upgradedCount = 0;
+                for (const p of userPresets) {
+                    if (!dialog.isConnected) break;
+                    const res = await ShareCodec.upgradePresetLinksToCatbox(p.name);
+                    if (res?.upgraded) upgradedCount++;
+                }
+                if (upgradedCount > 0 && dialog.isConnected) {
+                    renderPresetList();
+                    statusMsg.style.display = 'block';
+                    statusMsg.style.color = '#8ce68c';
+                    statusMsg.textContent = `✓ Upgraded ${upgradedCount} preset${upgradedCount === 1 ? '' : 's'} to Catbox links.`;
+                    setTimeout(() => {
+                        if (dialog.isConnected && statusMsg.textContent.startsWith('✓ Upgraded')) {
+                            statusMsg.style.display = 'none';
+                        }
+                    }, 3000);
+                }
+            })();
+
             const presetsDeckPlate = el('div', { className: 'tp-metal-grain' }, {
                 position: 'relative',
                 display: 'flex',
@@ -9671,7 +10025,12 @@
                 });
             }, { root: grid, rootMargin: '120px' });
 
-            State.packs.forEach((pack, idx) => {
+            const orderedCellPacks = [
+                ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => x.pack.slug?.startsWith('studio_')),
+                ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => !x.pack.slug?.startsWith('studio_'))
+            ];
+
+            orderedCellPacks.forEach(({ pack, idx }) => {
                 const isSelected = targetCells.every(([x, y]) => State.cellAssignments[`${x},${y}`] === idx);
                 const holder = el('div', { className: 'tp-preview-holder' }, {
                     minHeight: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -9850,92 +10209,117 @@
             grid.appendChild(customCard);
             cardEntries.push({ el: customCard, nameLower: 'custom url local file png import', available: true });
 
-            State.packs.forEach((pack, idx) => {
+            observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const card = entry.target;
+                    observer.unobserve(card);
+
+                    const pack = State.packs[Number(card.dataset.packIdx)];
+                    const holder = card.querySelector('.tp-preview-holder');
+                    Promise.all(targetItems.map(it => ImageLoader.loadExtraImage(pack, it.file))).then(imgs => {
+                        if (!imgs.some(Boolean)) {
+                            card.style.display = 'none';
+                            const entryObj = cardEntries.find(x => x.el === card);
+                            if (entryObj) entryObj.available = false;
+                            updateFilter();
+                            return;
+                        }
+                        if (isStaticExtra) {
+                            const img = imgs[0];
+                            const isSplats = targetItems[0].file === 'splats.png';
+                            if (isSingleScope && isSplats) {
+                                const halfH = Math.floor(img.naturalHeight / 2);
+                                const sy = scope === 'cooldown' ? halfH : 0;
+                                const crop = document.createElement('canvas');
+                                crop.width = img.naturalWidth;
+                                crop.height = halfH;
+                                crop.getContext('2d').drawImage(img, 0, sy, img.naturalWidth, halfH, 0, 0, img.naturalWidth, halfH);
+                                Object.assign(crop.style, {
+                                    width: '154px', height: '24px', imageRendering: 'pixelated',
+                                    border: '1px solid #444', background: '#1e1e1e'
+                                });
+                                holder.appendChild(crop);
+                            } else {
+                                holder.appendChild(el('img', { src: img.src }, {
+                                    width: isSplats ? '154px' : '48px', height: '48px', imageRendering: 'pixelated',
+                                    border: '1px solid #444', background: '#1e1e1e'
+                                }));
+                            }
+                            return;
+                        }
+                        const row = el('div', {}, { display: 'flex', gap: '6px', justifyContent: 'center' });
+                        targetItems.forEach((it, i) => {
+                            const img = imgs[i];
+                            const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                            if (!img) {
+                                col.appendChild(el('div', { text: '—' }, {
+                                    width: '62px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#666'
+                                }));
+                            } else {
+                                const rowChildren = [];
+                                if (!isSingleScope || scope === 'active') {
+                                    const active = el('div', { className: 'tp-mixer-anim-active' }, { width: '30px', height: '30px' });
+                                    setSafeBgUrl(active, img.src);
+                                    rowChildren.push(active);
+                                }
+                                if (!isSingleScope || scope === 'cooldown') {
+                                    const inactive = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '30px', height: '30px' });
+                                    setSafeBgUrl(inactive, img.src);
+                                    rowChildren.push(inactive);
+                                }
+                                col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, rowChildren));
+                            }
+                            if (targetItems.length > 1) col.appendChild(el('span', { text: it.short }, { fontSize: '10px', color: '#aaa' }));
+                            row.appendChild(col);
+                        });
+                        holder.appendChild(row);
+                    });
+                });
+            }, { root: grid, rootMargin: '120px' });
+
+            const orderedExtraPacks = [
+                ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => x.pack.slug?.startsWith('studio_')),
+                ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => !x.pack.slug?.startsWith('studio_'))
+            ];
+
+            orderedExtraPacks.forEach(({ pack, idx }) => {
                 if (pack.slug === Config.CUSTOM_SLUG) return;
                 const isSelected = !isSingleScope && targetItems.every(it => State.extraAssignments[it.file] === idx);
-                const row = el('div', { className: 'tp-extra-row' }, {
-                    display: 'flex', gap: '6px', justifyContent: 'center', alignItems: 'center', minHeight: '48px'
+                const holder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center'
                 });
-                const nameEl = el('div', { text: pack.name }, {
-                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
-                });
-                const itemCard = el('div', {
+                const item = el('div', {
                     className: `tp-picker-card${isSelected ? ' is-selected' : ''}`,
                     'data-pack-idx': String(idx)
-                }, { display: 'none' }, [row, nameEl]);
+                }, {}, [
+                    holder,
+                    el('div', { text: pack.name }, {
+                        fontSize: '12px', fontWeight: '600', textAlign: 'center', color: isSelected ? '#8ce68c' : '#ddd'
+                    })
+                ]);
 
-                const entryRef = { el: itemCard, nameLower: pack.name.toLowerCase(), available: false };
-                grid.appendChild(itemCard);
-                cardEntries.push(entryRef);
-
-                Promise.all(targetItems.map(it => ImageLoader.loadExtraImage(pack, it.file))).then(imgs => {
-                    if (!imgs[0]) {
-                        itemCard.remove();
-                        updateFilter();
-                        return;
-                    }
-                    entryRef.available = true;
-                    if (isSplatsScope) {
-                        const halfH = Math.floor(imgs[0].naturalHeight / 2);
-                        const sy = scope === 'cooldown' ? halfH : 0;
-                        const crop = document.createElement('canvas');
-                        crop.width = imgs[0].naturalWidth;
-                        crop.height = halfH;
-                        crop.getContext('2d').drawImage(imgs[0], 0, sy, imgs[0].naturalWidth, halfH, 0, 0, imgs[0].naturalWidth, halfH);
-                        Object.assign(crop.style, { height: '24px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated' });
-                        row.appendChild(crop);
-                    } else if (isStaticExtra) {
-                        row.appendChild(el('img', { src: imgs[0].src }, {
-                            height: '46px', width: 'auto', maxWidth: '160px', imageRendering: 'pixelated'
-                        }));
-                    } else if (isSingleScope) {
-                        const url = imgs[0]?.src || '';
-                        const cls = scope === 'cooldown' ? 'tp-mixer-anim-inactive' : 'tp-mixer-anim-active';
-                        const singleDiv = el('div', { className: cls }, {
-                            width: '48px', height: '48px', backgroundColor: url ? 'transparent' : '#222'
-                        });
-                        setSafeBgUrl(singleDiv, url);
-                        row.appendChild(singleDiv);
+                item.addEventListener('click', async () => {
+                    if (isSingleScope) {
+                        const newImg = await ImageLoader.loadExtraImage(pack, targetItems[0].file);
+                        await applyScopedExtraSwap(targetItems[0].file, newImg);
                     } else {
-                        const size = targetItems.length > 1 ? '32px' : '48px';
-                        targetItems.forEach((it, i) => {
-                            const url = imgs[i]?.src || '';
-                            const activeDiv = el('div', { className: 'tp-mixer-anim-active' }, {
-                                width: size, height: size, backgroundColor: url ? 'transparent' : '#222'
-                            });
-                            const inactiveDiv = el('div', { className: 'tp-mixer-anim-inactive' }, {
-                                width: size, height: size, backgroundColor: url ? 'transparent' : '#222'
-                            });
-                            setSafeBgUrl(activeDiv, url);
-                            setSafeBgUrl(inactiveDiv, url);
-                            row.appendChild(el('div', {}, { display: 'flex', gap: '2px' }, [activeDiv, inactiveDiv]));
-                        });
+                        await Promise.all(targetItems.map(async it => {
+                            const img = await ImageLoader.loadExtraImage(pack, it.file);
+                            State.extraAssignments[it.file] = img ? idx : null;
+                        }));
                     }
-
-                    itemCard.addEventListener('click', async () => {
-                        if (isSingleScope && imgs[0]) {
-                            await applyScopedExtraSwap(targetItems[0].file, imgs[0]);
-                        } else {
-                            targetItems.forEach((it, i) => {
-                                if (imgs[i]) State.extraAssignments[it.file] = idx;
-                            });
-                        }
-                        onSelectCallback();
-                        close('select');
-                    });
-                    updateFilter();
+                    onSelectCallback();
+                    close('select');
                 });
+
+                grid.appendChild(item);
+                observer.observe(item);
+                cardEntries.push({ el: item, nameLower: pack.name.toLowerCase(), available: true });
             });
 
             searchInput.addEventListener('input', updateFilter);
-            const legacyNote = targetItems.find(it => it.legacyNote)?.legacyNote;
-            if (legacyNote) {
-                dialog.append(el('div', { text: `ℹ️ ${legacyNote}` }, {
-                    fontSize: '11px', color: '#ffd166', backgroundColor: '#2b2414',
-                    border: '1px solid #6e5620', borderRadius: '4px', padding: '6px 9px', lineHeight: '1.35'
-                }));
-            }
-
             dialog.append(grid, emptyMsg);
             searchInput.focus();
         }
@@ -9954,10 +10338,11 @@
                         ctx.drawImage(tilesImg, 13 * T, 4 * T, T, T, col * T, r * T, T, T);
                     }
                 }
-                const wallSpots = [, [1, 0, 2, 0],
-                      , [1, 1, 0, 7],
-                      , [1, 2, 6, 10]
-                ];
+                const wallSpots = Array.of(
+                    Array.of(0, 0, 1, 0), Array.of(1, 0, 2, 0),
+                    Array.of(0, 1, 0, 8), Array.of(1, 1, 0, 7),
+                    Array.of(0, 2, 5, 10), Array.of(1, 2, 6, 10)
+                );
                 wallSpots.forEach(([dx, dy, sx, sy]) => {
                     ctx.drawImage(tilesImg, sx * T, sy * T, T, T, dx * T, dy * T, T, T);
                 });
@@ -10012,86 +10397,7 @@
                     }
                 }
 
-                const expandP = (p = {}) => ({
-                    hue: Number(p.h) || 0,
-                    sat: p.s !== undefined ? Number(p.s) : 100,
-                    bright: p.b !== undefined ? Number(p.b) : 100,
-                    contrast: p.c !== undefined ? Number(p.c) : 100,
-                    tintEnabled: Boolean(p.te),
-                    tintColor: p.tc || '#00e5ff',
-                    tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
-                    circleMask: Boolean(p.cm),
-                    circleRadius: p.cr !== undefined ? Number(p.cr) : 19,
-                    overlayMode: p.om || 'none',
-                    overlayOutline: Boolean(p.oo),
-                    overlayColor: p.oc || '#8c96a8',
-                    overlayColors: p.ocs ? { ...p.ocs } : null,
-                    overlayAlpha: p.oa !== undefined ? Number(p.oa) : 38,
-                    overlayAlphas: p.oas ? { ...p.oas } : null,
-                    overlayWidths: p.ows ? { ...p.ows } : null,
-                    overlayDashes: p.ods ? { ...p.ods } : null,
-                    overlayThickness: p.ot !== undefined ? Number(p.ot) : 1
-                });
-                const resolveSrc = tok => {
-                    if (tok === null) return null;
-                    if (tok === Config.CUSTOM_SLUG && data.u) return data.u;
-                    if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
-                    return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
-                };
-
-                const cellItems = [];
-                if (Array.isArray(data.rc)) {
-                    for (const grp of data.rc) {
-                        const srcVal = resolveSrc(grp?.src);
-                        if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
-                        const params = expandP(grp.p);
-                        grp.cells.forEach(flat => {
-                            const x = flat % Config.COLS;
-                            const y = Math.floor(flat / Config.COLS);
-                            if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
-                                cellItems.push({ x, y, source: srcVal, params });
-                            }
-                        });
-                    }
-                }
-                const extraItems = [];
-                if (data.re && typeof data.re === 'object') {
-                    for (const [file, spec] of Object.entries(data.re)) {
-                        if (file !== 'portal.png' && file !== 'speedpad.png') continue;
-                        const srcVal = resolveSrc(spec?.src);
-                        if (srcVal === undefined) continue;
-                        extraItems.push({
-                            file,
-                            source: srcVal,
-                            activeParams: expandP(spec.ap || spec.p || {}),
-                            cooldownParams: expandP(spec.cp || spec.p || {})
-                        });
-                    }
-                }
-
-                const bakedExtraUrls = new Map();
-                if (cellItems.length > 0 || extraItems.length > 0) {
-                    const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({ cellItems, extraItems });
-                    const cellsByUrl = new Map();
-                    bakedCells.forEach(bc => {
-                        let arr = cellsByUrl.get(bc.dataUrl);
-                        if (!arr) { arr = []; cellsByUrl.set(bc.dataUrl, arr); }
-                        arr.push([bc.x, bc.y]);
-                    });
-                    for (const [dataUrl, coords] of cellsByUrl.entries()) {
-                        const bImg = await ImageLoader.loadExternalCORS(dataUrl);
-                        if (!bImg) continue;
-                        const box = CanvasEngine.getBoundingBox(coords);
-                        coords.forEach(([x, y]) => {
-                            sCtx.clearRect(x * T, y * T, T, T);
-                            sCtx.drawImage(bImg, (x - box.minX) * T, (y - box.minY) * T, T, T, x * T, y * T, T, T);
-                        });
-                    }
-                    for (const be of bakedExtras) bakedExtraUrls.set(be.file, be.dataUrl);
-                }
-
                 const getExtra = async file => {
-                    if (bakedExtraUrls.has(file)) return ImageLoader.loadExternalCORS(bakedExtraUrls.get(file));
                     const tok = (data.e && file in data.e) ? data.e[file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[file] : data.b);
                     if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         return ImageLoader.loadExternalCORS(tok.slice(Config.CUSTOM_EXTRA_PREFIX.length));
@@ -10153,168 +10459,7 @@
             const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
             const samplesHidden = Storage.isSamplesHidden();
             const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
-
-            const groupSections = [];
-
-            if (State.packs.length) {
-                const topCards = [];
-                const profileUrls = await ProfileSync.getProfileCustomUrls();
-                const profTilesUrl = profileUrls.Tiles || '/textures/classic/tiles.png';
-                const profPortalUrl = profileUrls.Portal || '/images/portal.png';
-                const profBoostUrl = profileUrls.Speedpad || '/images/speedpad.png';
-
-                // 1. Active In-Game (TagPro Profile) — non-clickable display
-                const profSlugMatch = profTilesUrl.match(/\/textures\/([^/]+)\//i)?.[1]?.toLowerCase();
-                const profMatchedPack = profSlugMatch ? State.packs.find(p => p.slug === profSlugMatch) : null;
-                const profMatchedPreset = list.find(p => p.customTilesUrl && p.customTilesUrl === profTilesUrl);
-                const profLabel = profMatchedPreset?.name || profMatchedPack?.name || (profileUrls.Tiles ? 'Custom Profile Pack' : 'Classic (Default)');
-
-                const profHolder = el('div', { className: 'tp-preview-holder' }, {
-                    minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                });
-                const profBadge = el('div', { text: 'ACTIVE IN-GAME' }, {
-                    fontSize: '9px', fontWeight: '800', letterSpacing: '0.6px', color: '#8ce68c',
-                    backgroundColor: '#162b1a', border: '1px solid #3c6e44', borderRadius: '3px', padding: '1px 6px'
-                });
-                const profNameEl = el('div', { text: profLabel }, {
-                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: '#8ce68c'
-                });
-                const profCard = el('div', {
-                    className: 'tp-picker-card',
-                    title: 'Currently active in your TagPro profile (what you will use in-game if you do not switch)'
-                }, {
-                    cursor: 'default',
-                    borderStyle: 'dashed',
-                    borderColor: '#487850',
-                    backgroundColor: '#131f16',
-                    transform: 'none',
-                    boxShadow: 'none'
-                }, [profBadge, profHolder, profNameEl]);
-
-                Promise.all([
-                    ImageLoader.loadExternalCORS(profTilesUrl),
-                    ImageLoader.loadExternalCORS(profPortalUrl),
-                    ImageLoader.loadExternalCORS(profBoostUrl)
-                ]).then(([tImg, pImg, bImg]) => {
-                    if (!tImg) return;
-                    const T = Config.TILE_SIZE;
-                    const c = document.createElement('canvas');
-                    c.width = 5 * T;
-                    c.height = 3 * T;
-                    const ctx = c.getContext('2d');
-                    ctx.imageSmoothingEnabled = false;
-                    for (let r = 0; r < 3; r++) {
-                        for (let col = 0; col < 5; col++) ctx.drawImage(tImg, 13 * T, 4 * T, T, T, col * T, r * T, T, T);
-                    }
-                    [[0, 0, 1, 0], [1, 0, 2, 0], [0, 1, 0, 8], [1, 1, 0, 7], [0, 2, 5, 10], [1, 2, 6, 10]].forEach(([dx, dy, sx, sy]) => {
-                        ctx.drawImage(tImg, sx * T, sy * T, T, T, dx * T, dy * T, T, T);
-                    });
-                    ctx.drawImage(tImg, 14 * T, 0 * T, T, T, 2 * T, 0 * T, T, T);
-                    ctx.drawImage(tImg, 15 * T, 0 * T, T, T, 3 * T, 0 * T, T, T);
-                    ctx.drawImage(tImg, 12 * T, 0 * T, T, T, 4 * T, 0 * T, T, T);
-                    ctx.drawImage(tImg, 14 * T, 1 * T, T, T, 2 * T, 1 * T, T, T);
-                    ctx.drawImage(tImg, 15 * T, 1 * T, T, T, 3 * T, 1 * T, T, T);
-                    ctx.drawImage(tImg, 12 * T, 4 * T, T, T, 4 * T, 1 * T, T, T);
-                    if (bImg) ctx.drawImage(bImg, 0, 0, T, T, 1 * T, 2 * T, T, T);
-                    if (pImg) ctx.drawImage(pImg, 0, 0, T, T, 2 * T, 2 * T, T, T);
-                    ctx.drawImage(tImg, 14 * T, 3 * T, T, T, 3 * T, 2 * T, T, T);
-                    ctx.drawImage(tImg, 14 * T, 5 * T, T, T, 4 * T, 2 * T, T, T);
-                    Object.assign(c.style, {
-                        display: 'block', width: '170px', height: '102px',
-                        border: '1px solid #3a3a3a', borderRadius: '4px', imageRendering: 'pixelated'
-                    });
-                    profHolder.appendChild(c);
-                });
-
-                topCards.push({ el: profCard, nameLower: `active in-game profile ${profLabel.toLowerCase()}` });
-
-                // 2. Current Workshop Mix — clickable if different from Active In-Game Profile!
-                const currentCode = await ShareCodec.encode();
-                const isModified = State.presetBaseline?.name
-                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
-                : State.isAnythingModified();
-                const currentTitle = State.presetBaseline?.name
-                ? (isModified ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-                : (isModified ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Workshop Mix'));
-
-                CanvasEngine.rebuildComposite();
-                const wsEntries = await gatherExportableEntries();
-                const wsTilesEntry = wsEntries.find(e => e.filename === 'tiles.png');
-                const wsTilesUrl = wsTilesEntry?.resolvedUrl || wsTilesEntry?.fallbackUrl || '';
-                const differsFromProfile = Boolean(
-                    wsTilesEntry?.needsUpload
-                    || (wsTilesUrl && wsTilesUrl !== profTilesUrl)
-                    || wsEntries.some(e => e.filename !== 'tiles.png' && (e.needsUpload || (e.resolvedUrl || '') !== (profileUrls[e.formLabel] || '')))
-                );
-                if (!differsFromProfile && profLabel === 'Custom Profile Pack' && currentTitle) {
-                    profNameEl.textContent = currentTitle;
-                }
-
-                const curHolder = el('div', { className: 'tp-preview-holder' }, {
-                    minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
-                });
-                const curBadge = el('div', {
-                    text: differsFromProfile ? 'WORKSHOP • CLICK TO APPLY' : 'WORKSHOP (MATCHES PROFILE)'
-                }, {
-                    fontSize: '9px', fontWeight: '800', letterSpacing: '0.5px',
-                    color: differsFromProfile ? '#80f6ff' : '#9aa2b8',
-                    backgroundColor: differsFromProfile ? '#132830' : '#1e212a',
-                    border: `1px solid ${differsFromProfile ? '#2b6777' : '#3a3e4a'}`,
-                    borderRadius: '3px', padding: '1px 6px'
-                });
-                const curNameEl = el('div', { text: currentTitle }, {
-                    fontSize: '12px', fontWeight: '600', textAlign: 'center',
-                    color: differsFromProfile ? '#80f6ff' : '#bbb'
-                });
-                const curCard = el('div', {
-                    className: 'tp-picker-card',
-                    title: differsFromProfile
-                    ? `Click to apply "${currentTitle}" from Texture Workshop to your TagPro profile`
-                        : 'Workshop mix already matches your active TagPro profile'
-                }, differsFromProfile ? {
-                    borderColor: '#4ea8b8',
-                    backgroundColor: '#132229'
-                } : {
-                    cursor: 'default',
-                    borderStyle: 'dashed',
-                    borderColor: '#3c404c',
-                    backgroundColor: '#171920',
-                    transform: 'none',
-                    boxShadow: 'none'
-                }, [curBadge, curHolder, curNameEl]);
-
-                if (differsFromProfile) {
-                    curCard.addEventListener('click', async () => {
-                        close('select');
-                        await onSelectPreset({ name: currentTitle, code: currentCode });
-                    });
-                }
-
-                renderPresetMiniPreview(currentCode, State.basePack?.url).then(canvasEl => {
-                    if (!differsFromProfile) {
-                        canvasEl.style.filter = 'grayscale(0.85) brightness(0.62)';
-                        canvasEl.style.opacity = '0.75';
-                    }
-                    curHolder.appendChild(canvasEl);
-                });
-
-                topCards.push({ el: curCard, nameLower: `workshop current ${currentTitle.toLowerCase()}` });
-
-                const topGrid = el('div', {}, {
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
-                    gap: '10px'
-                }, topCards.map(x => x.el));
-
-                const topHeader = el('div', { text: 'Current Status' }, {
-                    fontSize: '11.5px', fontWeight: '700', color: '#80f6ff',
-                    borderBottom: '1px solid #2e323d', paddingBottom: '4px', marginBottom: '6px'
-                });
-
-                const topSection = el('div', {}, { display: 'flex', flexDirection: 'column' }, [topHeader, topGrid]);
-                scrollBody.appendChild(topSection);
-                groupSections.push({ sectionWrap: topSection, cards: topCards });
-            }
+            const groupSections = new Array();
 
             observer = new IntersectionObserver(entries => {
                 entries.forEach(entry => {
@@ -10350,7 +10495,7 @@
                     gap: '10px'
                 });
 
-                const cards = [];
+                const cards = new Array();
                 items.forEach(({ item, idx }) => {
                     const holder = el('div', { className: 'tp-preview-holder' }, {
                         minHeight: '102px', display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -10476,7 +10621,7 @@
                     titleNode.style.color = isStampToggleOn ? '#7ee87e' : '#ffd700';
                 }
                 dialog.style.borderColor = isStampToggleOn ? '#4c8c44' : '#d4af37';
-                grid.querySelectorAll('.tp-picker-card').forEach(c => {
+                grid.querySelectorAll('.tp-picker-card, [data-studio-quad="true"]').forEach(c => {
                     c.style.cursor = isStampToggleOn ? STAMP_CURSOR_CSS : '';
                 });
                 if (stampToggleBtn) {
@@ -10582,7 +10727,173 @@
                 });
             }, { root: grid, rootMargin: '120px' });
 
+            const studioPackEntries = [];
+            const standardPackEntries = [];
             State.packs.forEach((pack, idx) => {
+                if (pack.slug?.startsWith('studio_')) studioPackEntries.push({ pack, idx });
+                else standardPackEntries.push({ pack, idx });
+            });
+
+            const launchStampFromNode = (sourceEl, e, pack, idx) => {
+                const rect = sourceEl.getBoundingClientRect();
+                const cx = e.clientX;
+                const cy = e.clientY;
+                const ox = Math.max(0, Math.min(rect.width, cx - rect.left));
+                const oy = Math.max(0, Math.min(rect.height, cy - rect.top));
+
+                const flyer = sourceEl.cloneNode(true);
+                const origCanvas = sourceEl.querySelector('canvas');
+                const clonedCanvas = flyer.querySelector('canvas');
+                if (origCanvas && clonedCanvas) {
+                    clonedCanvas.getContext('2d')?.drawImage(origCanvas, 0, 0);
+                }
+                Object.assign(flyer.style, {
+                    position: 'fixed',
+                    left: `${rect.left}px`,
+                    top: `${rect.top}px`,
+                    width: `${rect.width}px`,
+                    height: `${rect.height}px`,
+                    margin: '0',
+                    boxSizing: 'border-box',
+                    border: '2px solid #7ee87e',
+                    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)',
+                    zIndex: '10008',
+                    transformOrigin: `${ox}px ${oy}px`
+                    });
+                document.body.appendChild(flyer);
+                flyer.classList.add('tp-dialog-shrinking');
+                document.body.classList.add('tp-stamp-cursor-lock');
+
+                close('stamp');
+                onEnterStampMode({ kind: 'pack', name: pack.name, packIdx: idx });
+
+                setTimeout(() => {
+                    flyer.remove();
+                    const ring = el('div', { className: 'tp-stamp-pop-ring' }, { left: `${cx}px`, top: `${cy}px` });
+                    document.body.appendChild(ring);
+                    setTimeout(() => {
+                        ring.remove();
+                        document.body.classList.remove('tp-stamp-cursor-lock');
+                    }, 340);
+                }, 250);
+            };
+
+            if (studioPackEntries.length > 0) {
+                const anyStudioSelected = studioPackEntries.some(({ idx }) => idx === State.basePackIndex && !State.presetBaseline);
+                const quadGrid = el('div', {}, {
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, 1fr)',
+                    gap: '4px',
+                    width: '170px',
+                    height: '102px',
+                    boxSizing: 'border-box'
+                });
+                const quadFooter = el('div', { text: 'Studio Recolor Bases' }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center',
+                    color: anyStudioSelected ? '#8ce68c' : '#80f6ff'
+                });
+                const quadCard = el('div', {
+                    className: `tp-picker-card${anyStudioSelected ? ' is-selected' : ''}`
+                    }, {
+                    borderColor: anyStudioSelected ? '#5cb85c' : '#2b5866',
+                    backgroundColor: anyStudioSelected ? '#253323' : '#131d22'
+                }, [quadGrid, quadFooter]);
+
+                const shortTags = {
+                    studio_flat: 'Flat',
+                    studio_bevel: 'Bevel',
+                    studio_neon: 'Neon Rim',
+                    studio_neon_void: 'Void'
+                };
+
+                studioPackEntries.forEach(({ pack, idx }) => {
+                    const isThisSelected = idx === State.basePackIndex && !State.presetBaseline;
+                    const cell = el('div', {
+                        'data-studio-quad': 'true',
+                        title: `${pack.name} • Click to select${onEnterStampMode ? ' • Right-click to clone' : ''}`
+                        }, {
+                        position: 'relative',
+                        borderRadius: '3px',
+                        border: `1px solid ${isThisSelected ? '#7ee87e' : '#354852'}`,
+                        backgroundColor: '#121212',
+                        overflow: 'hidden',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: isStampToggleOn ? STAMP_CURSOR_CSS : 'pointer',
+                        transition: 'border-color 0.12s ease, transform 0.1s ease'
+                    });
+
+                    const tagBadge = el('span', { text: shortTags[pack.slug] || pack.name }, {
+                        position: 'absolute',
+                        bottom: '2px',
+                        left: '2px',
+                        right: '2px',
+                        textAlign: 'center',
+                        fontSize: '9px',
+                        fontWeight: '700',
+                        lineHeight: '1.15',
+                        color: isThisSelected ? '#8ce68c' : '#e2f4f8',
+                        backgroundColor: 'rgba(10, 14, 18, 0.82)',
+                        borderRadius: '2px',
+                        padding: '1px 2px',
+                        pointerEvents: 'none'
+                    });
+
+                    Promise.all([
+                        ImageLoader.loadPackImage(pack),
+                        ImageLoader.loadExtraImage(pack, 'portal.png'),
+                        ImageLoader.loadExtraImage(pack, 'speedpad.png')
+                    ]).then(([tilesImg, portalImg, boostImg]) => {
+                        if (!tilesImg) return;
+                        const mini = renderBaseMiniPreview(tilesImg, portalImg, boostImg);
+                        Object.assign(mini.style, {
+                            width: '100%',
+                            height: '100%',
+                            border: 'none',
+                            borderRadius: '0',
+                            objectFit: 'cover'
+                        });
+                        cell.insertBefore(mini, tagBadge);
+                    });
+
+                    cell.addEventListener('mouseenter', () => {
+                        cell.style.borderColor = '#ffd700';
+                        quadFooter.textContent = pack.name;
+                        quadFooter.style.color = '#ffd700';
+                    });
+                    cell.addEventListener('mouseleave', () => {
+                        cell.style.borderColor = isThisSelected ? '#7ee87e' : '#354852';
+                        quadFooter.textContent = 'Studio Recolor Bases';
+                        quadFooter.style.color = anyStudioSelected ? '#8ce68c' : '#80f6ff';
+                    });
+                    cell.addEventListener('click', async e => {
+                        e.stopPropagation();
+                        if (isStampToggleOn && onEnterStampMode) {
+                            launchStampFromNode(cell, e, pack, idx);
+                            return;
+                        }
+                        close('select');
+                        await onSelectPack(idx);
+                    });
+                    if (onEnterStampMode) {
+                        cell.addEventListener('contextmenu', e => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            launchStampFromNode(cell, e, pack, idx);
+                        });
+                    }
+
+                    cell.appendChild(tagBadge);
+                    quadGrid.appendChild(cell);
+                });
+
+                grid.appendChild(quadCard);
+                const allStudioSearch = studioPackEntries.map(x => x.pack.name.toLowerCase()).join(' ') + ' studio recolor base';
+                cardEntries.push({ el: quadCard, nameLower: allStudioSearch });
+            }
+
+            standardPackEntries.forEach(({ pack, idx }) => {
                 const isSelected = idx === State.basePackIndex && !State.presetBaseline;
                 const isCustomBase = pack.slug === Config.CUSTOM_SLUG;
                 const holder = el('div', { className: 'tp-preview-holder' }, {
@@ -10601,68 +10912,22 @@
                     'data-pack-idx': String(idx)
                 }, { cursor: isStampToggleOn ? STAMP_CURSOR_CSS : '' }, [holder, nameEl, subLabel]);
 
-                const launchPackStamp = e => {
-                    const rect = card.getBoundingClientRect();
-                    const cx = e.clientX;
-                    const cy = e.clientY;
-                    const ox = Math.max(0, Math.min(rect.width, cx - rect.left));
-                    const oy = Math.max(0, Math.min(rect.height, cy - rect.top));
-
-                    const flyer = card.cloneNode(true);
-                    const origCanvas = card.querySelector('canvas');
-                    const clonedCanvas = flyer.querySelector('canvas');
-                    if (origCanvas && clonedCanvas) {
-                        clonedCanvas.getContext('2d')?.drawImage(origCanvas, 0, 0);
-                    }
-                    Object.assign(flyer.style, {
-                        position: 'fixed',
-                        left: `${rect.left}px`,
-                        top: `${rect.top}px`,
-                        width: `${rect.width}px`,
-                        height: `${rect.height}px`,
-                        margin: '0',
-                        boxSizing: 'border-box',
-                        border: '2px solid #7ee87e',
-                        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)',
-                        zIndex: '10008',
-                        transformOrigin: `${ox}px ${oy}px`
-                    });
-                    document.body.appendChild(flyer);
-                    flyer.classList.add('tp-dialog-shrinking');
-                    document.body.classList.add('tp-stamp-cursor-lock');
-
-                    close('stamp');
-                    onEnterStampMode({ kind: 'pack', name: pack.name, packIdx: idx });
-
-                    setTimeout(() => {
-                        flyer.remove();
-                        const ring = el('div', { className: 'tp-stamp-pop-ring' }, { left: `${cx}px`, top: `${cy}px` });
-                        document.body.appendChild(ring);
-                        setTimeout(() => {
-                            ring.remove();
-                            document.body.classList.remove('tp-stamp-cursor-lock');
-                        }, 340);
-                    }, 250);
-                };
-
                 card.addEventListener('click', async e => {
                     if (isStampToggleOn && onEnterStampMode) {
-                        launchPackStamp(e);
+                        launchStampFromNode(card, e, pack, idx);
                         return;
                     }
                     close('select');
                     await onSelectPack(idx);
                 });
-
                 if (onEnterStampMode) {
                     card.title = 'Click to select • Right-click to clone from this pack';
                     card.addEventListener('contextmenu', e => {
                         e.preventDefault();
                         e.stopPropagation();
-                        launchPackStamp(e);
+                        launchStampFromNode(card, e, pack, idx);
                     });
                 }
-
                 grid.appendChild(card);
                 observer.observe(card);
                 cardEntries.push({ el: card, nameLower: pack.name.toLowerCase() });
@@ -10677,6 +10942,15 @@
                     if (match) visible++;
                 });
                 emptyMsg.style.display = visible === 0 ? 'block' : 'none';
+            });
+
+            let hasFreshKeydown = false;
+            searchInput.addEventListener('keydown', e => {
+                if (!e.repeat) {
+                    hasFreshKeydown = true;
+                } else if (!hasFreshKeydown) {
+                    e.preventDefault();
+                }
             });
 
             dialog.append(grid, emptyMsg);
@@ -10909,6 +11183,9 @@
             if (typeof v === 'number' && State.packs[v]) initialPackIndices.add(v);
         });
         await Promise.all(Array.from(initialPackIndices).map(idx => ImageLoader.loadPackImage(State.packs[idx])));
+        if (Array.from(initialPackIndices).some(idx => State.packs[idx]?.slug?.startsWith('studio_'))) {
+            await ImageLoader.hydrateStudioPacksFromTemplates();
+        }
 
         const { el, setSafeBgUrl } = UIHelpers;
         const backdrop = el('div', { id: 'tp-mixer-backdrop' }, {
@@ -11067,7 +11344,25 @@
             if (open) {
                 baseSearchInput.value = '';
                 filterBaseMenu('');
-                baseMenu.querySelector('[data-current="true"]')?.scrollIntoView({ block: 'nearest' });
+                const currentOpt = baseMenu.querySelector('[data-current="true"]');
+                const isStudioCurrent = State.basePack?.slug?.startsWith('studio_') && !State.presetBaseline;
+                if (isStudioCurrent && currentOpt) {
+                    currentOpt.scrollIntoView({ block: 'nearest' });
+                } else {
+                    const anchorEl = baseItemsContainer.querySelector('[data-profile-import="true"]')
+                    || Array.from(baseItemsContainer.querySelectorAll('[data-section-hdr="true"]')).find(n => n.textContent === 'TAGPRO PACKS');
+                    if (anchorEl) {
+                        const targetTop = Math.max(0, anchorEl.offsetTop - baseSearchWrap.offsetHeight);
+                        baseMenu.scrollTop = targetTop;
+                        if (currentOpt) {
+                            const optBottom = currentOpt.offsetTop + currentOpt.offsetHeight;
+                            const viewBottom = baseMenu.scrollTop + baseMenu.clientHeight;
+                            if (optBottom > viewBottom) {
+                                currentOpt.scrollIntoView({ block: 'nearest' });
+                            }
+                        }
+                    }
+                }
                 requestAnimationFrame(() => baseSearchInput.focus());
             }
         };
@@ -11247,6 +11542,7 @@
             baseItemsContainer.querySelectorAll('[data-action-opt="true"]').forEach(node => {
                 node.style.display = q ? 'none' : 'block';
             });
+            baseItemsContainer.querySelectorAll('[data-section-hdr="true"]').forEach(node => { node.style.display = q ? 'none' : 'block'; });
             let visibleCount = 0;
             baseItemsContainer.querySelectorAll('[data-pack-opt="true"]').forEach(node => {
                 const match = node.dataset.nameLower.includes(q);
@@ -11261,15 +11557,6 @@
         function syncBaseDropdownOptions() {
             baseBtnText.textContent = State.activeBaselineName;
             baseItemsContainer.innerHTML = '';
-
-            const importOpt = el('div', { text: '[Load from Profile]', 'data-action-opt': 'true' }, {
-                padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ecae6',
-                cursor: 'pointer', userSelect: 'none'
-            });
-            importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
-            importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
-            importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
-            baseItemsContainer.appendChild(importOpt);
 
             const customAssetOpt = el('div', { text: '[Load Custom tiles.png (URL or File)...]', 'data-action-opt': 'true' }, {
                 padding: '6px 10px', fontSize: '12px', fontWeight: '600', color: '#8ce68c',
@@ -11288,7 +11575,14 @@
             });
             baseItemsContainer.appendChild(customAssetOpt);
 
+            const studioEntries = [];
+            const standardEntries = [];
             State.packs.forEach((p, idx) => {
+                if (p.slug?.startsWith('studio_')) studioEntries.push({ p, idx });
+                else standardEntries.push({ p, idx });
+            });
+
+            const renderPackOption = ({ p, idx }, isStudio = false) => {
                 const isCurrent = idx === State.basePackIndex && !State.presetBaseline;
                 const opt = el('div', {
                     text: isCurrent ? `${p.name} (Current)` : p.name,
@@ -11296,16 +11590,55 @@
                     'data-pack-opt': 'true',
                     'data-name-lower': p.name.toLowerCase()
                 }, {
-                    padding: '6px 10px', fontSize: '12px', color: isCurrent ? '#777' : '#eee',
-                    backgroundColor: isCurrent ? '#1b1b1b' : 'transparent', cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
+                    padding: '6px 10px', fontSize: '12px',
+                    color: isCurrent ? '#777' : (isStudio ? '#80f6ff' : '#eee'),
+                    backgroundColor: isCurrent ? '#1b1b1b' : 'transparent',
+                    cursor: isCurrent ? 'default' : 'pointer', userSelect: 'none'
                 });
                 if (!isCurrent) {
-                    opt.addEventListener('mouseenter', () => { opt.style.backgroundColor = '#333'; });
+                    opt.addEventListener('mouseenter', () => { opt.style.backgroundColor = isStudio ? '#182b33' : '#333'; });
                     opt.addEventListener('mouseleave', () => { opt.style.backgroundColor = 'transparent'; });
                     opt.addEventListener('click', e => { e.stopPropagation(); selectBasePack(idx); });
                 }
                 baseItemsContainer.appendChild(opt);
+            };
+
+            if (studioEntries.length > 0) {
+                baseItemsContainer.appendChild(el('div', {
+                    text: 'STUDIO BASES',
+                    'data-section-hdr': 'true'
+                }, {
+                    padding: '4px 10px 2px 10px', fontSize: '9.5px', fontWeight: '800',
+                    letterSpacing: '0.7px', color: '#80f6ff', opacity: '0.85', userSelect: 'none'
+                }));
+                studioEntries.forEach(item => renderPackOption(item, true));
+            }
+
+            const importOpt = el('div', {
+                text: '[Load from Profile]',
+                'data-action-opt': 'true',
+                'data-profile-import': 'true'
+            }, {
+                padding: '6px 10px', marginTop: '4px', borderTop: '1px solid #333',
+                fontSize: '12px', fontWeight: '600', color: '#8ecae6',
+                cursor: 'pointer', userSelect: 'none'
             });
+            importOpt.addEventListener('mouseenter', () => { importOpt.style.backgroundColor = '#2c3540'; });
+            importOpt.addEventListener('mouseleave', () => { importOpt.style.backgroundColor = 'transparent'; });
+            importOpt.addEventListener('click', e => { e.stopPropagation(); importFromCustomTab(); });
+            baseItemsContainer.appendChild(importOpt);
+
+            if (studioEntries.length > 0) {
+                baseItemsContainer.appendChild(el('div', {
+                    text: 'TAGPRO PACKS',
+                    'data-section-hdr': 'true'
+                }, {
+                    padding: '6px 10px 2px 10px', marginTop: '2px', borderTop: '1px solid #333',
+                    fontSize: '9.5px', fontWeight: '800', letterSpacing: '0.7px',
+                    color: '#9aa2b8', opacity: '0.85', userSelect: 'none'
+                }));
+            }
+            standardEntries.forEach(item => renderPackOption(item, false));
 
             baseItemsContainer.appendChild(el('div', {
                 text: 'No matching packs',
@@ -11435,7 +11768,14 @@
             const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
             const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             const tilesNeedCheck = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
-            const localExtras = State.getModifiedLocalExtras();
+            const localExtras = Config.ALL_EXTRA_ITEMS.filter(it => {
+                const v = State.extraAssignments[it.file];
+                if (State.isLocalDataUrl(v)) return true;
+                if (typeof v === 'number' && State.packs[v]?.slug?.startsWith('studio_')) {
+                    return Boolean(State.packs[v]?.extras?.[it.file]);
+                }
+                return false;
+            });
 
             matchedTilesUrl = null;
             const unhostedFiles = [];
@@ -11462,7 +11802,9 @@
             }
 
             for (const item of localExtras) {
-                const img = await ImageLoader.loadExternalCORS(State.extraAssignments[item.file]);
+                const v = State.extraAssignments[item.file];
+                const srcUrl = typeof v === 'number' ? State.packs[v]?.extras?.[item.file]?.src : v;
+                const img = await ImageLoader.loadExternalCORS(srcUrl);
                 if (seq !== hashCheckSeq) return;
                 if (!img) {
                     unhostedFiles.push(item.file);
@@ -12391,10 +12733,8 @@
                 tooltip.appendChild(buildSplitCompareRow('CURRENT', curC, 'CLONE', cloneC, '#7ee87e'));
                 tooltip.style.visibility = 'hidden';
                 tooltip.style.display = 'flex';
-            } else if (isInspectMode) {
+            } else if (isInspectMode || RecolorBar.isEditing) {
                 renderCellsInspectCard(active.title, active.cells, active.isSingle);
-            } else if (RecolorBar.isEditing) {
-                refreshPinnedRecolorInspect();
             }
         }
 
@@ -13357,7 +13697,7 @@
                     return;
                 }
 
-                if (!e.ctrlKey && !e.metaKey && !e.altKey && !inInput && !hasSub) {
+                if (!e.ctrlKey && !e.metaKey && !e.altKey && !inInput && !hasSub && !e.repeat) {
                     const key = e.key.toLowerCase();
                     if (key === 'r') {
                         e.preventDefault();
@@ -14288,6 +14628,75 @@
                 }, 2200);
             }
 
+            const makeEditableReadout = (valSpan, { getMin, getMax, getStep, getter, onCommit, onReset }) => {
+                valSpan.style.cursor = 'text';
+                valSpan.title = 'Click to type exact value • Right-click to reset';
+                if (onReset) valSpan.addEventListener('contextmenu', onReset);
+
+                valSpan.addEventListener('pointerdown', e => e.stopPropagation());
+                valSpan.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!valSpan.parentNode) return;
+
+                    const rect = valSpan.getBoundingClientRect();
+                    const inp = el('input', {
+                        type: 'text',
+                        value: String(getter())
+                    }, {
+                        fontFamily: "ui-monospace, 'Cascadia Mono', 'Consolas', monospace",
+                        fontSize: '10px',
+                        fontWeight: '700',
+                        color: '#ffe866',
+                        backgroundColor: '#090c12',
+                        border: '1px solid #00e5ff',
+                        borderRadius: '3px',
+                        padding: '1px 2px',
+                        width: `${Math.max(38, Math.round(rect.width))}px`,
+                        boxSizing: 'border-box',
+                        textAlign: 'center',
+                        outline: 'none',
+                        boxShadow: '0 0 6px rgba(0, 229, 255, 0.55)'
+                    });
+
+                    let done = false;
+                    const finish = commit => {
+                        if (done) return;
+                        done = true;
+                        if (commit) {
+                            const raw = parseFloat(inp.value.trim());
+                            if (Number.isFinite(raw)) {
+                                const lo = getMin();
+                                const hi = getMax();
+                                const st = getStep();
+                                const clamped = Math.max(lo, Math.min(hi, raw));
+                                const snapped = Number((Math.round(clamped / st) * st).toFixed(4));
+                                onCommit(Math.max(lo, Math.min(hi, snapped)));
+                            }
+                        }
+                        if (inp.parentNode) inp.replaceWith(valSpan);
+                    };
+
+                    inp.addEventListener('pointerdown', ev => ev.stopPropagation());
+                    inp.addEventListener('click', ev => ev.stopPropagation());
+                    inp.addEventListener('keydown', ev => {
+                        ev.stopPropagation();
+                        if (ev.key === 'Enter') {
+                            ev.preventDefault();
+                            finish(true);
+                        } else if (ev.key === 'Escape') {
+                            ev.preventDefault();
+                            finish(false);
+                        }
+                    });
+                    inp.addEventListener('blur', () => finish(true));
+
+                    valSpan.replaceWith(inp);
+                    inp.focus();
+                    inp.select();
+                });
+            };
+
             const makeKnob = (label, min, max, step, unit, defaultVal, getter, setter, { isHue = false } = {}) => {
                 const valToDeg = v => -135 + ((v - min) / (max - min)) * 270;
                 const defDeg = valToDeg(defaultVal);
@@ -14400,6 +14809,14 @@
                 }, { passive: false });
                 knobWell.addEventListener('contextmenu', e => { e.preventDefault(); resetThis(); });
                 knobWell.addEventListener('dblclick', e => { e.preventDefault(); resetThis(); });
+                makeEditableReadout(valSpan, {
+                    getMin: () => min,
+                    getMax: () => max,
+                    getStep: () => step,
+                    getter,
+                    onCommit: applyVal,
+                    onReset: e => { e.preventDefault(); e.stopPropagation(); resetThis(); }
+                });
 
                 const infoCol = el('div', {}, {
                     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', flex: '1', minWidth: '0'
@@ -14538,9 +14955,15 @@
                 if (onReset) {
                     track.addEventListener('contextmenu', onReset);
                     track.addEventListener('dblclick', onReset);
-                    valSpan.addEventListener('contextmenu', onReset);
-                    valSpan.addEventListener('dblclick', onReset);
                 }
+                makeEditableReadout(valSpan, {
+                    getMin: () => minVal,
+                    getMax: () => max,
+                    getStep: () => step,
+                    getter,
+                    onCommit: setter,
+                    onReset
+                });
 
                 return {
                     track, valSpan, sync,
@@ -15090,6 +15513,7 @@
                     filtered.height = bh;
                     CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, opts);
                     if (state.overlayMode && state.overlayMode !== 'none') {
+                        const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
                         CanvasEngine.applyTileOverlay(filtered.getContext('2d'), bw, bh, {
                             mode: state.overlayMode,
                             color: state.overlayColor,
@@ -15099,7 +15523,10 @@
                             widths: state.overlayWidths || null,
                             dashes: state.overlayDashes || null,
                             thickness: state.overlayThickness,
-                            outline: state.overlayOutline
+                            outline: state.overlayOutline,
+                            minX: box.minX,
+                            minY: box.minY,
+                            wallMaskImg
                         });
                     }
                     if (state.circleMask) {
@@ -15256,6 +15683,7 @@
                         filtered.height = bh;
                         CanvasEngine.applyColorFilterToCanvas(cropSrc, filtered.getContext('2d'), bw, bh, getFilterOpts());
                         if (state.overlayMode && state.overlayMode !== 'none') {
+                            const wallMaskImg = box.minX < 12 ? await ImageLoader.loadExternalCORS('/textures/classic/tiles.png') : null;
                             CanvasEngine.applyTileOverlay(filtered.getContext('2d'), bw, bh, {
                                 mode: state.overlayMode,
                                 color: state.overlayColor,
@@ -15265,7 +15693,10 @@
                                 widths: state.overlayWidths || null,
                                 dashes: state.overlayDashes || null,
                                 thickness: state.overlayThickness,
-                                outline: state.overlayOutline
+                                outline: state.overlayOutline,
+                                minX: box.minX,
+                                minY: box.minY,
+                                wallMaskImg
                             });
                         }
                         if (state.circleMask) {
@@ -19102,641 +19533,641 @@
         Storage.seedUrlCacheFromPresets().then(() => syncUploadStatusPill());
     }
 
-    async function quickApplyPresetHeadless(preset, statusSelect) {
-        if (!preset || !preset.code) return;
-        const placeholderOpt = statusSelect.querySelector('option[value=""]');
-        const setStatus = txt => { if (placeholderOpt) placeholderOpt.textContent = txt; };
+async function quickApplyPresetHeadless(preset, statusSelect) {
+    if (!preset || !preset.code) return;
+    const placeholderOpt = statusSelect.querySelector('option[value=""]');
+    const setStatus = txt => { if (placeholderOpt) placeholderOpt.textContent = txt; };
 
-        statusSelect.disabled = true;
-        setStatus(`⏳ Applying "${preset.name}"...`);
+    statusSelect.disabled = true;
+    setStatus(`⏳ Applying "${preset.name}"...`);
 
-        try {
-            if (!State.packs.length) {
-                const texDoc = await ImageLoader.getTexturesDoc();
-                State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-            }
-            if (!State.packs.length) {
-                setStatus('⚠️ Packs still loading...');
-                setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
+    try {
+        if (!State.packs.length) {
+            const texDoc = await ImageLoader.getTexturesDoc();
+            State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+        }
+        if (!State.packs.length) {
+            setStatus('⚠️ Packs still loading...');
+            setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
+            return;
+        }
+
+        await Storage.seedUrlCacheFromPresets();
+        const res = await Dialogs.applyMixShareCode(preset.code, null, preset.name);
+        if (!res.ok) {
+            setStatus('⚠️ Invalid preset');
+            setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
+            return;
+        }
+
+        CanvasEngine.rebuildComposite();
+        Storage.saveState();
+
+        const entries = await Dialogs.gatherExportableEntries();
+        const unhosted = entries.filter(x => x.needsUpload);
+
+        if (unhosted.length > 0) {
+            if (typeof GM_xmlhttpRequest !== 'function') {
+                setStatus('⚠️ Needs URL — opening...');
+                await openMixerModal({ code: preset.code, name: preset.name });
+                setStatus('⚡ Apply Preset...');
+                statusSelect.disabled = false;
                 return;
             }
-
-            await Storage.seedUrlCacheFromPresets();
-            const res = await Dialogs.applyMixShareCode(preset.code, null, preset.name);
-            if (!res.ok) {
-                setStatus('⚠️ Invalid preset');
-                setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 1800);
-                return;
-            }
-
-            CanvasEngine.rebuildComposite();
-            Storage.saveState();
-
-            const entries = await Dialogs.gatherExportableEntries();
-            const unhosted = entries.filter(x => x.needsUpload);
-
-            if (unhosted.length > 0) {
-                if (typeof GM_xmlhttpRequest !== 'function') {
-                    setStatus('⚠️ Needs URL — opening...');
-                    await openMixerModal({ code: preset.code, name: preset.name });
-                    setStatus('⚡ Apply Preset...');
-                    statusSelect.disabled = false;
-                    return;
-                }
-                for (let i = 0; i < unhosted.length; i++) {
-                    const entry = unhosted[i];
-                    setStatus(`☁ Hosting ${i + 1}/${unhosted.length}...`);
-                    const blob = await entry.getBlob();
-                    const up = await ImageLoader.uploadBlobToHost(blob, entry.filename, null, async catboxUrl => {
-                        await Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true });
-                        if (entry.filename === 'tiles.png') {
-                            const allPresets = Storage.getPresets();
-                            const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
-                            if (targetPreset && targetPreset.customTilesUrl !== catboxUrl) {
-                                targetPreset.customTilesUrl = catboxUrl;
-                                delete targetPreset.noCustomUrl;
-                                Storage.setPresets(allPresets);
-                            }
-                        }
-                    });
-                    if (!up.ok) {
-                        setStatus('⚠️ Upload failed');
-                        setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 2000);
-                        return;
-                    }
-                    entry.resolvedUrl = up.url;
-                    if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, up.url);
+            for (let i = 0; i < unhosted.length; i++) {
+                const entry = unhosted[i];
+                setStatus(`☁ Hosting ${i + 1}/${unhosted.length}...`);
+                const blob = await entry.getBlob();
+                const up = await ImageLoader.uploadBlobToHost(blob, entry.filename, null, async catboxUrl => {
+                    await Storage.applyBackgroundCatboxUpgrade(entry, catboxUrl, { resubmitProfile: true });
                     if (entry.filename === 'tiles.png') {
-                        await Storage.upgradeMatchingPresetWithUrl(up.url);
                         const allPresets = Storage.getPresets();
                         const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
-                        if (targetPreset && targetPreset.customTilesUrl !== up.url) {
-                            targetPreset.customTilesUrl = up.url;
+                        if (targetPreset && targetPreset.customTilesUrl !== catboxUrl) {
+                            targetPreset.customTilesUrl = catboxUrl;
                             delete targetPreset.noCustomUrl;
                             Storage.setPresets(allPresets);
                         }
                     }
+                });
+                if (!up.ok) {
+                    setStatus('⚠️ Upload failed');
+                    setTimeout(() => { setStatus('⚡ Apply Preset...'); statusSelect.disabled = false; }, 2000);
+                    return;
                 }
-            }
-
-            setStatus('✓ Applying...');
-            const fieldValues = {};
-            for (const entry of entries) {
-                fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
-            }
-            await ProfileSync.submitFieldValues(fieldValues);
-
-            try { localStorage.setItem('tp_rpg_mixer_active_name_v1', preset.name); } catch (_) {}
-            statusSelect.dataset.activePresetName = preset.name;
-            setStatus(`✓ ${preset.name}`);
-            statusSelect.style.color = '#8ce68c';
-            const grp = statusSelect.parentElement;
-            if (grp) {
-                grp.style.backgroundColor = '#1b2b20';
-                grp.style.backgroundImage = 'linear-gradient(155deg, #24382a 0%, #16241b 100%)';
-                grp.style.borderTopColor = '#66b560';
-                grp.style.borderLeftColor = '#549c4f';
-                grp.style.borderRightColor = '#142912';
-                grp.style.borderBottomColor = '#0f1f0e';
-            }
-            statusSelect.disabled = false;
-        } catch (_) {
-            setStatus('⚠️ Apply error');
-            setTimeout(() => {
-                setStatus('⚡ Apply Preset...');
-                statusSelect.disabled = false;
-            }, 1800);
-        }
-    }
-
-    function injectLauncherButton() {
-        if (document.getElementById('tp-rpg-mixer-btn')) return;
-
-
-        UIHelpers.injectStyles();
-
-        const selectLabelText = UIHelpers.el('span', { text: '⚡ Apply Preset...' }, {
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap'
-        });
-        const selectChevron = UIHelpers.el('span', { text: '▾' }, {
-            fontSize: '11px',
-            opacity: '0.85',
-            flexShrink: '0'
-        });
-        const selectInnerRow = UIHelpers.el('span', {}, {
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            width: '100%',
-            transition: 'transform 0.06s ease',
-            pointerEvents: 'none'
-        }, [selectLabelText, selectChevron]);
-
-        const presetSelect = UIHelpers.el('select', {
-            id: 'tp-rpg-preset-quick-select',
-            className: 'tp-no-shift',
-            title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
-        }, {
-            colorScheme: 'dark',
-            position: 'absolute',
-            inset: '-1px',
-            width: 'calc(100% + 2px)',
-            height: 'calc(100% + 2px)',
-            opacity: '0',
-            margin: '0',
-            padding: '0',
-            border: 'none',
-            fontFamily: 'sans-serif',
-            fontSize: '13px',
-            cursor: 'pointer',
-            zIndex: '4'
-        });
-
-        const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
-            display: 'inline-flex',
-            alignItems: 'center',
-            height: '31px',
-            minWidth: '136px',
-            maxWidth: '195px',
-            padding: '0 10px',
-            borderRadius: '4px 0 0 4px',
-            boxSizing: 'border-box',
-            fontFamily: 'sans-serif',
-            fontSize: '13px',
-            fontWeight: '600',
-            color: '#e6e9f2',
-            position: 'relative',
-            zIndex: '1'
-        }, [selectInnerRow, presetSelect]);
-
-        const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
-            display: 'inline-block',
-            transition: 'transform 0.06s ease',
-            pointerEvents: 'none'
-        });
-        const browsePresetsBtn = UIHelpers.el('button', {
-            type: 'button',
-            className: 'tp-btn',
-            title: 'Browse & apply presets visually'
-        }, {
-            color: '#ffd700',
-            borderRadius: '0 4px 4px 0',
-            marginLeft: '-1px',
-            height: '31px',
-            boxSizing: 'border-box',
-            padding: '0 10px',
-            fontSize: '13px',
-            lineHeight: '1',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            position: 'relative',
-            zIndex: '1'
-        }, [browseIconSpan]);
-        browsePresetsBtn.addEventListener('click', () => {
-            if (presetSelect.disabled) return;
-            Dialogs.openPresetsVisualPickerSubwindow(chosen => quickApplyPresetHeadless(chosen, presetSelect));
-        });
-
-        const quickPresetGroup = UIHelpers.el('div', { id: 'tp-rpg-quick-group' }, {
-            display: 'inline-flex',
-            alignItems: 'stretch',
-            height: '31px',
-            boxSizing: 'border-box',
-            borderRadius: '4px',
-            boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)'
-        }, [selectKeycapWrap, browsePresetsBtn]);
-
-        let isQuickAppliedTheme = false;
-        const applyQuickGroupTheme = isApplied => {
-            isQuickAppliedTheme = Boolean(isApplied);
-            selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
-            browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
-            selectInnerRow.style.transform = '';
-            browseIconSpan.style.transform = '';
-            const labelColor = isQuickAppliedTheme ? '#8ce68c' : '#e6e9f2';
-            selectLabelText.style.color = labelColor;
-            selectChevron.style.color = labelColor;
-        };
-
-        const setKeycapPressed = (capEl, innerEl, pressed) => {
-            if (presetSelect.disabled) return;
-            capEl.classList.toggle('tp-btn-latched', pressed);
-            capEl.style.zIndex = pressed ? '2' : '1';
-            if (pressed) {
-                capEl.style.backgroundColor = '#181a20';
-                capEl.style.backgroundImage = 'linear-gradient(155deg, #16181e 0%, #22252e 100%)';
-                capEl.style.borderTopColor = '#0c0d11';
-                capEl.style.borderLeftColor = '#0c0d11';
-                capEl.style.borderRightColor = '#687187';
-                capEl.style.borderBottomColor = '#687187';
-                capEl.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16)';
-                innerEl.style.transform = 'translate(1.5px, 1.5px)';
-            } else {
-                capEl.style.backgroundColor = '';
-                capEl.style.backgroundImage = '';
-                capEl.style.borderTopColor = '';
-                capEl.style.borderLeftColor = '';
-                capEl.style.borderRightColor = '';
-                capEl.style.borderBottomColor = '';
-                capEl.style.boxShadow = '';
-                innerEl.style.transform = '';
-            }
-        };
-
-        presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, true));
-        presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-        presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-        presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-        presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
-
-        browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
-        browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-        browsePresetsBtn.addEventListener('pointerleave', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-        browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-        browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
-
-        let showMinimizedInQuickSelect = false;
-
-        const populateQuickPresets = () => {
-            if (presetSelect.disabled) return;
-            const list = Storage.getPresets();
-            const meta = Storage.getPresetGroups();
-            const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
-            const samplesHidden = Storage.isSamplesHidden();
-            const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
-
-            presetSelect.innerHTML = '';
-            presetSelect.appendChild(UIHelpers.el('option', { value: '', text: '⚡ Apply Preset...' }, {
-                backgroundColor: '#1a1d24', color: '#8ce68c', fontWeight: '700'
-            }));
-
-            const renderedIndices = new Set();
-            let visibleCount = 0;
-            let minimizedGroupCount = 0;
-            let totalEligibleCount = 0;
-
-            meta.order.forEach(groupName => {
-                if (groupName === sampleGroupName && samplesHidden) return;
-                const items = list
-                .map((item, idx) => ({ item, idx }))
-                .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
-                if (!items.length) return;
-                totalEligibleCount += items.length;
-
-                const isCollapsed = Boolean(meta.collapsed?.[groupName]);
-                if (isCollapsed) {
-                    minimizedGroupCount++;
-                    if (!showMinimizedInQuickSelect) {
-                        items.forEach(({ idx }) => renderedIndices.add(idx));
-                        return;
+                entry.resolvedUrl = up.url;
+                if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, up.url);
+                if (entry.filename === 'tiles.png') {
+                    await Storage.upgradeMatchingPresetWithUrl(up.url);
+                    const allPresets = Storage.getPresets();
+                    const targetPreset = allPresets.find(p => !p.sampleId && (p.code === preset.code || p.name === preset.name));
+                    if (targetPreset && targetPreset.customTilesUrl !== up.url) {
+                        targetPreset.customTilesUrl = up.url;
+                        delete targetPreset.noCustomUrl;
+                        Storage.setPresets(allPresets);
                     }
                 }
+            }
+        }
 
-                const isFav = groupName === 'Favorites';
-                const groupLabel = (isFav ? '★ Favorites' : groupName) + (isCollapsed ? ' (minimized)' : '');
-                const optGroup = UIHelpers.el('optgroup', {
-                    label: groupLabel
-                }, {
-                    backgroundColor: '#16181f',
-                    color: isFav ? '#ffd700' : '#9aa2b8',
-                    fontWeight: '700'
-                });
-                items.forEach(({ item, idx }) => {
-                    renderedIndices.add(idx);
-                    visibleCount++;
-                    optGroup.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
-                        backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
-                    }));
-                });
-                presetSelect.appendChild(optGroup);
+        setStatus('✓ Applying...');
+        const fieldValues = {};
+        for (const entry of entries) {
+            fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
+        }
+        await ProfileSync.submitFieldValues(fieldValues);
+
+        try { localStorage.setItem('tp_rpg_mixer_active_name_v1', preset.name); } catch (_) {}
+        statusSelect.dataset.activePresetName = preset.name;
+        setStatus(`✓ ${preset.name}`);
+        statusSelect.style.color = '#8ce68c';
+        const grp = statusSelect.parentElement;
+        if (grp) {
+            grp.style.backgroundColor = '#1b2b20';
+            grp.style.backgroundImage = 'linear-gradient(155deg, #24382a 0%, #16241b 100%)';
+            grp.style.borderTopColor = '#66b560';
+            grp.style.borderLeftColor = '#549c4f';
+            grp.style.borderRightColor = '#142912';
+            grp.style.borderBottomColor = '#0f1f0e';
+        }
+        statusSelect.disabled = false;
+    } catch (_) {
+        setStatus('⚠️ Apply error');
+        setTimeout(() => {
+            setStatus('⚡ Apply Preset...');
+            statusSelect.disabled = false;
+        }, 1800);
+    }
+}
+
+function injectLauncherButton() {
+    if (document.getElementById('tp-rpg-mixer-btn')) return;
+
+
+    UIHelpers.injectStyles();
+
+    const selectLabelText = UIHelpers.el('span', { text: '⚡ Apply Preset...' }, {
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap'
+    });
+    const selectChevron = UIHelpers.el('span', { text: '▾' }, {
+        fontSize: '11px',
+        opacity: '0.85',
+        flexShrink: '0'
+    });
+    const selectInnerRow = UIHelpers.el('span', {}, {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '8px',
+        width: '100%',
+        transition: 'transform 0.06s ease',
+        pointerEvents: 'none'
+    }, [selectLabelText, selectChevron]);
+
+    const presetSelect = UIHelpers.el('select', {
+        id: 'tp-rpg-preset-quick-select',
+        className: 'tp-no-shift',
+        title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
+    }, {
+        colorScheme: 'dark',
+        position: 'absolute',
+        inset: '-1px',
+        width: 'calc(100% + 2px)',
+        height: 'calc(100% + 2px)',
+        opacity: '0',
+        margin: '0',
+        padding: '0',
+        border: 'none',
+        fontFamily: 'sans-serif',
+        fontSize: '13px',
+        cursor: 'pointer',
+        zIndex: '4'
+    });
+
+    const selectKeycapWrap = UIHelpers.el('div', { className: 'tp-btn' }, {
+        display: 'inline-flex',
+        alignItems: 'center',
+        height: '31px',
+        minWidth: '136px',
+        maxWidth: '195px',
+        padding: '0 10px',
+        borderRadius: '4px 0 0 4px',
+        boxSizing: 'border-box',
+        fontFamily: 'sans-serif',
+        fontSize: '13px',
+        fontWeight: '600',
+        color: '#e6e9f2',
+        position: 'relative',
+        zIndex: '1'
+    }, [selectInnerRow, presetSelect]);
+
+    const browseIconSpan = UIHelpers.el('span', { text: '▦' }, {
+        display: 'inline-block',
+        transition: 'transform 0.06s ease',
+        pointerEvents: 'none'
+    });
+    const browsePresetsBtn = UIHelpers.el('button', {
+        type: 'button',
+        className: 'tp-btn',
+        title: 'Browse & apply presets visually'
+    }, {
+        color: '#ffd700',
+        borderRadius: '0 4px 4px 0',
+        marginLeft: '-1px',
+        height: '31px',
+        boxSizing: 'border-box',
+        padding: '0 10px',
+        fontSize: '13px',
+        lineHeight: '1',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        position: 'relative',
+        zIndex: '1'
+    }, [browseIconSpan]);
+    browsePresetsBtn.addEventListener('click', () => {
+        if (presetSelect.disabled) return;
+        Dialogs.openPresetsVisualPickerSubwindow(chosen => quickApplyPresetHeadless(chosen, presetSelect));
+    });
+
+    const quickPresetGroup = UIHelpers.el('div', { id: 'tp-rpg-quick-group' }, {
+        display: 'inline-flex',
+        alignItems: 'stretch',
+        height: '31px',
+        boxSizing: 'border-box',
+        borderRadius: '4px',
+        boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)'
+    }, [selectKeycapWrap, browsePresetsBtn]);
+
+    let isQuickAppliedTheme = false;
+    const applyQuickGroupTheme = isApplied => {
+        isQuickAppliedTheme = Boolean(isApplied);
+        selectKeycapWrap.classList.remove('tp-btn-latched', 'tp-btn-green');
+        browsePresetsBtn.classList.remove('tp-btn-latched', 'tp-btn-green');
+        selectInnerRow.style.transform = '';
+        browseIconSpan.style.transform = '';
+        const labelColor = isQuickAppliedTheme ? '#8ce68c' : '#e6e9f2';
+        selectLabelText.style.color = labelColor;
+        selectChevron.style.color = labelColor;
+    };
+
+    const setKeycapPressed = (capEl, innerEl, pressed) => {
+        if (presetSelect.disabled) return;
+        capEl.classList.toggle('tp-btn-latched', pressed);
+        capEl.style.zIndex = pressed ? '2' : '1';
+        if (pressed) {
+            capEl.style.backgroundColor = '#181a20';
+            capEl.style.backgroundImage = 'linear-gradient(155deg, #16181e 0%, #22252e 100%)';
+            capEl.style.borderTopColor = '#0c0d11';
+            capEl.style.borderLeftColor = '#0c0d11';
+            capEl.style.borderRightColor = '#687187';
+            capEl.style.borderBottomColor = '#687187';
+            capEl.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.94), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.22), 1px 1px 0 rgba(255, 255, 255, 0.16)';
+            innerEl.style.transform = 'translate(1.5px, 1.5px)';
+        } else {
+            capEl.style.backgroundColor = '';
+            capEl.style.backgroundImage = '';
+            capEl.style.borderTopColor = '';
+            capEl.style.borderLeftColor = '';
+            capEl.style.borderRightColor = '';
+            capEl.style.borderBottomColor = '';
+            capEl.style.boxShadow = '';
+            innerEl.style.transform = '';
+        }
+    };
+
+    presetSelect.addEventListener('pointerdown', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, true));
+    presetSelect.addEventListener('pointerup', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+    presetSelect.addEventListener('pointerleave', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+    presetSelect.addEventListener('pointercancel', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+    presetSelect.addEventListener('blur', () => setKeycapPressed(selectKeycapWrap, selectInnerRow, false));
+
+    browsePresetsBtn.addEventListener('pointerdown', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, true));
+    browsePresetsBtn.addEventListener('pointerup', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+    browsePresetsBtn.addEventListener('pointerleave', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+    browsePresetsBtn.addEventListener('pointercancel', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+    browsePresetsBtn.addEventListener('blur', () => setKeycapPressed(browsePresetsBtn, browseIconSpan, false));
+
+    let showMinimizedInQuickSelect = false;
+
+    const populateQuickPresets = () => {
+        if (presetSelect.disabled) return;
+        const list = Storage.getPresets();
+        const meta = Storage.getPresetGroups();
+        const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+        const samplesHidden = Storage.isSamplesHidden();
+        const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
+
+        presetSelect.innerHTML = '';
+        presetSelect.appendChild(UIHelpers.el('option', { value: '', text: '⚡ Apply Preset...' }, {
+            backgroundColor: '#1a1d24', color: '#8ce68c', fontWeight: '700'
+        }));
+
+        const renderedIndices = new Set();
+        let visibleCount = 0;
+        let minimizedGroupCount = 0;
+        let totalEligibleCount = 0;
+
+        meta.order.forEach(groupName => {
+            if (groupName === sampleGroupName && samplesHidden) return;
+            const items = list
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
+            if (!items.length) return;
+            totalEligibleCount += items.length;
+
+            const isCollapsed = Boolean(meta.collapsed?.[groupName]);
+            if (isCollapsed) {
+                minimizedGroupCount++;
+                if (!showMinimizedInQuickSelect) {
+                    items.forEach(({ idx }) => renderedIndices.add(idx));
+                    return;
+                }
+            }
+
+            const isFav = groupName === 'Favorites';
+            const groupLabel = (isFav ? '★ Favorites' : groupName) + (isCollapsed ? ' (minimized)' : '');
+            const optGroup = UIHelpers.el('optgroup', {
+                label: groupLabel
+            }, {
+                backgroundColor: '#16181f',
+                color: isFav ? '#ffd700' : '#9aa2b8',
+                fontWeight: '700'
             });
-
-            list.forEach((item, idx) => {
-                if (renderedIndices.has(idx)) return;
-                if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
-                if (isSampleShadowed(item)) return;
-                totalEligibleCount++;
+            items.forEach(({ item, idx }) => {
+                renderedIndices.add(idx);
                 visibleCount++;
-                presetSelect.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
+                optGroup.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
                     backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
                 }));
             });
+            presetSelect.appendChild(optGroup);
+        });
 
-            if (minimizedGroupCount > 0) {
-                const toggleText = showMinimizedInQuickSelect
-                ? '▾ Hide minimized groups'
-                : `▸ Show minimized groups (${minimizedGroupCount})`;
-                presetSelect.appendChild(UIHelpers.el('option', {
-                    value: '__toggle_minimized__',
-                    text: toggleText
-                }, {
-                    backgroundColor: '#16181f',
-                    color: '#8ecae6',
-                    fontStyle: 'italic',
-                    fontWeight: '600'
-                }));
-            }
+        list.forEach((item, idx) => {
+            if (renderedIndices.has(idx)) return;
+            if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
+            if (isSampleShadowed(item)) return;
+            totalEligibleCount++;
+            visibleCount++;
+            presetSelect.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
+                backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
+            }));
+        });
 
-            quickPresetGroup.style.display = (visibleCount > 0 || totalEligibleCount > 0) ? 'inline-flex' : 'none';
-        };
+        if (minimizedGroupCount > 0) {
+            const toggleText = showMinimizedInQuickSelect
+            ? '▾ Hide minimized groups'
+            : `▸ Show minimized groups (${minimizedGroupCount})`;
+            presetSelect.appendChild(UIHelpers.el('option', {
+                value: '__toggle_minimized__',
+                text: toggleText
+            }, {
+                backgroundColor: '#16181f',
+                color: '#8ecae6',
+                fontStyle: 'italic',
+                fontWeight: '600'
+            }));
+        }
 
-        const getIdleLabel = () => presetSelect.dataset.activePresetName
-        ? `✓ ${presetSelect.dataset.activePresetName}`
+        quickPresetGroup.style.display = (visibleCount > 0 || totalEligibleCount > 0) ? 'inline-flex' : 'none';
+    };
+
+    const getIdleLabel = () => presetSelect.dataset.activePresetName
+    ? `✓ ${presetSelect.dataset.activePresetName}`
             : '⚡ Apply Preset...';
 
-        const origPopulate = populateQuickPresets;
-        const syncQuickSelectLabel = () => {
-            origPopulate();
-            const lbl = getIdleLabel();
-            const firstOpt = presetSelect.querySelector('option[value=""]');
-            if (firstOpt) firstOpt.textContent = lbl;
-            selectLabelText.textContent = lbl;
-        };
-        const labelObserver = new MutationObserver(() => {
-            const firstOpt = presetSelect.querySelector('option[value=""]');
-            if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
-        });
-        labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
+    const origPopulate = populateQuickPresets;
+    const syncQuickSelectLabel = () => {
+        origPopulate();
+        const lbl = getIdleLabel();
+        const firstOpt = presetSelect.querySelector('option[value=""]');
+        if (firstOpt) firstOpt.textContent = lbl;
+        selectLabelText.textContent = lbl;
+    };
+    const labelObserver = new MutationObserver(() => {
+        const firstOpt = presetSelect.querySelector('option[value=""]');
+        if (firstOpt && firstOpt.textContent) selectLabelText.textContent = firstOpt.textContent;
+    });
+    labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
 
-        window.addEventListener('tp-workshop-profile-applied', e => {
-            const nextName = (e?.detail?.name || '').trim();
-            if (nextName) {
-                presetSelect.dataset.activePresetName = nextName;
-                applyQuickGroupTheme(true);
-            } else {
-                delete presetSelect.dataset.activePresetName;
-                applyQuickGroupTheme(false);
-            }
-            syncQuickSelectLabel();
-        });
-
-        try {
-            const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
-            if (cachedActive) {
-                presetSelect.dataset.activePresetName = cachedActive;
-                applyQuickGroupTheme(true);
-            }
-        } catch (_) {}
-
-        syncQuickSelectLabel();
-        const warmUpTexturesBridge = async () => {
-            const texDoc = await ImageLoader.getTexturesDoc();
-            if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-            let activeName = null;
-            const profileUrls = await ProfileSync.getProfileCustomUrls();
-            if (profileUrls.Tiles) {
-                if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
-                    await Storage.loadSavedStateOrDefault();
-                }
-                CanvasEngine.rebuildComposite();
-                const wsEntries = await Dialogs.gatherExportableEntries();
-                const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
-                const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
-                if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
-                    const isMod = State.presetBaseline?.name
-                    ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
-                    : State.isAnythingModified();
-                    activeName = State.presetBaseline?.name
-                        ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-                    : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
-                }
-            }
-            if (!activeName) {
-                activeName = await ProfileSync.detectActiveProfilePresetName();
-            }
-            if (!activeName && profileUrls.Tiles) {
-                try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
-            }
-            if (!activeName) return;
-            try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
-            presetSelect.dataset.activePresetName = activeName;
+    window.addEventListener('tp-workshop-profile-applied', e => {
+        const nextName = (e?.detail?.name || '').trim();
+        if (nextName) {
+            presetSelect.dataset.activePresetName = nextName;
             applyQuickGroupTheme(true);
-            const firstOpt = presetSelect.querySelector('option[value=""]');
-            if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
-        };
-
-        if (window.location.pathname.startsWith('/textures')) {
-            warmUpTexturesBridge();
-        } else if (typeof requestIdleCallback === 'function') {
-            requestIdleCallback(() => warmUpTexturesBridge(), { timeout: 1500 });
         } else {
-            setTimeout(() => warmUpTexturesBridge(), 600);
+            delete presetSelect.dataset.activePresetName;
+            applyQuickGroupTheme(false);
         }
+        syncQuickSelectLabel();
+    });
 
-        presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
-        presetSelect.addEventListener('focus', syncQuickSelectLabel);
-        presetSelect.addEventListener('change', async () => {
-            if (presetSelect.value === '__toggle_minimized__') {
-                showMinimizedInQuickSelect = !showMinimizedInQuickSelect;
-                presetSelect.value = '';
-                syncQuickSelectLabel();
-                requestAnimationFrame(() => {
-                    try {
-                        if (typeof presetSelect.showPicker === 'function') presetSelect.showPicker();
-                        else presetSelect.focus();
-                    } catch (_) { presetSelect.focus(); }
-                });
-                return;
+    try {
+        const cachedActive = localStorage.getItem('tp_rpg_mixer_active_name_v1');
+        if (cachedActive) {
+            presetSelect.dataset.activePresetName = cachedActive;
+            applyQuickGroupTheme(true);
+        }
+    } catch (_) {}
+
+    syncQuickSelectLabel();
+    const warmUpTexturesBridge = async () => {
+        const texDoc = await ImageLoader.getTexturesDoc();
+        if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+        let activeName = null;
+        const profileUrls = await ProfileSync.getProfileCustomUrls();
+        if (profileUrls.Tiles) {
+            if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                await Storage.loadSavedStateOrDefault();
             }
-            const idx = Number(presetSelect.value);
-            const list = Storage.getPresets();
-            const chosen = Number.isInteger(idx) ? list[idx] : null;
+            CanvasEngine.rebuildComposite();
+            const wsEntries = await Dialogs.gatherExportableEntries();
+            const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
+            const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
+            if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
+                const isMod = State.presetBaseline?.name
+                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                : State.isAnythingModified();
+                activeName = State.presetBaseline?.name
+                    ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+            }
+        }
+        if (!activeName) {
+            activeName = await ProfileSync.detectActiveProfilePresetName();
+        }
+        if (!activeName && profileUrls.Tiles) {
+            try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
+        }
+        if (!activeName) return;
+        try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
+        presetSelect.dataset.activePresetName = activeName;
+        applyQuickGroupTheme(true);
+        const firstOpt = presetSelect.querySelector('option[value=""]');
+        if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
+    };
+
+    if (window.location.pathname.startsWith('/textures')) {
+        warmUpTexturesBridge();
+    } else if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => warmUpTexturesBridge(), { timeout: 1500 });
+    } else {
+        setTimeout(() => warmUpTexturesBridge(), 600);
+    }
+
+    presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
+    presetSelect.addEventListener('focus', syncQuickSelectLabel);
+    presetSelect.addEventListener('change', async () => {
+        if (presetSelect.value === '__toggle_minimized__') {
+            showMinimizedInQuickSelect = !showMinimizedInQuickSelect;
             presetSelect.value = '';
-            if (chosen) await quickApplyPresetHeadless(chosen, presetSelect);
-        });
-
-        const mixerBtnLabel = UIHelpers.el('span', { text: 'Texture Workshop' }, {
-            display: 'inline-block',
-            transition: 'transform 0.06s ease',
-            pointerEvents: 'none'
-        });
-        const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn' }, {
-            backgroundColor: '#2d5a27',
-            backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
-            color: '#f0f0f0',
-            borderTop: '1px solid #6cb862',
-            borderLeft: '1px solid #5ba352',
-            borderRight: '1px solid #1a3616',
-            borderBottom: '1px solid #142911',
-            borderRadius: '4px',
-            padding: '7px 14px',
-            fontFamily: 'sans-serif',
-            fontSize: '14px',
-            fontWeight: '600',
-            cursor: 'pointer',
-            outline: 'none',
-            textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
-            boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
-            transition: 'box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease',
-            whiteSpace: 'nowrap'
-        }, [mixerBtnLabel]);
-        btn.addEventListener('pointerdown', () => {
-            btn.style.backgroundColor = '#1e3d1a';
-            btn.style.backgroundImage = 'linear-gradient(155deg, #1b3817 0%, #274f22 100%)';
-            btn.style.borderTopColor = '#11210e';
-            btn.style.borderLeftColor = '#11210e';
-            btn.style.borderRightColor = '#6cb862';
-            btn.style.borderBottomColor = '#6cb862';
-            btn.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.8), inset -1px -1px 0 rgba(255, 255, 255, 0.18), 1px 1px 0 rgba(255, 255, 255, 0.14)';
-            mixerBtnLabel.style.transform = 'translate(1.5px, 1.5px)';
-        });
-        const resetLauncherBtn = () => {
-            btn.style.backgroundColor = '#2d5a27';
-            btn.style.backgroundImage = 'linear-gradient(155deg, #397032 0%, #244a1f 100%)';
-            btn.style.borderTopColor = '#6cb862';
-            btn.style.borderLeftColor = '#5ba352';
-            btn.style.borderRightColor = '#1a3616';
-            btn.style.borderBottomColor = '#142911';
-            btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
-            mixerBtnLabel.style.transform = '';
-        };
-        btn.addEventListener('pointerup', resetLauncherBtn);
-        btn.addEventListener('pointerleave', resetLauncherBtn);
-        btn.addEventListener('pointercancel', resetLauncherBtn);
-        btn.addEventListener('click', () => openMixerModal());
-
-        const launcherCluster = UIHelpers.el('div', { id: 'tp-rpg-launcher-cluster' }, {
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px'
-        }, [quickPresetGroup, btn]);
-
-        const appRoot = document.querySelector('#root, main') || document.body;
-        const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-        .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-
-        const logOutBtn = !heading && window.location.pathname.startsWith('/profile')
-        ? Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out')
-        : null;
-
-        const releaseNotesLink = !heading && !logOutBtn
-        ? Array.from(document.querySelectorAll('nav a, header a, ul li a'))
-        .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES')
-        : null;
-        const topNavBar = releaseNotesLink
-        ? (releaseNotesLink.closest('ul') || releaseNotesLink.parentElement)
-        : null;
-
-        if (heading && heading.parentElement) {
-            const headerRow = UIHelpers.el('div', {}, {
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                width: '100%'
-            });
-            heading.parentElement.insertBefore(headerRow, heading);
-            headerRow.append(heading, launcherCluster);
-        } else if (logOutBtn && logOutBtn.parentElement) {
-            logOutBtn.parentElement.style.display = 'inline-flex';
-            logOutBtn.parentElement.style.alignItems = 'center';
-            logOutBtn.parentElement.style.gap = '8px';
-            logOutBtn.parentElement.insertBefore(launcherCluster, logOutBtn);
-        } else if (topNavBar) {
-            topNavBar.style.display = 'flex';
-            topNavBar.style.alignItems = 'center';
-            topNavBar.style.flexWrap = 'wrap';
-            topNavBar.style.width = '100%';
-            launcherCluster.style.marginLeft = 'auto';
-            topNavBar.appendChild(launcherCluster);
-        } else {
-            Object.assign(launcherCluster.style, {
-                position: 'fixed',
-                bottom: '18px',
-                right: '18px',
-                zIndex: '9998',
-                backgroundColor: 'rgba(18, 20, 26, 0.88)',
-                padding: '5px',
-                borderRadius: '6px',
-                border: '1px solid #353945',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.8)'
-            });
-            document.body.appendChild(launcherCluster);
-        }
-    }
-
-    function hasTargetHeading() {
-        const path = window.location.pathname;
-        const appRoot = document.querySelector('#root, main') || document.body;
-        if (path.startsWith('/textures')) {
-            return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
-                .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
-        }
-        if (path.startsWith('/profile')) {
-            return Boolean(Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out'));
-        }
-        return Boolean(Array.from(document.querySelectorAll('nav a, header a, ul li a'))
-                       .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES'));
-    }
-
-    function extractPendingShareFromUrl() {
-        const hash = window.location.hash || '';
-        const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
-        if (hashMatch) {
-            const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
-            let name = null;
-            if (nameMatch) {
-                try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
-            }
-            return { code: hashMatch[1], name };
-        }
-        try {
-            const params = new URLSearchParams(window.location.search);
-            const param = params.get('tpw');
-            if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
-                const name = (params.get('name') || '').trim() || null;
-                return { code: param, name };
-            }
-        } catch (_) {}
-        return null;
-    }
-
-    function tryBoot() {
-        if (isLiveGameRoute()) return true;
-        if (document.getElementById('tp-rpg-mixer-btn')) return true;
-        if (hasTargetHeading()) {
-            injectLauncherButton();
-            const sharedPayload = extractPendingShareFromUrl();
-            if (sharedPayload) {
+            syncQuickSelectLabel();
+            requestAnimationFrame(() => {
                 try {
-                    const cleanSearch = window.location.search
-                    .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
-                    .replace(/[?&]$/, '');
-                    window.history.replaceState(null, '', window.location.pathname + cleanSearch);
-                } catch (_) {}
-                openMixerModal(sharedPayload);
-            }
-            return Boolean(document.getElementById('tp-rpg-mixer-btn'));
+                    if (typeof presetSelect.showPicker === 'function') presetSelect.showPicker();
+                    else presetSelect.focus();
+                } catch (_) { presetSelect.focus(); }
+            });
+            return;
         }
-        return false;
-    }
-
-    const bootObserver = new MutationObserver(() => {
-        if (tryBoot()) bootObserver.disconnect();
+        const idx = Number(presetSelect.value);
+        const list = Storage.getPresets();
+        const chosen = Number.isInteger(idx) ? list[idx] : null;
+        presetSelect.value = '';
+        if (chosen) await quickApplyPresetHeadless(chosen, presetSelect);
     });
 
-    window.addEventListener('hashchange', () => {
+    const mixerBtnLabel = UIHelpers.el('span', { text: 'Texture Workshop' }, {
+        display: 'inline-block',
+        transition: 'transform 0.06s ease',
+        pointerEvents: 'none'
+    });
+    const btn = UIHelpers.el('button', { id: 'tp-rpg-mixer-btn' }, {
+        backgroundColor: '#2d5a27',
+        backgroundImage: 'linear-gradient(155deg, #397032 0%, #244a1f 100%)',
+        color: '#f0f0f0',
+        borderTop: '1px solid #6cb862',
+        borderLeft: '1px solid #5ba352',
+        borderRight: '1px solid #1a3616',
+        borderBottom: '1px solid #142911',
+        borderRadius: '4px',
+        padding: '7px 14px',
+        fontFamily: 'sans-serif',
+        fontSize: '14px',
+        fontWeight: '600',
+        cursor: 'pointer',
+        outline: 'none',
+        textShadow: '0 1px 2px rgba(0, 0, 0, 0.85)',
+        boxShadow: '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)',
+        transition: 'box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease',
+        whiteSpace: 'nowrap'
+    }, [mixerBtnLabel]);
+    btn.addEventListener('pointerdown', () => {
+        btn.style.backgroundColor = '#1e3d1a';
+        btn.style.backgroundImage = 'linear-gradient(155deg, #1b3817 0%, #274f22 100%)';
+        btn.style.borderTopColor = '#11210e';
+        btn.style.borderLeftColor = '#11210e';
+        btn.style.borderRightColor = '#6cb862';
+        btn.style.borderBottomColor = '#6cb862';
+        btn.style.boxShadow = 'inset 3px 3px 6px rgba(0, 0, 0, 0.92), inset 1.5px 1.5px 2px rgba(0, 0, 0, 0.8), inset -1px -1px 0 rgba(255, 255, 255, 0.18), 1px 1px 0 rgba(255, 255, 255, 0.14)';
+        mixerBtnLabel.style.transform = 'translate(1.5px, 1.5px)';
+    });
+    const resetLauncherBtn = () => {
+        btn.style.backgroundColor = '#2d5a27';
+        btn.style.backgroundImage = 'linear-gradient(155deg, #397032 0%, #244a1f 100%)';
+        btn.style.borderTopColor = '#6cb862';
+        btn.style.borderLeftColor = '#5ba352';
+        btn.style.borderRightColor = '#1a3616';
+        btn.style.borderBottomColor = '#142911';
+        btn.style.boxShadow = '1px 2px 8px rgba(0,0,0,0.5), inset 1px 1px 0 rgba(255, 255, 255, 0.14)';
+        mixerBtnLabel.style.transform = '';
+    };
+    btn.addEventListener('pointerup', resetLauncherBtn);
+    btn.addEventListener('pointerleave', resetLauncherBtn);
+    btn.addEventListener('pointercancel', resetLauncherBtn);
+    btn.addEventListener('click', () => openMixerModal());
+
+    const launcherCluster = UIHelpers.el('div', { id: 'tp-rpg-launcher-cluster' }, {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '8px'
+    }, [quickPresetGroup, btn]);
+
+    const appRoot = document.querySelector('#root, main') || document.body;
+    const heading = Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+    .find(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+
+    const logOutBtn = !heading && window.location.pathname.startsWith('/profile')
+    ? Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out')
+    : null;
+
+    const releaseNotesLink = !heading && !logOutBtn
+    ? Array.from(document.querySelectorAll('nav a, header a, ul li a'))
+    .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES')
+    : null;
+    const topNavBar = releaseNotesLink
+    ? (releaseNotesLink.closest('ul') || releaseNotesLink.parentElement)
+    : null;
+
+    if (heading && heading.parentElement) {
+        const headerRow = UIHelpers.el('div', {}, {
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            width: '100%'
+        });
+        heading.parentElement.insertBefore(headerRow, heading);
+        headerRow.append(heading, launcherCluster);
+    } else if (logOutBtn && logOutBtn.parentElement) {
+        logOutBtn.parentElement.style.display = 'inline-flex';
+        logOutBtn.parentElement.style.alignItems = 'center';
+        logOutBtn.parentElement.style.gap = '8px';
+        logOutBtn.parentElement.insertBefore(launcherCluster, logOutBtn);
+    } else if (topNavBar) {
+        topNavBar.style.display = 'flex';
+        topNavBar.style.alignItems = 'center';
+        topNavBar.style.flexWrap = 'wrap';
+        topNavBar.style.width = '100%';
+        launcherCluster.style.marginLeft = 'auto';
+        topNavBar.appendChild(launcherCluster);
+    } else {
+        Object.assign(launcherCluster.style, {
+            position: 'fixed',
+            bottom: '18px',
+            right: '18px',
+            zIndex: '9998',
+            backgroundColor: 'rgba(18, 20, 26, 0.88)',
+            padding: '5px',
+            borderRadius: '6px',
+            border: '1px solid #353945',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.8)'
+        });
+        document.body.appendChild(launcherCluster);
+    }
+}
+
+function hasTargetHeading() {
+    const path = window.location.pathname;
+    const appRoot = document.querySelector('#root, main') || document.body;
+    if (path.startsWith('/textures')) {
+        return Array.from(appRoot.querySelectorAll('h1, h2, h3'))
+            .some(h => h.textContent.trim().toLowerCase().includes('texture pack'));
+    }
+    if (path.startsWith('/profile')) {
+        return Boolean(Array.from(appRoot.querySelectorAll('a, button')).find(el => el.textContent.trim() === 'Log Out'));
+    }
+    return Boolean(Array.from(document.querySelectorAll('nav a, header a, ul li a'))
+                   .find(a => a.textContent.trim().toUpperCase() === 'RELEASE NOTES'));
+}
+
+function extractPendingShareFromUrl() {
+    const hash = window.location.hash || '';
+    const hashMatch = hash.match(/(?:^#|&)tpw=(TPB[23]:[A-Za-z0-9_-]+)/);
+    if (hashMatch) {
+        const nameMatch = hash.match(/(?:^#|&)name=([^&]+)/);
+        let name = null;
+        if (nameMatch) {
+            try { name = decodeURIComponent(nameMatch[1].replace(/\+/g, ' ')).trim() || null; } catch (_) {}
+        }
+        return { code: hashMatch[1], name };
+    }
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const param = params.get('tpw');
+        if (param && (param.startsWith('TPB3:') || param.startsWith('TPB2:'))) {
+            const name = (params.get('name') || '').trim() || null;
+            return { code: param, name };
+        }
+    } catch (_) {}
+    return null;
+}
+
+function tryBoot() {
+    if (isLiveGameRoute()) return true;
+    if (document.getElementById('tp-rpg-mixer-btn')) return true;
+    if (hasTargetHeading()) {
+        injectLauncherButton();
         const sharedPayload = extractPendingShareFromUrl();
-        if (!sharedPayload) return;
-        try {
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        } catch (_) {}
-        document.getElementById('tp-mixer-backdrop')?.remove();
-        openMixerModal(sharedPayload);
-    });
-
-    if (!tryBoot()) {
-        bootObserver.observe(document.body, { childList: true, subtree: true });
-        setTimeout(() => {
-            if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
-                injectLauncherButton();
-                bootObserver.disconnect();
-            }
-        }, 2500);
+        if (sharedPayload) {
+            try {
+                const cleanSearch = window.location.search
+                .replace(/([?&])(?:tpw|name)=[^&]+&?/g, '$1')
+                .replace(/[?&]$/, '');
+                window.history.replaceState(null, '', window.location.pathname + cleanSearch);
+            } catch (_) {}
+            openMixerModal(sharedPayload);
+        }
+        return Boolean(document.getElementById('tp-rpg-mixer-btn'));
     }
+    return false;
+}
+
+const bootObserver = new MutationObserver(() => {
+    if (tryBoot()) bootObserver.disconnect();
+});
+
+window.addEventListener('hashchange', () => {
+    const sharedPayload = extractPendingShareFromUrl();
+    if (!sharedPayload) return;
+    try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_) {}
+    document.getElementById('tp-mixer-backdrop')?.remove();
+    openMixerModal(sharedPayload);
+});
+
+if (!tryBoot()) {
+    bootObserver.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => {
+        if (!document.getElementById('tp-rpg-mixer-btn') && document.querySelector('canvas, img')) {
+            injectLauncherButton();
+            bootObserver.disconnect();
+        }
+    }, 2500);
+}
 })();
