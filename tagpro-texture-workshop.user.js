@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.2.1
+// @version      2.1.2.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.2.1',
+        VERSION: '2.1.2.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -56,7 +56,7 @@
                 sampleId: 'violetta',
                 name: 'Violetta',
                 group: 'Samples',
-                code: 'TPB3:PcuxEcIgGAbQ74ck5DwtvLNVG1u1yhbZgUNEwyUBBNzBETwbt3IDK4fQzte_8va6P54fV9McUupryn6Udgw-ZilZhSbFxl2owGlQmQRSULEfDM0QotE2We-OKvY0QXI2mBiU7vm_TXGI1uvODPbcZVANRowxzgte8qoQJQlOS1rRmlWLN1p8jwSIaoMWnLa0oz2AHw'
+                code: 'TPB3:jZFJTsMwFIbfizPRgUFiC2wQQgqtQagbztA7WG5iUituYmyH6QQcAbHhRGw5Aaw4RFEDBLGgyv77h_e_4OH18en5o9zGHWAsra2rFkwudGUcY14IE2sm5RX6cKm4wwis5qZQAoegjUillVWZcVNgD2wptTCapwVpZQOYGVmlc6FkPnd4_BtRG8XYBXXi1tVGWLqyp6tUrsa6zDHphBqRNfRJJ3qmatHgo__x7_uo1UJkmn_Zn3bnfxqddZe0tdZo_oxNrVbc2UZzvianfQjNDb-W7u5GqGZdwBg89DyPEJ8EJPSjACOCe7iPByTcfYcpLDMEiMJDmALBEY6RJsnb8gXu4QihH0OMG16P9P1BMAw3oy2ATw'
             },
             {
                 sampleId: 'cybergrid',
@@ -68,7 +68,7 @@
                 sampleId: 'cybergriddark',
                 name: 'Cyber Grid (dark)',
                 group: 'Samples',
-                code: 'TPB3:Fci7DcIwFAXQ-z4OEiIgGuqUUDIDBQ2sgGScIJyv49BkAmZioMwRlOpIx-wv47OI2TX6PDvmNlYnQylCLJwffNcuwwm6cx_LntYYWh-KGKyrSOGaceFV2w8IwkIbSqkRhsAoQ7Fi7H74okYAAbg98IbDNB8Y07xlonsCJWUVUTEC_AE'
+                code: 'TPB3:Vc6xTsJAAAbg_--VQ6FoTFhMBJmIGLRFjahx08RBnR2b0hZsaHuXa5uAL-Dq5MxrmPg4OvoMGEfXb_pqOzfLSWx6dyaJegdRYOaDLbagTRwmRaLyP7EkokWoCo8NFHmiY6ODcE4bYbacs4FQmSBNk9lzySaKsooS5U_ToGQNZWUmSkhUOlVpJiRGl9qYsZDQiV7qSEicXZxHk4mQyPPRdDwTEi-nC5UojuD7YVWUKvMrk_r-lVvGi7IyceH-67mFToOyONb5DIRlCTpsMROEaGD7A69IoUHAbq-wwvqa3BP2kIIddrlfa99ijnWTHErnDQOQR9J5Rx_ksXQyPIF0e70uUcfDLoYM8b3-tE7W-PniPfnoed5hJ-oTzTrq3LA2RcNu1hzZAn4B'
             },
             {
                 sampleId: 'eggplant',
@@ -80,13 +80,13 @@
                 sampleId: 'frozenforest',
                 name: 'Frozen Forest',
                 group: 'Samples',
-                code: 'TPB3:Fca_SkJxHMbhz3u-xyOcoBO45KKDg7gIpTSEpi5O_lkEF00OGYInSRLKm2gI2loCB6-g0Sto6xbCqUto-InP9KReg4-ffHhe-v8q-_JZL-KVF1CZX1xWZwq5ixer5XIaPyXyeYmf7xGeJ1ImNU7IdNw37F1NQPjGL8Is-nOJshSQapZ754pPohFTqW7Rzj3QZIN0wxl7lxFpi7auRUIbqWunA4Y0kXoWFHlE6lsw4BppfMwQT7eaAAc'
+                code: 'TPB3:jdC_TsJQGAXwc3rboiURDYsuOjj4HxIHowQRFyeVhYRFba70xhgK3PS2yks4mLi5mDj4BI4-gZuvYJh8BIcaMLrS7Rt-5-Tkc-7cx48lb37t-7WUp41BVxrLRW9vu6eu6aEtu0brQEYd2riVN4qr8P12YuJ-10-i0Pcr5VgN4iRSpjwKl3U_imVY0r0rbmSikQrGejOTvgwTNebrE7jRSgVa_nZvZcR_W0oZ_f-aSV8xOpSxGVEQlkU4gjzIo3icvgPDtEoA3j0-QQhR-Eo7XMAyyKpYfMAOnlA4Q0Dui8JbGqKOZ5A1zGKYFomcaLykh-jgCHKuthtY5ImYaaKFOshT4a6gD7Ih3CYqIM9HRwsWL-jnYNOxXJGzp5xp1wN-AA'
             },
             {
                 sampleId: 'matrix',
                 name: 'Matrix',
                 group: 'Samples',
-                code: 'TPB3:jZG_TsMwEIfvEjsJpS10Y-DPwoAEbUCoC3PVCcqExAKWm5o2qpsY20lhRuJFEBIz78ErMPIaRQ1QxECV_fvd97s7-vj28fpUbWADGIsyY9MJiycq1ZYxx4O20e3kFgncSG7RB6O4HkuBNVBaRLGJ02TA9RgrYJJYCa14NEYCU54LrEJfx2k0EjIejixSiFLNJe79ijItGTsJrbizmRYmnEvCuZvLlkqGuF8K1WJQ0Ael6L7MRIE3_8e_twyNEmKg-Nf4w_L8T6Oj8pFFrSWZPycPjZLcmiJzvMSzeEs41DyP7f1UyOK6gAE46DiO6xKXuh7xKfoubuE27lBv8xIeAGYbXQTwvV04BReb2MIQSBcQvKCTg3qGGfUInmEPz_Eq6FyA6r2819HBa2QBrGDFWXWrpEbr3pq_DvAJ'
+                code: 'TPB3:jZG9TsJQFMfPaW9vAfkQ4-CiLg4mCtUYFmbCpDiZOKjNpVyh6aW93tsCzkZfxJgYR1_D-ApOxtfAUBXjIOn--3-c_7HuXj-e74srWAXX9RIdR0PXH8pIxa5rUGho1QivkMClYDHaoCVTgeBYAqm452s_CntMBVgAHfqSK8m8AAmM2YhjEbrKj7wBF35_EJtzMwu8SDGB27-JiRKu23RiPokTxbUzS3NmJZioy7CPO5lQxXspvZuJ7oqEp3jtf_z7XEdLznuSfdnvZed_Gu1nl8xrLdD82d7RUrBYp5qDBTnz_zh9xUZ-fD3mIl0XMAcGGoZhmsS0TEpsC20T13EDNy16dgo3ANO19uQWpu-0EjRfnsgqAth0Cw7BxBrW0cmRNiDQfGsE8gGmFiV4hB08xvN86wRk5_GtjAZeoJuDAi4ZRbNEylaFLttVgE8'
             },
             {
                 sampleId: 'mintfrost',
@@ -104,7 +104,7 @@
                 sampleId: 'starfield',
                 name: 'Starfield',
                 group: 'Samples',
-                code: 'TPB3:PY2xSsNQGEa_Pze9tUXRQUEhppPg0DYUS6tS9QW0Tm7qtfaW2JImbXJjUydXN6mTDs4iOAhuvoBPIb6AzuJyJSDO5zvfyVzdvD5_fN_aecohUq3Q67pnyuBQw7oXVmgOkYplNxB-J_DFedCVjMN1vaEfMI71pF853WAc_rgdBilKRsPBxZhxrFVDldQZR6-laqMqlSBEO45U0Bdx6Amx6ahOouKwEzn_WScaeC0VlQe-CwKmjcMnTAD9JZWl8WjYzYf3O3OVACN_TUVitEw2FQwbaGAJWmvJqERlcmBVUCRoRxJtwVrBJzQgibZReEHq9gBbS6IdzOSQ4A1Ee7BOcJ8OG0RNzE-ABd0g2od5CaIjWLv4-cPHsGbpAItIP0QWjEwjw7iZzUzxHPAL'
+                code: 'TPB3:Pc69TttQAAXgc3zjCwGBGRhAMs5QVWIIWKThRyiUueJvQN0oJq0DNXHsYF_nhzdAYojKxNQVITEgsfECHfsEiBcoGxKC4VZBiO2c5TvHPDm7vb5_OneGmUeqqkkYHPxUhkRLJSpocgypyvwg9qJaHHmtOPBpopE1vsdCot5qdKOqkFhI9oOwJCSicr0e7wuJTvuoedwVEp_KieosConDqlpolzkDz_uRpSpueFkSet6yq2odlSW11H2fd9NmWFXpbDM6AIFxY-cKvwD94Ctb49JwNi_ufuemCWD8CzTgk6P9KKF90oK4QY-kbQz1WKTgFB0WDAeoYBJaa19whrN0kauArMCeQ5HQrk-uwP6If2_oZxT6UpGHgNOnVyFe9BrIdYzk0cEfkBvC-qv3MI8iyU1hFdDj0mvZAu80uSOsU5yihEeQ32Cv47nvV8hd2Ba_YuL1tgd-ABnCrGEbxPAAcjQNKQZyg2ZeDgH_AQ'
             },
             {
                 sampleId: 'sunsetcoral',
@@ -1335,7 +1335,7 @@
                     });
                 };
 
-                const hedgeTimer = setTimeout(launchBackup, 5000);
+                const hedgeTimer = setTimeout(launchBackup, 8000);
             });
         }
 
@@ -3270,8 +3270,12 @@
             if (!catboxUrl || !targetEntry) return;
             const oldUrl = targetEntry.resolvedUrl;
             targetEntry.resolvedUrl = catboxUrl;
-            if (oldUrl && oldUrl !== catboxUrl) removeCachedUrl(oldUrl);
             if (targetEntry.hash) saveCachedUrlForHash(targetEntry.hash, catboxUrl);
+            if (targetEntry.filename === 'tiles.png' && typeof CanvasEngine !== 'undefined' && CanvasEngine.compositeCanvas) {
+                const liveHash = await computeCanvasHash(CanvasEngine.compositeCanvas);
+                if (liveHash) saveCachedUrlForHash(liveHash, catboxUrl);
+            }
+            if (oldUrl && oldUrl !== catboxUrl) removeCachedUrl(oldUrl);
 
             let stateChanged = false;
             if (targetEntry.filename === 'tiles.png') {
@@ -12518,6 +12522,7 @@
             Storage.setOnQuotaExceeded(() => {
                 showWorkshopNotice('Browser storage limit reached—new edits work in this session, but save a Preset / Share Code or Apply before refreshing.');
             });
+            const onUrlUpgraded = () => { syncUploadStatusPill(); }; window.addEventListener('tp-workshop-url-upgraded', onUrlUpgraded);
 
             function triggerTargetSavePulse({ cells = null, files = null }) {
                 if (StampMode.isActive) return;
@@ -14076,6 +14081,7 @@
                 document.removeEventListener('click', onDocClickCloseBase);
                 window.removeEventListener('blur', onWinBlurCloseBase);
                 Storage.setOnQuotaExceeded(null);
+                window.removeEventListener('tp-workshop-url-upgraded', onUrlUpgraded);
                 RecolorBar.destroy();
                 tooltip.remove();
                 conduitResizeObs?.disconnect();
