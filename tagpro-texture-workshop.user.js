@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3.1
+// @version      2.1.3.2
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3.1',
+        VERSION: '2.1.3.2',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -9988,74 +9988,90 @@
                     if (!isCollapsed && groupItems.length > 0) {
                         const minColPx = showRowPreviews ? 315 : 265;
                         const rowsWrap = el('div', { 'data-preset-grid': 'true' }, {
+                            position: 'relative',
                             display: 'grid',
                             gridTemplateColumns: groupItems.length === 1 ? '1fr' : `repeat(auto-fill, minmax(${minColPx}px, 1fr))`,
                             backgroundColor: 'transparent',
                             border: 'none'
                         });
 
-                        const gridDropBracket = el('div', {}, {
+                        const makeGridBracketEl = () => el('div', {}, {
                             position: 'absolute',
                             inset: '0',
                             pointerEvents: 'none',
                             zIndex: '6'
                         });
+                        const gridDropBracketLeft = makeGridBracketEl();
+                        const gridDropBracketRight = makeGridBracketEl();
 
+                        let lastGridSlotKey = '';
                         const clearGridHighlights = () => {
-                            gridDropBracket.remove();
+                            lastGridSlotKey = '';
+                            gridDropBracketLeft.remove();
+                            gridDropBracketRight.remove();
                             rowsWrap.querySelectorAll('[data-preset-row="true"]').forEach(r => {
                                 if (r.style.position === 'relative') r.style.position = '';
+                                if (r.style.transform) r.style.transform = '';
                             });
                         };
 
                         const attachGridBracket = (targetRow, side = 'left') => {
                             if (!targetRow) return;
                             targetRow.style.position = 'relative';
+                            targetRow.style.transition = 'transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease, box-shadow 0.12s ease';
                             const isLeft = side === 'left';
+                            targetRow.style.transform = isLeft ? 'translateX(5px)' : 'translateX(-5px)';
+                            const bracketEl = isLeft ? gridDropBracketLeft : gridDropBracketRight;
                             const hGrad = isLeft
-                            ? 'linear-gradient(90deg, #ffd700 0%, rgba(255, 215, 0, 0.35) 26%, rgba(255, 215, 0, 0) 52%)'
-                            : 'linear-gradient(270deg, #ffd700 0%, rgba(255, 215, 0, 0.35) 26%, rgba(255, 215, 0, 0) 52%)';
+                            ? 'linear-gradient(90deg, #ffd700 0%, rgba(255, 215, 0, 0.35) 24%, rgba(255, 215, 0, 0) 46%)'
+                            : 'linear-gradient(270deg, #ffd700 0%, rgba(255, 215, 0, 0.35) 24%, rgba(255, 215, 0, 0) 46%)';
                             const vGlow = isLeft
-                            ? 'linear-gradient(90deg, rgba(255, 215, 0, 0.16) 0%, rgba(255, 215, 0, 0) 45%)'
-                            : 'linear-gradient(270deg, rgba(255, 215, 0, 0.16) 0%, rgba(255, 215, 0, 0) 45%)';
-                            Object.assign(gridDropBracket.style, {
+                            ? 'linear-gradient(90deg, rgba(255, 215, 0, 0.16) 0%, rgba(255, 215, 0, 0) 42%)'
+                            : 'linear-gradient(270deg, rgba(255, 215, 0, 0.16) 0%, rgba(255, 215, 0, 0) 42%)';
+                            Object.assign(bracketEl.style, {
                                 borderLeft: isLeft ? '3px solid #ffd700' : 'none',
                                 borderRight: !isLeft ? '3px solid #ffd700' : 'none',
                                 background: vGlow
                             });
-                            gridDropBracket.innerHTML = '';
-                            gridDropBracket.append(
+                            bracketEl.innerHTML = '';
+                            bracketEl.append(
                                 el('div', {}, { position: 'absolute', top: '0', left: '0', right: '0', height: '2px', background: hGrad }),
                                 el('div', {}, { position: 'absolute', bottom: '0', left: '0', right: '0', height: '2px', background: hGrad })
                             );
-                            targetRow.appendChild(gridDropBracket);
+                            targetRow.appendChild(bracketEl);
                         };
 
                         rowsWrap.addEventListener('dragover', e => {
                             if (!dragPayload || dragPayload.kind !== 'preset') return;
                             e.preventDefault();
-                            clearGridHighlights();
                             const colsStr = window.getComputedStyle(rowsWrap).gridTemplateColumns || '';
                             const isMultiCol = colsStr.trim().split(/\s+/).filter(Boolean).length > 1;
+                            const wrapRect = rowsWrap.getBoundingClientRect();
+                            const relX = e.clientX - wrapRect.left;
+                            const relY = e.clientY - wrapRect.top;
                             const rows = Array.from(rowsWrap.querySelectorAll('[data-preset-row="true"]'));
                             let insertBeforeEl = null;
                             let targetGlobalIdx = null;
 
                             for (const r of rows) {
-                                const rect = r.getBoundingClientRect();
+                                const left = r.offsetLeft;
+                                const top = r.offsetTop;
+                                const width = r.offsetWidth;
+                                const bottom = top + r.offsetHeight;
+                                const height = r.offsetHeight;
                                 if (!isMultiCol) {
-                                    if (e.clientY < rect.top + rect.height / 2) {
+                                    if (relY < top + height / 2) {
                                         insertBeforeEl = r;
                                         targetGlobalIdx = Number(r.dataset.globalIdx);
                                         break;
                                     }
                                 } else {
-                                    if (e.clientY < rect.top - 2) {
+                                    if (relY < top - 2) {
                                         insertBeforeEl = r;
                                         targetGlobalIdx = Number(r.dataset.globalIdx);
                                         break;
                                     }
-                                    if (e.clientY <= rect.bottom + 2 && e.clientX < rect.left + rect.width / 2) {
+                                    if (relY <= bottom + 2 && relX < left + width / 2) {
                                         insertBeforeEl = r;
                                         targetGlobalIdx = Number(r.dataset.globalIdx);
                                         break;
@@ -10073,26 +10089,49 @@
                             dropIndicator.dataset.beforeGlobalIdx = targetGlobalIdx === null ? '' : String(targetGlobalIdx);
 
                             if (isNoOpMove) {
+                                clearGridHighlights();
                                 clearDropIndicator();
                                 return;
                             }
 
                             if (isMultiCol) {
                                 clearDropIndicator();
+                                const nextSlotKey = `${insertPosInGroup}:${rows.length}`;
+                                const prevRow = insertPosInGroup > 0 ? rows[insertPosInGroup - 1] : null;
+                                if (nextSlotKey !== lastGridSlotKey) {
+                                    clearGridHighlights();
+                                    lastGridSlotKey = nextSlotKey;
+                                    if (prevRow) attachGridBracket(prevRow, 'right');
+                                    if (insertBeforeEl) attachGridBracket(insertBeforeEl, 'left');
+                                }
+                                const seamX = insertBeforeEl
+                                    ? insertBeforeEl.offsetLeft
+                                    : (prevRow ? prevRow.offsetLeft + prevRow.offsetWidth : relX);
+                                const distPx = Math.abs(relX - seamX);
+                                const proximity = Math.max(0.25, Math.min(1, 1 - distPx / 150));
+                                const shiftPx = Math.round(proximity * 7 * 10) / 10;
+                                if (prevRow) {
+                                    prevRow.style.transition = 'none';
+                                    prevRow.style.transform = `translateX(${-shiftPx}px)`;
+                                }
                                 if (insertBeforeEl) {
-                                    attachGridBracket(insertBeforeEl, 'left');
-                                } else if (rows.length > 0) {
-                                    attachGridBracket(rows[rows.length - 1], 'right');
+                                    insertBeforeEl.style.transition = 'none';
+                                    insertBeforeEl.style.transform = `translateX(${shiftPx}px)`;
                                 }
                             } else {
+
+                                clearGridHighlights();
                                 if (insertBeforeEl) rowsWrap.insertBefore(dropIndicator, insertBeforeEl);
                                 else rowsWrap.appendChild(dropIndicator);
                             }
-
                         });
 
                         rowsWrap.addEventListener('dragleave', e => {
-                            if (!rowsWrap.contains(e.relatedTarget)) clearGridHighlights();
+                            const rect = rowsWrap.getBoundingClientRect();
+                            const outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+                            if (outside && (!e.relatedTarget || !rowsWrap.contains(e.relatedTarget))) {
+                                clearGridHighlights();
+                            }
                         });
 
                         rowsWrap.addEventListener('drop', e => {
