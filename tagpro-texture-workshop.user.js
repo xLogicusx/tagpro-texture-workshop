@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.2.2
+// @version      2.1.2.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.2.2',
+        VERSION: '2.1.2.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -56,61 +56,61 @@
                 sampleId: 'violetta',
                 name: 'Violetta',
                 group: 'Samples',
-                code: 'TPB3:jZFJTsMwFIbfizPRgUFiC2wQQgqtQagbztA7WG5iUituYmyH6QQcAbHhRGw5Aaw4RFEDBLGgyv77h_e_4OH18en5o9zGHWAsra2rFkwudGUcY14IE2sm5RX6cKm4wwis5qZQAoegjUillVWZcVNgD2wptTCapwVpZQOYGVmlc6FkPnd4_BtRG8XYBXXi1tVGWLqyp6tUrsa6zDHphBqRNfRJJ3qmatHgo__x7_uo1UJkmn_Zn3bnfxqddZe0tdZo_oxNrVbc2UZzvianfQjNDb-W7u5GqGZdwBg89DyPEJ8EJPSjACOCe7iPByTcfYcpLDMEiMJDmALBEY6RJsnb8gXu4QihH0OMG16P9P1BMAw3oy2ATw'
+                code: 'TPB3:jZFLTsMwEIZn4tQJfQCV2FIkhBAStAahsqBX6B0sNzGtqZsY2-FxA46AEBInYssJYMUhihqgiAVV9t83_z8z9P714fH5I2tjGzhPCufzGVczk1vPeUCh72w_u8IQLrTwGIEzwk61xBYYKxPlVJ6lwk6xDi5TRlojkmlA4VL6s_6ELP0mjKzKk4nUajzxePCbVVjN-Tnz8tYXVjq2yGGLeKF7JhvjYSXUyrSkjyrRI13IEu_-j38vypyRMjXia_xxdf6n0Ul1ZVlrhfPn6swZLbwrndMVOcvPsLEV18rf3UhdXheQxhBgEASEhKRGaBjVMCa4jR3cIdHWOwxhniJATPdgCAS72EM2GLzNX-AJdufQ2UdoxLCG9aBBmmGrtk43ok34BA'
             },
             {
                 sampleId: 'cybergrid',
                 name: 'Cyber Grid',
                 group: 'Samples',
-                code: 'TPB3:FcmxDcIwEEDRf_bZQRE0jEDNAuxATR85RIqCwylBIAoWYA0WYAdaGoZgjiBe-8L99b6t7fkogiywYZ_asT32dTV0LnKpN2frRUn52klJqvJo9k9RmkN1QvBOwDtU5hrxBCIFpWRhu8NIfKeVmz7N0gmziIo69aoaFH4'
+                code: 'TPB3:FcmxDcIwEAXQf-dvB0XQMAI1C7ADNb3lECkKDqcEgShYgDVYgB1oaRiCOYx47Qv31_u2tuej8rKAjfvUTd1xaOLYa8Cl2ZxtECLlay81UsyT2T-FaA_xhCJwKoBTUOYMcPAIqFBLFmx3MCR8y0rLp12qYBZAodKR9MQP'
             },
             {
                 sampleId: 'cybergriddark',
                 name: 'Cyber Grid (dark)',
                 group: 'Samples',
-                code: 'TPB3:Vc6xTsJAAAbg_--VQ6FoTFhMBJmIGLRFjahx08RBnR2b0hZsaHuXa5uAL-Dq5MxrmPg4OvoMGEfXb_pqOzfLSWx6dyaJegdRYOaDLbagTRwmRaLyP7EkokWoCo8NFHmiY6ODcE4bYbacs4FQmSBNk9lzySaKsooS5U_ToGQNZWUmSkhUOlVpJiRGl9qYsZDQiV7qSEicXZxHk4mQyPPRdDwTEi-nC5UojuD7YVWUKvMrk_r-lVvGi7IyceH-67mFToOyONb5DIRlCTpsMROEaGD7A69IoUHAbq-wwvqa3BP2kIIddrlfa99ijnWTHErnDQOQR9J5Rx_ksXQyPIF0e70uUcfDLoYM8b3-tE7W-PniPfnoed5hJ-oTzTrq3LA2RcNu1hzZAn4B'
+                code: 'TPB3:Vc7NLgNRAAbQ75vb3jKdEomlVleNSmmLKGJHYoGlWE6mM6Nu5u-6M4N6AVsr676GB_EGxGOMWNqe1ZFrZ_NpaLoXRgXdrcAzUX-FLWgT-ipXWfonlsRDED09KtrIU6VDoz0_Yg1-Mo9ow8-MF8dqdl-wibwoA5W5d7FXsI6iNNNMSJQ6zuJESIyPtTETIaGVnutASBwcHQbTqZBI0_HdZCYkXvafM5VxDNf1y7zIErc0seueDIvwuShNmA__9Ya5jr0i39XpDBVhWYIOW0wEIWysfuAVMTQI1NYXWKA6JTdEbUDBNjvcrK-fI0LVJAfSeUMf5I503tEDuSudBLcgh91uh2jg6hID-viuvqy9Cj-f4oa8Ho1G2-2gRzQbaHDJWhZ2rVl3ZAu_'
             },
             {
                 sampleId: 'eggplant',
                 name: 'Eggplant',
                 group: 'Samples',
-                code: 'TPB3:bc2hTsNAAMbx7-ut14EAgUFAqELSMjoWEJgFgRhTSLg07WUju46u1-tmMWSOd0BicTgeglcgCN5hQLC4X_7m7y_Pt58_Hl7XuYXC2cxom7lyVKX5rZ7W1pPQ1WxejSnQSSZCIo2LONZCQieNbZyQaI6K0naFxKKT5PPxbzmcTUwqJLqN6Z0cswelMmfru0K5yih1GtV6UbtK2-ifZ2RLk9b2oJyOQNAj_DZ23rBEP36_IhCG-4QIw10iwF6KR_bxgqeLVU4OsPm1-sQQ9yAvsRHwj0PIsx-S15ABB_B4QxVAsOX5QrYCvy3XgG8'
+                code: 'TPB3:bc0hT8NAHIbx979r7xgkIDAICDWAo2V0W4AF0yAQ3TBIuDTtZZC1pfR6ZXaGzKGxSCwOx4fgKxAE36FAsLhfHvPw-cna88f96yKtIjM6TpWOTTEuo-Ra5ZW2BHp-4A_DnBg6_oRxRF7meYpxKL_WtWEc9X5W6C7jmHb85O7qt-zdTtKIcXTrtH_Qoz6kjI2ubjJpylTKQ7dS08qUSrv_TF1dpFGld4t8jIZALYLdxvob5gi893MCHGebwBxngyCwGeGBArzg6bRJiEKsfDWfGGEGoiGWBf1xBH78Q6ILcEEhWnRJcjA4wxZmR4_JDmFJgJHVshm3hL3A2_gG'
             },
             {
                 sampleId: 'frozenforest',
                 name: 'Frozen Forest',
                 group: 'Samples',
-                code: 'TPB3:jdC_TsJQGAXwc3rboiURDYsuOjj4HxIHowQRFyeVhYRFba70xhgK3PS2yks4mLi5mDj4BI4-gZuvYJh8BIcaMLrS7Rt-5-Tkc-7cx48lb37t-7WUp41BVxrLRW9vu6eu6aEtu0brQEYd2riVN4qr8P12YuJ-10-i0Pcr5VgN4iRSpjwKl3U_imVY0r0rbmSikQrGejOTvgwTNebrE7jRSgVa_nZvZcR_W0oZ_f-aSV8xOpSxGVEQlkU4gjzIo3icvgPDtEoA3j0-QQhR-Eo7XMAyyKpYfMAOnlA4Q0Dui8JbGqKOZ5A1zGKYFomcaLykh-jgCHKuthtY5ImYaaKFOshT4a6gD7Ih3CYqIM9HRwsWL-jnYNOxXJGzp5xp1wN-AA'
+                code: 'TPB3:jdC9SsNQHAXwc3LTRFMwQhdddHDwu8UPHErVujj5sRS6qCE2l4JN7SU30b6Eg-DmIjj4BI4-gZuvIJ18BIcrrejabP_hdw6Hv3PnPH7MezPL36_lIm30u6G2HGxdbWxut-mhFXa1UlGYdGjjNryRXEIQtDKd9rpBlsRBUK2ksp9midSVYbiiekkaxmV13eZqLprIaKTXcunLOJMjvjKGayVlpMLf7vWc-G9LOaf_XzPuK1rFYaqHFIawLKIgyP0iSkfmHRiYGgF49_gEIYT_ZTqcxQLImph7wA6e4J8hIneF_2Zi1PEMcg_TGJgS4Qr_xRygg0OQx2KqgSbqIE-Es4geyFPhNFAFeT48mrB4wcCFzYLlCNeeKEw6Hn4A'
             },
             {
                 sampleId: 'matrix',
                 name: 'Matrix',
                 group: 'Samples',
-                code: 'TPB3:jZG9TsJQFMfPaW9vAfkQ4-CiLg4mCtUYFmbCpDiZOKjNpVyh6aW93tsCzkZfxJgYR1_D-ApOxtfAUBXjIOn--3-c_7HuXj-e74srWAXX9RIdR0PXH8pIxa5rUGho1QivkMClYDHaoCVTgeBYAqm452s_CntMBVgAHfqSK8m8AAmM2YhjEbrKj7wBF35_EJtzMwu8SDGB27-JiRKu23RiPokTxbUzS3NmJZioy7CPO5lQxXspvZuJ7oqEp3jtf_z7XEdLznuSfdnvZed_Gu1nl8xrLdD82d7RUrBYp5qDBTnz_zh9xUZ-fD3mIl0XMAcGGoZhmsS0TEpsC20T13EDNy16dgo3ANO19uQWpu-0EjRfnsgqAth0Cw7BxBrW0cmRNiDQfGsE8gGmFiV4hB08xvN86wRk5_GtjAZeoJuDAi4ZRbNEylaFLttVgE8'
+                code: 'TPB3:jZFNTxNBGMef_-7sbOkLFfXABb0QYwJ0MKaJ4UwaDxYSExIO4ma6HcrSoTvObF88G73CyS9gSAhHD34J4lfwRPwE3Je0So0Hmt5__5fn-fMvP39__1Z-hCWKorjvsvQkSk5MarMo8jjVna33PoDRoZYZQnJG2q5WqJCxKk5ckvba0nZRJNdLjLJGxl0W0qt95fTxWzAayoFCmVo2SeMjpZPOUeZPbQOKUys1nv_L7lsdRVsiU6Osb5UT41wxriN1zfQ6WJsLtao9odfnolu6ryb4xv3438OFM0q1jfxjvzk_f9foxfySaa0Zmv9WEM5ombmJ5uWMnOlSomPlIMk-DpWefJfAC-TB8zzfZ37gcxYGKPhYwRM8DcN3-_SJKF9ujD5Tfs2r3a2rS_YYREH1a36GJt0QUCnwVXpDPjZQg1hgDQLx4vaAzDnlAWdoYge7OChu75HZufi1CA_vEQnxIz_FaxrSM1CpQCWUvYq_yKrBA74UPqRb'
             },
             {
                 sampleId: 'mintfrost',
                 name: 'Mint Frost',
                 group: 'Samples',
-                code: 'TPB3:AAWKzYi6gMGmrQsEAQsAY2Ftc3BwbGlnaHQCBgA5eGVqbjkBBABjbXlrAQQAZmxhdAABAAICAgAEAQwDBgADAAUABgAHAAoBbQIAHGAAbgAu2KdEAQAAAFRiAI7w2BhhLaiOGAIBAAgDAAMBAwIDAAA'
+                code: 'TPB3:AAaKzYi6gMGmrQsEAQsAY2Ftc3BwbGlnaHQCBgA5eGVqbjkBBABjbXlrAQQAZmxhdAD_AQACAgIABAEMAwYAAwAFAAYABwAKAW0CABxgAG4ALtinRAEAAABUYgCO8NgYYS2ojhgCAQAIAwADAQMCAwA'
             },
             {
                 sampleId: 'royalvelvet',
                 name: 'Royal Velvet',
                 group: 'Samples',
-                code: 'TPB3:BcE9CsIwGAbg98tPK8VOgoM49wAiCJ5BHEScHAwx1ZD-hKQVF2-gR_Ag3sFzuLs7-Dzyvlm2xeFW_F4JjVD3UVcm6t6fgjpa03SRJSgvZ7fQlMMHo220bXNUwZFAWamOOGZzRxliY70JXmkHAmccgoaUcwaORAhIpMioZpjuEOBWnzUB2O7xfHzH6lq-J4wwSCFJMsmFEFIkDPgD'
+                code: 'TPB3:BcG9CcJAGAbg97u_SDCVYCHWGUAEwRnEQsTKwuNy0XD54y4RGzfQERzEHZzD3l7Q51G3zbJJD9f0-1Q0QtUHU9pg-vbodVbYugtMIT-f3MJQgtZbU4SiqTPtHQnkpe6IYzZ3FCPURWt9q43Dj8AZh6AhJZyBQwkBiQgxVQzTHTzc6r0mANs9HvfPWF_y14QRBhEkSSa5EEIKxfAH'
             },
             {
                 sampleId: 'starfield',
                 name: 'Starfield',
                 group: 'Samples',
-                code: 'TPB3:Pc69TttQAAXgc3zjCwGBGRhAMs5QVWIIWKThRyiUueJvQN0oJq0DNXHsYF_nhzdAYojKxNQVITEgsfECHfsEiBcoGxKC4VZBiO2c5TvHPDm7vb5_OneGmUeqqkkYHPxUhkRLJSpocgypyvwg9qJaHHmtOPBpopE1vsdCot5qdKOqkFhI9oOwJCSicr0e7wuJTvuoedwVEp_KieosConDqlpolzkDz_uRpSpueFkSet6yq2odlSW11H2fd9NmWFXpbDM6AIFxY-cKvwD94Ctb49JwNi_ufuemCWD8CzTgk6P9KKF90oK4QY-kbQz1WKTgFB0WDAeoYBJaa19whrN0kauArMCeQ5HQrk-uwP6If2_oZxT6UpGHgNOnVyFe9BrIdYzk0cEfkBvC-qv3MI8iyU1hFdDj0mvZAu80uSOsU5yihEeQ32Cv47nvV8hd2Ba_YuL1tgd-ABnCrGEbxPAAcjQNKQZyg2ZeDgH_AQ'
+                code: 'TPB3:Pc69TttQAAXgc3yTCyFqzcAAknEGhNQhYDUNP0IpzKgpHSq2UDetAzVx7GBf54c3qJQhgomJFSF1qNStL8DIE0R9AbohIRguSlR1O2f5zpHfz3___PNwYeeZQ6LqceAffVOGREfFym9zFolKPT9yw0YUup3I95hFK219iYREs9Pqh3UhsR4f-kFJSITlZjM6FBK97kn7tC8k3pRj1dsQEsd1td4tcwWu-zVNVNRy0zhw3S1HNXoqjRuJ83_eSdpBXSWr7fAImsCcUfuBM0D_9ZSlcW3Ye1ejy8wrApjbhQY88uU4SmiPNCF-YUjSMmaGLFJwkTYLhg1UsACttSe4wlU6yFRAVmC9RpHQjke-hbWMu3_oNgpjqchjwB7TOxBP-h3IKl7k0MMNyPfCvNWfsYYiyT1hFjDk5qR8AEearAlzgAFKuAd5AKuKx7FfIT_BMrmP-cltF1wCGSDbwEcQ-SlkmDWkmMpMZ3NyBs8'
             },
             {
                 sampleId: 'sunsetcoral',
                 name: 'Sunset Coral',
                 group: 'Samples',
-                code: 'TPB3:Y-253L1tPjeP5u6ZLIxcDMn5RYk5OZnpGSVMbAyWpjkFWVmMzAxGJtmMrBA5BkYGJiZmBhZGHkZeZjYGZgZWBjYGdgYuxlwmBpk4hhyGF1lOHowMDAwhCQxfNjZLJZ6sCpdgYmTgYGNgZmRmYmZmYmFiZWJgAAA'
+                code: 'TPB3:Y-u53L1tPjeP5u6ZLIxcDMn5RYk5OZnpGSVMbAyWpjkFWVmMzAxGJtmMrBA5hv-MDExMzAwsjDyMvMxsDMwMrAxsDOwMXIy5TAwycQw5DC-ynDwYGRgYQhIYvmxslko8WRUuwcTIwMHGwMzIzMTMzMTCxMrEAAA'
             }
         ],
         CUSTOM_SLUG: '__custom_import__',
@@ -258,6 +258,7 @@
         extraAssignments: {},
         customBaselineExtras: {},
         presetBaseline: null,
+        bakedUrlHints: { tiles: null, extras: {} },
         recolorMeta: {},
         recolorDrafts: {},
         liveExtraCanvases: {},
@@ -474,7 +475,7 @@
 
             const isData = typeof url === 'string' && url.startsWith('data:');
             const isSameOrigin = typeof url === 'string' && (url.startsWith('/') || url.startsWith(window.location.origin));
-            const isDirectHost = typeof url === 'string' && /^https:\/\/(?:files\.catbox\.moe|(?:[a-z0-9-]+\.)?qu\.ax)\//i.test(url);
+            const isDirectHost = typeof url === 'string' && /^https:\/\/(?:[a-z0-9-]+\.)?qu\.ax\//i.test(url);
 
             const p = new Promise(async resolve => {
                 if (isDirectHost && typeof GM_xmlhttpRequest === 'function') {
@@ -619,9 +620,15 @@
             } catch (_) {}
         }
 
-        function loadExtraImage(pack, file) {
-            if (!pack) return Promise.resolve(null);
-            if (file in pack.extras) return Promise.resolve(pack.extras[file]);
+        async function loadExtraImage(pack, file) {
+            if (!pack) return null;
+            if (file in pack.extras) {
+                const cachedImg = pack.extras[file];
+                if (cachedImg && typeof cachedImg.decode === 'function') {
+                    try { await cachedImg.decode(); } catch (_) {}
+                }
+                return cachedImg;
+            }
             if (pack.slug === Config.CUSTOM_SLUG) {
                 pack.extras[file] = null;
                 return Promise.resolve(null);
@@ -1140,7 +1147,7 @@
             return Array.from(found.values());
         }
 
-        async function uploadBlobToHost(blob, filename, onStatus = null, onUpgrade = null) {
+        async function uploadBlobToHost(blob, filename, onStatus = null, onUpgrade = null, { catboxOnly = false } = {}) {
             if (typeof GM_xmlhttpRequest !== 'function') {
                 return { ok: false, error: 'Auto-upload requires Tampermonkey/Violentmonkey GM_xmlhttpRequest.' };
             }
@@ -1179,7 +1186,18 @@
                     onload: res => {
                         const url = String(res.responseText || '').trim();
                         if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.png$/i.test(url)) {
-                            resolve({ ok: true, host: 'catbox', url });
+                            setTimeout(async () => {
+                                let verifiedImg = await loadExternalCORS(url);
+                                if (!verifiedImg) {
+                                    await new Promise(r => setTimeout(r, 650));
+                                    verifiedImg = await loadExternalCORS(url);
+                                }
+                                if (verifiedImg && (verifiedImg.naturalWidth || verifiedImg.width) > 0) {
+                                    resolve({ ok: true, host: 'catbox', url });
+                                } else {
+                                    resolve({ ok: false, error: 'Catbox returned unverified image URL' });
+                                }
+                            }, 350);
                         } else {
                             resolve({ ok: false, error: 'Catbox HTTP ' + res.status + (url ? ': ' + url.slice(0, 80) : '') });
                         }
@@ -1311,7 +1329,10 @@
                         }
                     } else {
                         catboxErr = res.error;
-                        if (!backupStarted) {
+                        console.warn(`[Texture Workshop] Catbox upload failed for ${filename}:`, catboxErr);
+                        if (catboxOnly) {
+                            finishPrimary({ ok: false, error: catboxErr });
+                        } else if (!backupStarted) {
                             launchBackup();
                         } else if (backupDone) {
                             finishPrimary({ ok: false, error: catboxErr + ' | ' + backupErr });
@@ -1320,7 +1341,7 @@
                 });
 
                 const launchBackup = () => {
-                    if (backupStarted || primarySettled) return;
+                    if (catboxOnly || backupStarted || primarySettled) return;
                     backupStarted = true;
                     startBackupRace().then(res => {
                         backupDone = true;
@@ -1335,7 +1356,7 @@
                     });
                 };
 
-                const hedgeTimer = setTimeout(launchBackup, 8000);
+                const hedgeTimer = catboxOnly ? null : setTimeout(launchBackup, 8000);
             });
         }
 
@@ -1348,7 +1369,7 @@
     const ShareCodec = (() => {
         const HOST_PREFIXES = [
             { tag: 'cb:', prefix: ['https:/', 'files.catbox.moe', ''].join('/') },
-            { tag: 'im:', prefix: ['https:/', 'https://imgur.com', ''].join('/') },
+            { tag: 'im:', prefix: ['https:/', 'i.imgur.com', ''].join('/') },
             { tag: 'fi:', prefix: ['https:/', 'iili.io', ''].join('/') }
         ];
         const shortenUrl = u => {
@@ -1678,57 +1699,22 @@
             const base = State.basePack;
             if (base?.slug === Config.CUSTOM_SLUG) collectLocalUrl(base.url);
             Object.values(State.customBaselineExtras || {}).forEach(collectLocalUrl);
-            Object.values(State.extraAssignments || {}).forEach(collectLocalUrl);
+            for (const [file, val] of Object.entries(State.extraAssignments || {})) {
+                if (!State.recolorMeta?.[`extra:${file}`]) {
+                    collectLocalUrl(val);
+                }
+            }
             Object.values(State.recolorMeta || {}).forEach(entry => {
                 if (entry) collectLocalUrl(entry.source);
             });
 
-            // Also host & cache baked composite tiles.png / recolored extras so Apply is instant
             let uploadedCount = 0;
-            const tilesIsLocal = base?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
-            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
-            const tilesNeedHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
-            if (tilesNeedHost) {
-                CanvasEngine.rebuildComposite();
-                const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                if (tilesHash && !Storage.getCachedUrlForHash(tilesHash)) {
-                    if (onProgress) onProgress('Hosting tiles.png...');
-                    const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
-                    const res = await ImageLoader.uploadBlobToHost(blob, 'tiles.png');
-                    if (!res.ok) return { ok: false, error: res.error };
-                    Storage.saveCachedUrlForHash(tilesHash, res.url);
-                    uploadedCount++;
-                }
-            }
 
-            const localRecoloredExtras = State.getModifiedLocalExtras();
-            for (let i = 0; i < localRecoloredExtras.length; i++) {
-                const item = localRecoloredExtras[i];
-                const dataUrl = State.extraAssignments[item.file];
-                const img = await ImageLoader.loadExternalCORS(dataUrl);
-                if (!img) continue;
-                const c = document.createElement('canvas');
-                c.width = img.naturalWidth || img.width;
-                c.height = img.naturalHeight || img.height;
-                c.getContext('2d').drawImage(img, 0, 0);
-                const hash = await Storage.computeCanvasHash(c);
-                if (hash && !Storage.getCachedUrlForHash(hash)) {
-                    if (onProgress) onProgress(`Hosting ${item.file}...`);
-                    const blob = await CanvasEngine.canvasToBlob(c);
-                    const res = await ImageLoader.uploadBlobToHost(blob, item.file);
-                    if (!res.ok) return { ok: false, error: res.error };
-                    Storage.saveCachedUrlForHash(hash, res.url);
-                    uploadedCount++;
-                }
-            }
-
-            if (urlUpgradeMap.size === 0) return { ok: true, uploadedCount };
-
+            // 1. Host un-recolored local source sheets/extras so non-destructive recipes keep their original base URL
             const localUrls = Array.from(urlUpgradeMap.keys());
-
             for (let i = 0; i < localUrls.length; i++) {
                 const dataUrl = localUrls[i];
-                if (onProgress) onProgress(`Hosting ${i + 1}/${localUrls.length}...`);
+                if (onProgress) onProgress(`Hosting base ${i + 1}/${localUrls.length}...`);
 
                 const img = await ImageLoader.loadExternalCORS(dataUrl);
                 if (!img) return { ok: false, error: 'Could not read local image data for sharing.' };
@@ -1755,33 +1741,94 @@
                 urlUpgradeMap.set(dataUrl, hostedUrl);
             }
 
-            const replaceIfUpgraded = val => (urlUpgradeMap.has(val) ? urlUpgradeMap.get(val) : val);
-
-            if (base?.slug === Config.CUSTOM_SLUG && urlUpgradeMap.has(base.url)) {
-                base.url = urlUpgradeMap.get(base.url);
-            }
-            for (const file of Object.keys(State.customBaselineExtras || {})) {
-                State.customBaselineExtras[file] = replaceIfUpgraded(State.customBaselineExtras[file]);
-            }
-            for (const file of Object.keys(State.extraAssignments || {})) {
-                const curVal = State.extraAssignments[file];
-                if (urlUpgradeMap.has(curVal)) {
-                    State.extraAssignments[file] = urlUpgradeMap.get(curVal);
-                    if (State.recolorMeta && State.recolorMeta['extra:' + file]) {
-                        State.clearExtraRecolor(file);
+            if (urlUpgradeMap.size > 0) {
+                const replaceIfUpgraded = val => (urlUpgradeMap.has(val) ? urlUpgradeMap.get(val) : val);
+                if (base?.slug === Config.CUSTOM_SLUG && urlUpgradeMap.has(base.url)) {
+                    base.url = urlUpgradeMap.get(base.url);
+                }
+                for (const file of Object.keys(State.customBaselineExtras || {})) {
+                    State.customBaselineExtras[file] = replaceIfUpgraded(State.customBaselineExtras[file]);
+                }
+                for (const file of Object.keys(State.extraAssignments || {})) {
+                    const curVal = State.extraAssignments[file];
+                    if (urlUpgradeMap.has(curVal) && !State.recolorMeta?.[`extra:${file}`]) {
+                        State.extraAssignments[file] = urlUpgradeMap.get(curVal);
+                    }
+                }
+                for (const entry of Object.values(State.recolorMeta || {})) {
+                    if (entry && urlUpgradeMap.has(entry.source)) {
+                        entry.source = urlUpgradeMap.get(entry.source);
                     }
                 }
             }
-            for (const entry of Object.values(State.recolorMeta || {})) {
-                if (entry && urlUpgradeMap.has(entry.source)) {
-                    entry.source = urlUpgradeMap.get(entry.source);
+
+            // 2. Host baked composite tiles.png so recipients can Apply without uploading
+            const tilesIsLocal = base?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+            const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            const tilesNeedHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
+            if (tilesNeedHost) {
+                CanvasEngine.rebuildComposite();
+                const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                let hostedTiles = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+                if (!hostedTiles && !State.isTilesModified() && State.bakedUrlHints?.tiles) {
+                    hostedTiles = State.bakedUrlHints.tiles;
+                    if (tilesHash) Storage.saveCachedUrlForHash(tilesHash, hostedTiles);
+                }
+                if (tilesHash && !hostedTiles) {
+                    if (onProgress) onProgress('Hosting tiles.png...');
+                    const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
+                    const res = await ImageLoader.uploadBlobToHost(blob, 'tiles.png');
+                    if (!res.ok) return { ok: false, error: res.error };
+                    hostedTiles = res.url;
+                    Storage.saveCachedUrlForHash(tilesHash, hostedTiles);
+                    uploadedCount++;
+                }
+                if (hostedTiles) {
+                    State.bakedUrlHints.tiles = hostedTiles;
+                    await Storage.upgradeMatchingPresetWithUrl(hostedTiles);
                 }
             }
 
-            const finalTilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-            const finalTilesUrl = finalTilesHash ? Storage.getCachedUrlForHash(finalTilesHash) : null;
-            if (finalTilesUrl) {
-                await Storage.upgradeMatchingPresetWithUrl(finalTilesUrl);
+            // 3. Host baked recolored extras & procedural studio_* extras (preserving State.recolorMeta)
+            const localExtrasToHost = Config.ALL_EXTRA_ITEMS.filter(it => {
+                const v = State.extraAssignments[it.file];
+                if (State.isLocalDataUrl(v)) return true;
+                if (typeof v === 'number' && State.packs[v]?.slug?.startsWith('studio_')) {
+                    return Boolean(State.packs[v]?.extras?.[it.file]);
+                }
+                return false;
+            });
+            for (let i = 0; i < localExtrasToHost.length; i++) {
+                const item = localExtrasToHost[i];
+                const v = State.extraAssignments[item.file];
+                const dataUrl = typeof v === 'number' ? State.packs[v]?.extras?.[item.file]?.src : v;
+                const img = await ImageLoader.loadExternalCORS(dataUrl);
+                if (!img) continue;
+                if (typeof img.decode === 'function') {
+                    try { await img.decode(); } catch (_) {}
+                }
+                const c = document.createElement('canvas');
+                c.width = img.naturalWidth || img.width;
+                c.height = img.naturalHeight || img.height;
+                c.getContext('2d').drawImage(img, 0, 0);
+                const hash = await Storage.computeCanvasHash(c);
+                let hostedExtra = hash ? Storage.getCachedUrlForHash(hash) : null;
+                if (!hostedExtra && State.bakedUrlHints?.extras?.[item.file]) {
+                    hostedExtra = State.bakedUrlHints.extras[item.file];
+                    if (hash) Storage.saveCachedUrlForHash(hash, hostedExtra);
+                }
+                if (hash && !hostedExtra) {
+                    if (onProgress) onProgress(`Hosting ${item.file}...`);
+                    const blob = await CanvasEngine.canvasToBlob(c);
+                    const res = await ImageLoader.uploadBlobToHost(blob, item.file);
+                    if (!res.ok) return { ok: false, error: res.error };
+                    hostedExtra = res.url;
+                    Storage.saveCachedUrlForHash(hash, hostedExtra);
+                    uploadedCount++;
+                }
+                if (hostedExtra) {
+                    State.bakedUrlHints.extras[item.file] = hostedExtra;
+                }
             }
 
             Storage.saveState();
@@ -1835,7 +1882,7 @@
                     const blob = await CanvasEngine.canvasToBlob(c);
                     if (!blob) return { ok: false, error: 'Imgur blocked pixel access (CORS) on that image.' };
                     const isTiles = c.width === Config.COLS * Config.TILE_SIZE && c.height === Config.ROWS * Config.TILE_SIZE;
-                    const res = await ImageLoader.uploadBlobToHost(blob, isTiles ? 'tiles.png' : 'custom-extra.png');
+                    const res = await ImageLoader.uploadBlobToHost(blob, isTiles ? 'tiles.png' : 'custom-extra.png', null, null, { catboxOnly: true });
                     if (!res.ok) return { ok: false, error: res.error };
                     hostedUrl = res.url;
                     if (hash) Storage.saveCachedUrlForHash(hash, hostedUrl);
@@ -1890,10 +1937,11 @@
                     if (onProgress) onProgress('Hosting tiles.png...');
                     const blob = await CanvasEngine.canvasToBlob(CanvasEngine.compositeCanvas);
                     if (blob) {
-                        const up = await ImageLoader.uploadBlobToHost(blob, 'tiles.png');
+                        const up = await ImageLoader.uploadBlobToHost(blob, 'tiles.png', null, null, { catboxOnly: true });
                         if (up.ok) {
                             if (cachedComp) Storage.removeCachedUrl(cachedComp);
                             Storage.saveCachedUrlForHash(compHash, up.url);
+                            State.bakedUrlHints.tiles = up.url;
                             await Storage.upgradeMatchingPresetWithUrl(up.url, cachedComp);
                             mirroredCount++;
                         }
@@ -1902,7 +1950,8 @@
             }
 
             const localRecoloredExtras = State.getModifiedLocalExtras();
-            for (const item of localRecoloredExtras) {
+            for (let i = 0; i < localRecoloredExtras.length; i++) {
+                const item = localRecoloredExtras[i];
                 const dataUrl = State.extraAssignments[item.file];
                 const img = await ImageLoader.loadExternalCORS(dataUrl);
                 if (!img) continue;
@@ -1910,19 +1959,14 @@
                 c.width = img.naturalWidth || img.width;
                 c.height = img.naturalHeight || img.height;
                 c.getContext('2d').drawImage(img, 0, 0);
-                const exHash = await Storage.computeCanvasHash(c);
-                const cachedEx = exHash ? Storage.getCachedUrlForHash(exHash) : null;
-                if (exHash && (!cachedEx || isImgurUrl(cachedEx))) {
-                    if (onProgress) onProgress('Hosting ' + item.file + '...');
+                const hash = await Storage.computeCanvasHash(c);
+                if (hash && !Storage.getCachedUrlForHash(hash)) {
+                    if (onProgress) onProgress(`Hosting ${item.file}...`);
                     const blob = await CanvasEngine.canvasToBlob(c);
-                    if (blob) {
-                        const up = await ImageLoader.uploadBlobToHost(blob, item.file);
-                        if (up.ok) {
-                            if (cachedEx) Storage.removeCachedUrl(cachedEx);
-                            Storage.saveCachedUrlForHash(exHash, up.url);
-                            mirroredCount++;
-                        }
-                    }
+                    const res = await ImageLoader.uploadBlobToHost(blob, item.file);
+                    if (!res.ok) return { ok: false, error: res.error };
+                    Storage.saveCachedUrlForHash(hash, res.url);
+                    mirroredCount++;
                 }
             }
 
@@ -2006,6 +2050,7 @@
 
             const baseSlugIdx = intern(base.slug);
             let customUrlIdx = 0xff;
+            let bakedTilesUrlIdx = 0xff;
             const baseExtras = new Array();
             if (base.slug === Config.CUSTOM_SLUG && base.url) {
                 if (State.isLocalDataUrl(base.url)) {
@@ -2021,15 +2066,15 @@
                         if (fIdx >= 0) baseExtras.push(Array.of(fIdx, intern(serialized)));
                     }
                 }
-            } else if (typeof CanvasEngine !== 'undefined' && CanvasEngine.compositeCanvas) {
-                const tilesIsLocal = base.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
-                const hasMixed = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
-                if (State.isTilesModified() || tilesIsLocal || hasMixed) {
-                    const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                    const hostedTiles = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
-                    if (hostedTiles && !State.isLocalDataUrl(hostedTiles)) {
-                        customUrlIdx = intern(shortenUrl(hostedTiles));
-                    }
+            }
+
+            const tilesIsLocal = base.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+            const hasMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
+            if ((State.isTilesModified() || tilesIsLocal || hasMixedCells) && typeof CanvasEngine !== 'undefined' && CanvasEngine.compositeCanvas) {
+                const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                const hostedTiles = (tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null) || State.bakedUrlHints?.tiles || null;
+                if (hostedTiles && !State.isLocalDataUrl(hostedTiles) && hostedTiles !== base.url) {
+                    bakedTilesUrlIdx = intern(shortenUrl(hostedTiles));
                 }
             }
 
@@ -2067,8 +2112,10 @@
 
             const extraDiffs = new Array();
             const recolorExtras = new Array();
-            Config.ALL_EXTRA_ITEMS.forEach((item, fIdx) => {
-                if (!State.isExtraModified(item.file)) return;
+            const bakedExtraUrls = new Array();
+            for (let fIdx = 0; fIdx < Config.ALL_EXTRA_ITEMS.length; fIdx++) {
+                const item = Config.ALL_EXTRA_ITEMS[fIdx];
+                if (!State.isExtraModified(item.file)) continue;
                 const val = State.extraAssignments[item.file];
                 const meta = State.recolorMeta[`extra:${item.file}`];
                 if (State.isLocalDataUrl(val) && meta) {
@@ -2080,6 +2127,22 @@
                         const cp = meta.cooldownParams || ap;
                         const isSplit = JSON.stringify(ap) !== JSON.stringify(cp);
                         recolorExtras.push({ fIdx, srcIdx: intern(srcRef), ap, cp, isSplit });
+
+                        let hostedExtra = State.bakedUrlHints?.extras?.[item.file] || null;
+                        if (!hostedExtra) {
+                            const bImg = await ImageLoader.loadExternalCORS(val);
+                            if (bImg) {
+                                const c = document.createElement('canvas');
+                                c.width = bImg.naturalWidth || bImg.width;
+                                c.height = bImg.naturalHeight || bImg.height;
+                                c.getContext('2d').drawImage(bImg, 0, 0);
+                                const hash = await Storage.computeCanvasHash(c);
+                                hostedExtra = hash ? Storage.getCachedUrlForHash(hash) : null;
+                            }
+                        }
+                        if (hostedExtra && !State.isLocalDataUrl(hostedExtra)) {
+                            bakedExtraUrls.push(Array.of(fIdx, intern(shortenUrl(hostedExtra))));
+                        }
                     }
                 } else {
                     const serialized = serializeSourceRef(val);
@@ -2087,12 +2150,29 @@
                     else if (!base.slug || base.slug === Config.CUSTOM_SLUG || serialized !== base.slug) {
                         extraDiffs.push(Array.of(fIdx, intern(serialized)));
                     }
+                    if (typeof val === 'number' && State.packs[val]?.slug?.startsWith('studio_') && State.packs[val]?.extras?.[item.file]) {
+                        let hostedStudioExtra = State.bakedUrlHints?.extras?.[item.file] || null;
+                        if (!hostedStudioExtra) {
+                            const sImg = await ImageLoader.loadExtraImage(State.packs[val], item.file);
+                            if (sImg) {
+                                const c = document.createElement('canvas');
+                                c.width = sImg.naturalWidth || sImg.width;
+                                c.height = sImg.naturalHeight || sImg.height;
+                                c.getContext('2d').drawImage(sImg, 0, 0);
+                                const hash = await Storage.computeCanvasHash(c);
+                                hostedStudioExtra = hash ? Storage.getCachedUrlForHash(hash) : null;
+                            }
+                        }
+                        if (hostedStudioExtra && !State.isLocalDataUrl(hostedStudioExtra)) {
+                            bakedExtraUrls.push(Array.of(fIdx, intern(shortenUrl(hostedStudioExtra))));
+                        }
+                    }
                 }
-            });
+            }
 
             const uniqueUh = Array.from(new Set(unhostedFiles));
             const w = createBinWriter();
-            w.u8(5);
+            w.u8(6);
             w.packedName(presetName);
             w.u8(strTable.length);
             const urlKindMap = { 'cb:': 2, 'im:': 4, 'fi:': 6 };
@@ -2114,6 +2194,7 @@
             }
             w.u8(baseSlugIdx);
             w.u8(customUrlIdx);
+            w.u8(bakedTilesUrlIdx);
             w.u8(baseExtras.length);
             for (const [fIdx, sIdx] of baseExtras) { w.u8(fIdx); w.u8(sIdx); }
 
@@ -2141,8 +2222,14 @@
                 if (re.isSplit) w.writeParams(re.cp);
             }
 
-            w.u8(uniqueUh.length);
-            for (const f of uniqueUh) w.str(f);
+            if (uniqueUh.length > 0 || bakedExtraUrls.length > 0) {
+                w.u8(uniqueUh.length);
+                for (const f of uniqueUh) w.str(f);
+                if (bakedExtraUrls.length > 0) {
+                    w.u8(bakedExtraUrls.length);
+                    for (const [fIdx, uIdx] of bakedExtraUrls) { w.u8(fIdx); w.u8(uIdx); }
+                }
+            }
 
             const rawBytes = w.toBytes();
             const compressed = await deflateBytes(rawBytes);
@@ -2174,12 +2261,12 @@
 
                 const r = createBinReader(bytes);
                 const binVer = r.u8();
-                if (binVer !== 3 && binVer !== 4 && binVer !== 5) {
+                if (binVer !== 3 && binVer !== 4 && binVer !== 5 && binVer !== 6) {
                     return { ok: false, error: 'Unsupported TPB3 binary version.' };
                 }
 
-                if (binVer === 4 || binVer === 5) {
-                    const embeddedName = binVer === 5 ? decodeNameFromReader(r) : r.str();
+                if (binVer >= 4) {
+                    const embeddedName = binVer >= 5 ? decodeNameFromReader(r) : r.str();
                     const strCount = r.u8();
                     const strTable = new Array();
                     const kindToTag = { 2: 'cb:', 4: 'im:', 6: 'fi:' };
@@ -2199,6 +2286,12 @@
                     const customUrlIdx = r.u8();
                     if (customUrlIdx !== 0xff && strTable[customUrlIdx]) {
                         data.u = expandUrl(strTable[customUrlIdx]);
+                    }
+                    if (binVer >= 6) {
+                        const bakedTilesUrlIdx = r.u8();
+                        if (bakedTilesUrlIdx !== 0xff && strTable[bakedTilesUrlIdx]) {
+                            data.bt = expandUrl(strTable[bakedTilesUrlIdx]);
+                        }
                     }
 
                     const beCount = r.u8();
@@ -2256,11 +2349,22 @@
                         }
                     }
 
-                    const uhCount = r.u8();
-                    if (uhCount > 0) {
-                        data.uh = new Array();
-                        for (let i = 0; i < uhCount; i++) data.uh.push(r.str());
-                    }
+                    try {
+                        const uhCount = r.u8();
+                        if (uhCount > 0) {
+                            data.uh = new Array();
+                            for (let i = 0; i < uhCount; i++) data.uh.push(r.str());
+                        }
+                        const buCount = r.u8();
+                        if (buCount > 0) {
+                            data.bu = {};
+                            for (let i = 0; i < buCount; i++) {
+                                const item = Config.ALL_EXTRA_ITEMS[r.u8()];
+                                const url = expandUrl(strTable[r.u8()]);
+                                if (item && url) data.bu[item.file] = url;
+                            }
+                        }
+                    } catch (_) {}
 
                     return { ok: true, data };
                 }
@@ -2372,6 +2476,7 @@
                         pos0 = 3 + (bytes0[1] | (bytes0[2] << 8));
                     }
                     const oldStrCount = bytes0[pos0];
+                    const targetSlotOffset = bytes0[0] >= 6 ? 2 : 1;
                     if (oldStrCount < 254) {
                         const shortTok = shortenUrl(fallbackCustomUrl);
                         const tokKindMap = { 'cb:': 2, 'im:': 4, 'fi:': 6 };
@@ -2389,7 +2494,7 @@
                                 scan += 2 + sl;
                             }
                         }
-                        if (validScan && scan + 2 <= bytes0.length && bytes0[scan + 1] === 0xff) {
+                        if (validScan && scan + targetSlotOffset < bytes0.length && bytes0[scan + targetSlotOffset] === 0xff) {
                             const newEntry = new Uint8Array(3 + strBytes.length);
                             newEntry[0] = tokKind;
                             newEntry[1] = strBytes.length & 0xff;
@@ -2401,7 +2506,7 @@
                             rebuilt[pos0] = oldStrCount + 1;
                             rebuilt.set(newEntry, scan);
                             rebuilt.set(bytes0.subarray(scan), scan + newEntry.length);
-                            rebuilt[scan + newEntry.length + 1] = oldStrCount;
+                            rebuilt[scan + newEntry.length + targetSlotOffset] = oldStrCount;
 
                             const recomp0 = await deflateBytes(rebuilt);
                             const upgradedCode = 'TPB3:' + bytesToBase64Url(recomp0 || rebuilt);
@@ -2416,12 +2521,12 @@
             if (!bytes || bytes.length < 4) return cleaned;
 
             const binVer = bytes[0];
-            if (binVer !== 3 && binVer !== 4 && binVer !== 5) return cleaned;
+            if (binVer !== 3 && binVer !== 4 && binVer !== 5 && binVer !== 6) return cleaned;
 
             let restOffset = 0;
             if (binVer === 3) {
                 restOffset = 1;
-            } else if (binVer === 5) {
+            } else if (binVer >= 5) {
                 const hdr = bytes[1];
                 const is6Bit = Boolean(hdr & 0x80);
                 const len = hdr & 0x7f;
@@ -2433,8 +2538,8 @@
             if (restOffset > bytes.length) return cleaned;
 
             const tail = bytes.subarray(restOffset);
-            const nextVer = binVer === 3 ? 3 : 5;
-            const nameBytes = nextVer === 5
+            const nextVer = binVer === 3 ? 3 : (binVer >= 6 ? 6 : 5);
+            const nameBytes = nextVer >= 5
             ? encodeNameBytes(nextName)
             : (() => {
                 const nb = new TextEncoder().encode((nextName || '').trim());
@@ -2474,6 +2579,8 @@
                 const urlsToMirror = new Set();
                 if (isNonCatboxHostUrl(preset.customTilesUrl)) urlsToMirror.add(preset.customTilesUrl);
                 if (isNonCatboxHostUrl(data.u)) urlsToMirror.add(data.u);
+                if (isNonCatboxHostUrl(data.bt)) urlsToMirror.add(data.bt);
+                Object.values(data.bu || {}).forEach(u => { if (isNonCatboxHostUrl(u)) urlsToMirror.add(u); });
                 const scanTok = tok => {
                     if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         const u = tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
@@ -2504,7 +2611,7 @@
                         const blob = await CanvasEngine.canvasToBlob(c);
                         if (!blob) continue;
                         const isTiles = c.width === Config.COLS * Config.TILE_SIZE && c.height === Config.ROWS * Config.TILE_SIZE;
-                        const up = await ImageLoader.uploadBlobToHost(blob, isTiles ? 'tiles.png' : 'custom-extra.png');
+                        const up = await ImageLoader.uploadBlobToHost(blob, isTiles ? 'tiles.png' : 'custom-extra.png', null, null, { catboxOnly: true });
                         if (!up.ok) continue;
                         cbUrl = up.url;
                         if (hash) Storage.saveCachedUrlForHash(hash, cbUrl);
@@ -2520,10 +2627,10 @@
                     const cleaned = (rawCode || '').trim();
                     if (!cleaned.startsWith('TPB3:')) return cleaned;
                     const bytes = await inflateBytes(base64UrlToBytes(cleaned.slice(5)));
-                    if (!bytes || (bytes[0] !== 3 && bytes[0] !== 4 && bytes[0] !== 5)) return cleaned;
+                    if (!bytes || (bytes[0] !== 3 && bytes[0] !== 4 && bytes[0] !== 5 && bytes[0] !== 6)) return cleaned;
                     const ver = bytes[0];
                     let pos = 1;
-                    if (ver === 5) {
+                    if (ver >= 5) {
                         const h = bytes[1];
                         pos = 2 + ((h & 0x80) ? Math.ceil(((h & 0x7f) * 6) / 8) : (h & 0x7f));
                     } else if (ver === 4) {
@@ -2850,18 +2957,24 @@
                 if (saved.customPackUrl) {
                     const customImg = await ImageLoader.loadExternalCORS(saved.customPackUrl);
                     if (customImg) {
-                        State.packs.unshift({
+                        const existingCustomIdx = State.packs.findIndex(p => p.slug === Config.CUSTOM_SLUG);
+                        const customEntry = {
                             name: 'Custom Tiles',
                             slug: Config.CUSTOM_SLUG,
                             url: saved.customPackUrl,
                             img: customImg,
                             extras: {}
-                        });
-                        for (const k of Object.keys(State.cellAssignments)) {
-                            if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
-                        }
-                        for (const k of Object.keys(State.extraAssignments)) {
-                            if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                        };
+                        if (existingCustomIdx >= 0) {
+                            State.packs[existingCustomIdx] = customEntry;
+                        } else {
+                            State.packs.unshift(customEntry);
+                            for (const k of Object.keys(State.cellAssignments)) {
+                                if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
+                            }
+                            for (const k of Object.keys(State.extraAssignments)) {
+                                if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                            }
                         }
                     }
                 }
@@ -3143,7 +3256,10 @@
                 }
 
                 const barePresetCode = await ShareCodec.withEmbeddedName(p.code, '');
-                const nameMatches = activePresetName && p.name === activePresetName && !State.isAnythingModified();
+                const hasBaselineDiff = typeof Dialogs !== 'undefined' && Dialogs.getResetCategoryStatus
+                ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                : State.isAnythingModified();
+                const nameMatches = activePresetName && p.name === activePresetName && !hasBaselineDiff;
                 if (barePresetCode === bareCurrentCode || nameMatches) {
                     const namedCode = await ShareCodec.encode(p.name);
                     if (p.customTilesUrl !== url) {
@@ -3184,8 +3300,9 @@
                 }
                 if (!url && !p.noCustomUrl && p.code) {
                     const decoded = await ShareCodec.decode(p.code);
-                    if (decoded?.data?.u) {
-                        url = decoded.data.u;
+                    const bakedOrBaseUrl = decoded?.data?.bt || (decoded?.data?.b === Config.CUSTOM_SLUG && !decoded?.data?.c && !decoded?.data?.rc ? decoded?.data?.u : (!decoded?.data?.b || decoded?.data?.b !== Config.CUSTOM_SLUG ? decoded?.data?.u : null));
+                    if (bakedOrBaseUrl) {
+                        url = bakedOrBaseUrl;
                         p.customTilesUrl = url;
                         presetsUpdated = true;
                     } else if (decoded?.ok && !decoded.data?.c && !decoded.data?.rc) {
@@ -3279,15 +3396,19 @@
 
             let stateChanged = false;
             if (targetEntry.filename === 'tiles.png') {
-                if (State.basePack?.slug === Config.CUSTOM_SLUG && (State.basePack.url === oldUrl || State.isLocalDataUrl(State.basePack.url))) {
+                if (State.bakedUrlHints?.tiles === oldUrl || !State.bakedUrlHints?.tiles) {
+                    State.bakedUrlHints.tiles = catboxUrl;
+                }
+                if (State.basePack?.slug === Config.CUSTOM_SLUG && !State.isTilesModified() && (State.basePack.url === oldUrl || State.isLocalDataUrl(State.basePack.url))) {
                     State.basePack.url = catboxUrl;
                     stateChanged = true;
                 }
                 await upgradeMatchingPresetWithUrl(catboxUrl, oldUrl);
             } else if (targetEntry.filename) {
-                if (targetEntry.filename in State.extraAssignments && (State.extraAssignments[targetEntry.filename] === oldUrl || State.isLocalDataUrl(State.extraAssignments[targetEntry.filename]))) {
+                if (State.recolorMeta?.[`extra:${targetEntry.filename}`]) {
+                    State.bakedUrlHints.extras[targetEntry.filename] = catboxUrl;
+                } else if (targetEntry.filename in State.extraAssignments && (State.extraAssignments[targetEntry.filename] === oldUrl || State.isLocalDataUrl(State.extraAssignments[targetEntry.filename]))) {
                     State.extraAssignments[targetEntry.filename] = catboxUrl;
-                    State.clearExtraRecolor(targetEntry.filename);
                     stateChanged = true;
                 }
                 if (targetEntry.filename in State.customBaselineExtras && State.customBaselineExtras[targetEntry.filename] === oldUrl) {
@@ -3325,7 +3446,18 @@
 
             if (resubmitProfile && targetEntry.formLabel && !/^\/game(?:$|[/?#])/.test(window.location.pathname)) {
                 try {
-                    await ProfileSync.submitFieldValues({ [targetEntry.formLabel]: catboxUrl });
+                    if (typeof Dialogs !== 'undefined' && Dialogs.gatherExportableEntries) {
+                        const entries = await Dialogs.gatherExportableEntries();
+                        const fullFields = {};
+                        for (const ent of entries) {
+                            fullFields[ent.formLabel] = ent.filename === targetEntry.filename
+                                ? catboxUrl
+                            : (ent.resolvedUrl || ent.fallbackUrl || '');
+                        }
+                        await ProfileSync.submitFieldValues(fullFields);
+                    } else {
+                        await ProfileSync.submitFieldValues({ [targetEntry.formLabel]: catboxUrl });
+                    }
                 } catch (_) {}
             }
         }
@@ -5517,13 +5649,21 @@
             for (const [file, val] of Object.entries(State.customBaselineExtras)) {
                 baselineRef[file] = encodeExtraRef(val);
             }
+            const recolorMetaRef = {};
+            for (const [k, entry] of Object.entries(State.recolorMeta || {})) {
+                if (!entry) continue;
+                recolorMetaRef[k] = {
+                    ...JSON.parse(JSON.stringify(entry)),
+                    sourceRef: encodeExtraRef(entry.source)
+                };
+            }
             const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
             return {
                 baseSlug: State.basePack?.slug || 'classic',
                 cellsRef,
                 extrasRef,
                 baselineRef,
-                recolorMeta: JSON.parse(JSON.stringify(State.recolorMeta)),
+                recolorMeta: recolorMetaRef,
                 presetBaseline: State.presetBaseline ? JSON.parse(JSON.stringify(State.presetBaseline)) : null,
                 customPackData: customPack ? { name: customPack.name, url: customPack.url, img: customPack.img, extras: { ...customPack.extras } } : null
             };
@@ -5613,7 +5753,16 @@
                 for (const [file, ref] of Object.entries(snap.baselineRef || {})) {
                     State.customBaselineExtras[file] = decodeExtraRef(ref, slugToIdx);
                 }
-                State.recolorMeta = snap.recolorMeta ? JSON.parse(JSON.stringify(snap.recolorMeta)) : {};
+                State.recolorMeta = {};
+                for (const [k, entry] of Object.entries(snap.recolorMeta || {})) {
+                    if (!entry) continue;
+                    const cloned = JSON.parse(JSON.stringify(entry));
+                    if (cloned.sourceRef) {
+                        cloned.source = decodeExtraRef(cloned.sourceRef, slugToIdx);
+                        delete cloned.sourceRef;
+                    }
+                    State.recolorMeta[k] = cloned;
+                }
                 State.presetBaseline = snap.presetBaseline ? JSON.parse(JSON.stringify(snap.presetBaseline)) : null;
 
                 await Promise.all([
@@ -6953,11 +7102,23 @@
             const tilesNeedsHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             const tilesHash = tilesNeedsHost ? await Storage.computeCanvasHash(CanvasEngine.compositeCanvas) : null;
             let cachedTilesUrl = tilesHash ? Storage.getCachedUrlForHash(tilesHash) : null;
+            if (!cachedTilesUrl && tilesNeedsHost && State.bakedUrlHints?.tiles && !State.isLocalDataUrl(State.bakedUrlHints.tiles)) {
+                cachedTilesUrl = State.bakedUrlHints.tiles;
+                if (tilesHash) Storage.saveCachedUrlForHash(tilesHash, cachedTilesUrl);
+            }
             if (!cachedTilesUrl && tilesNeedsHost && State.presetBaseline?.name && !Dialogs.getResetCategoryStatus().walls && !Dialogs.getResetCategoryStatus().elements) {
                 const matchedPreset = Storage.getPresets().find(p => !p.sampleId && p.name === State.presetBaseline.name && p.customTilesUrl && !State.isLocalDataUrl(p.customTilesUrl));
                 if (matchedPreset) {
                     cachedTilesUrl = matchedPreset.customTilesUrl;
                     if (tilesHash) Storage.saveCachedUrlForHash(tilesHash, cachedTilesUrl);
+                }
+            }
+            if (cachedTilesUrl && !State.isLocalDataUrl(cachedTilesUrl)) {
+                const checkImg = await ImageLoader.loadExternalCORS(cachedTilesUrl);
+                if (!checkImg) {
+                    Storage.removeCachedUrl(cachedTilesUrl);
+                    if (State.bakedUrlHints?.tiles === cachedTilesUrl) State.bakedUrlHints.tiles = null;
+                    cachedTilesUrl = null;
                 }
             }
             const defaultTilesUrl = (basePack.slug === Config.CUSTOM_SLUG && !tilesIsLocal)
@@ -6986,7 +7147,11 @@
                 const isLocal = State.isLocalDataUrl(rawVal) || State.isLocalDataUrl(img.src);
 
                 const hash = isLocal ? await getCanvasHashFromImage(img) : null;
-                const cachedExtraUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                let cachedExtraUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                if (!cachedExtraUrl && isLocal && State.bakedUrlHints?.extras?.[item.file] && !State.isLocalDataUrl(State.bakedUrlHints.extras[item.file])) {
+                    cachedExtraUrl = State.bakedUrlHints.extras[item.file];
+                    if (hash) Storage.saveCachedUrlForHash(hash, cachedExtraUrl);
+                }
                 let autoUrl = '';
                 if (!isLocal && rawVal !== null) {
                     autoUrl = State.isCustomUrlAssignment(rawVal)
@@ -7749,15 +7914,20 @@
                         if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, typed);
                         if (entry.filename === 'tiles.png') {
                             if (postBakeTilesHash) Storage.saveCachedUrlForHash(postBakeTilesHash, typed);
+                            State.bakedUrlHints.tiles = typed;
                             hostedTilesUrl = typed;
                             if (State.basePack?.slug === Config.CUSTOM_SLUG && !State.isTilesModified()) {
                                 const loadedImg = await ImageLoader.loadExternalCORS(typed);
                                 if (loadedImg) await applyCustomTilesAsset({ url: typed, img: loadedImg, label: 'Hosted' });
                             }
                         } else if (entry.filename in State.extraAssignments) {
-                            State.extraAssignments[entry.filename] = typed;
-                            State.clearExtraRecolor(entry.filename);
-                            anyExtraHosted = true;
+                            if (State.recolorMeta?.[`extra:${entry.filename}`]) {
+                                State.bakedUrlHints.extras[entry.filename] = typed;
+                                anyExtraHosted = true;
+                            } else {
+                                State.extraAssignments[entry.filename] = typed;
+                                anyExtraHosted = true;
+                            }
                         }
                     }
                     fieldValues[entry.formLabel] = typed || entry.fallbackUrl || '';
@@ -7765,7 +7935,8 @@
 
                 if (hostedTilesUrl) {
                     await Storage.upgradeMatchingPresetWithUrl(hostedTilesUrl);
-                } else if (anyExtraHosted && State.presetBaseline?.name) {
+                }
+                if (anyExtraHosted && State.presetBaseline?.name) {
                     const presets = Storage.getPresets();
                     const p = presets.find(x => !x.sampleId && x.name === State.presetBaseline.name);
                     if (p) {
@@ -7773,7 +7944,8 @@
                         Storage.setPresets(presets);
                     }
                 }
-                if (hostedTilesUrl || anyExtraHosted) Storage.saveState();
+                Storage.saveState();
+                window.dispatchEvent(new CustomEvent('tp-workshop-url-upgraded', { detail: { filename: 'tiles.png', url: hostedTilesUrl } }));
 
                 if (uploadAborted) return;
                 await ProfileSync.submitFieldValues(fieldValues);
@@ -8260,6 +8432,7 @@
             if (!presetName && data.n) presetName = data.n;
 
             const warnings = [];
+            State.bakedUrlHints = { tiles: null, extras: {} };
             let targetBaseIdx = State.packs.findIndex(p => p.slug === data.b);
 
             if (data.b === Config.CUSTOM_SLUG) {
@@ -8275,8 +8448,21 @@
                         img: customImg,
                         extras: {}
                     };
-                    if (targetBaseIdx >= 0) State.packs[targetBaseIdx] = customPack;
-                    else { State.packs.unshift(customPack); targetBaseIdx = 0; }
+                    if (targetBaseIdx >= 0) {
+                        State.packs[targetBaseIdx] = customPack;
+                    } else {
+                        State.packs.unshift(customPack);
+                        targetBaseIdx = 0;
+                        for (const k of Object.keys(State.cellAssignments)) {
+                            if (typeof State.cellAssignments[k] === 'number') State.cellAssignments[k] += 1;
+                        }
+                        for (const k of Object.keys(State.extraAssignments)) {
+                            if (typeof State.extraAssignments[k] === 'number') State.extraAssignments[k] += 1;
+                        }
+                        for (const entry of Object.values(State.recolorMeta)) {
+                            if (entry && typeof entry.source === 'number') entry.source += 1;
+                        }
+                    }
                 } else {
                     const classicIdx = State.packs.findIndex(p => p.slug === 'classic');
                     targetBaseIdx = classicIdx >= 0 ? classicIdx : 0;
@@ -8467,27 +8653,43 @@
                 });
             }
 
-            if (data.u && !State.isLocalDataUrl(data.u)) {
+            if (data.bu && typeof data.bu === 'object') {
+                for (const [file, hostedExtraUrl] of Object.entries(data.bu)) {
+                    if (!hostedExtraUrl || State.isLocalDataUrl(hostedExtraUrl)) continue;
+                    State.bakedUrlHints.extras[file] = hostedExtraUrl;
+                    const resolved = await ImageLoader.resolveExtraAssignment(file);
+                    const bImg = resolved.img;
+                    if (!bImg) continue;
+                    if (typeof bImg.decode === 'function') {
+                        try { await bImg.decode(); } catch (_) {}
+                    }
+                    const c = document.createElement('canvas');
+                    c.width = bImg.naturalWidth || bImg.width;
+                    c.height = bImg.naturalHeight || bImg.height;
+                    c.getContext('2d').drawImage(bImg, 0, 0);
+                    const h = await Storage.computeCanvasHash(c);
+                    if (h) Storage.saveCachedUrlForHash(h, hostedExtraUrl);
+                }
+            }
+
+            if (data.u && !State.isLocalDataUrl(data.u) && data.b === Config.CUSTOM_SLUG && State.basePack?.img) {
+                const baseC = document.createElement('canvas');
+                baseC.width = Config.COLS * Config.TILE_SIZE;
+                baseC.height = Config.ROWS * Config.TILE_SIZE;
+                baseC.getContext('2d').drawImage(State.basePack.img, 0, 0, baseC.width, baseC.height);
+                const baseHash = await Storage.computeCanvasHash(baseC);
+                if (baseHash) Storage.saveCachedUrlForHash(baseHash, data.u);
+            }
+
+            const bakedTilesUrl = (data.bt && !State.isLocalDataUrl(data.bt))
+            ? data.bt
+            : (data.u && !State.isLocalDataUrl(data.u) && (data.b !== Config.CUSTOM_SLUG || (!data.c && !data.rc)) ? data.u : null);
+
+            if (bakedTilesUrl) {
+                State.bakedUrlHints.tiles = bakedTilesUrl;
                 CanvasEngine.rebuildComposite();
                 const compHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
-                const isUnbakedCustomBase = data.b === Config.CUSTOM_SLUG && Boolean(data.c || data.rc);
-                if (isUnbakedCustomBase) {
-                    if (compHash && Storage.getCachedUrlForHash(compHash) === data.u) {
-                        Storage.removeCachedUrl(data.u);
-                    }
-                    if (State.basePack?.img) {
-                        const baseC = document.createElement('canvas');
-                        baseC.width = Config.COLS * Config.TILE_SIZE;
-                        baseC.height = Config.ROWS * Config.TILE_SIZE;
-                        baseC.getContext('2d').drawImage(State.basePack.img, 0, 0, baseC.width, baseC.height);
-                        const baseHash = await Storage.computeCanvasHash(baseC);
-                        if (baseHash && baseHash !== compHash) {
-                            Storage.saveCachedUrlForHash(baseHash, data.u);
-                        }
-                    }
-                } else if (compHash) {
-                    Storage.saveCachedUrlForHash(compHash, data.u);
-                }
+                if (compHash) Storage.saveCachedUrlForHash(compHash, bakedTilesUrl);
             }
 
             if (Array.isArray(data.uh) && data.uh.length > 0) {
@@ -8658,7 +8860,7 @@
             };
             copyBtn.addEventListener('click', async () => {
                 copyBtn.disabled = true;
-                const hostRes = await ShareCodec.hostLocalAssetsForSharing(msg => {
+                const hostRes = await ensureBackgroundHosted(msg => {
                     copyBtn.textContent = '⏳';
                     copyBtn.title = msg;
                 });
@@ -8739,25 +8941,120 @@
                 display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0', outline: 'none'
             }, [nameToggleLed, nameToggleLbl]);
 
+            let nameInput = null;
             const syncIncludeNameBtn = () => {
-                const active = includeNameInLink;
+                const hasName = Boolean(
+                    (nameInput && nameInput.value.trim()) ||
+                    State.presetBaseline?.name
+                );
+                const active = includeNameInLink && hasName;
+                includeNameBtn.disabled = !hasName;
+                includeNameBtn.style.opacity = hasName ? '1' : '0.42';
+                includeNameBtn.title = hasName
+                    ? 'Toggle embedding preset/mix name in generated share links'
+                : 'Enter a Preset name below (or load a preset) to embed a name in the share link';
                 nameToggleLed.classList.toggle('is-amber', active);
                 includeNameBtn.classList.toggle('tp-btn-latched', active);
                 includeNameBtn.classList.toggle('tp-btn-amber-lit', active);
             };
             syncIncludeNameBtn();
 
+            const setShareHostIndicator = state => {
+                if (!dialog.isConnected) return;
+                if (state === 'hosting') {
+                    copyBtn.style.borderColor = '#ffd166';
+                    copyBtn.style.boxShadow = '0 0 8px rgba(255, 209, 102, 0.45)';
+                    copyBtn.title = '☁ Hosting assets in background — click now to wait, or wait ~2s for instant copy';
+                    copyLinkBtn.style.borderColor = '#ffd166';
+                    copyLinkBtn.style.boxShadow = '0 0 8px rgba(255, 209, 102, 0.45)';
+                    copyLinkBtn.title = '☁ Hosting assets in background — click now to wait, or wait ~2s for instant copy';
+                } else if (state === 'ready') {
+                    copyBtn.style.borderColor = '#68c46c';
+                    copyBtn.style.boxShadow = '0 0 8px rgba(104, 196, 108, 0.45)';
+                    copyBtn.title = '✓ All hosted URLs encoded — instant copy';
+                    copyLinkBtn.style.borderColor = '#68c46c';
+                    copyLinkBtn.style.boxShadow = '0 0 8px rgba(104, 196, 108, 0.45)';
+                    copyLinkBtn.title = '✓ All hosted URLs encoded — instant copy';
+                } else if (state === 'error') {
+                    copyBtn.style.borderColor = '#d9534f';
+                    copyBtn.style.boxShadow = '0 0 8px rgba(217, 83, 79, 0.45)';
+                    copyLinkBtn.style.borderColor = '#d9534f';
+                    copyLinkBtn.style.boxShadow = '0 0 8px rgba(217, 83, 79, 0.45)';
+                } else {
+                    copyBtn.style.borderColor = '';
+                    copyBtn.style.boxShadow = '';
+                    copyBtn.title = 'Copy share code to clipboard (includes mix name when Include Name is lit)';
+                    copyLinkBtn.style.borderColor = '';
+                    copyLinkBtn.style.boxShadow = '';
+                    copyLinkBtn.title = 'Copy clickable shareable URL (opens directly in Texture Workshop)';
+                }
+            };
+
             let shareCodeSeq = 0;
             const refreshCurrentShareBox = async () => {
+                syncIncludeNameBtn();
                 const seq = ++shareCodeSeq;
-                const activeName = includeNameInLink
-                ? (nameInput.value.trim() || State.presetBaseline?.name || null)
-                : null;
+                const candidateName = (typeof nameInput !== 'undefined' && nameInput?.value?.trim()) || State.presetBaseline?.name || null;
+                const activeName = (includeNameInLink && candidateName) ? candidateName : null;
                 const nextCode = await ShareCodec.encode(activeName);
                 if (seq !== shareCodeSeq) return;
                 currentCode = nextCode;
                 shareBox.value = currentCode;
             };
+
+            let inFlightHostPromise = null;
+            let inFlightHostStatus = '';
+            let inFlightProgressCb = null;
+            const ensureBackgroundHosted = (onProgress = null) => {
+                if (onProgress) inFlightProgressCb = onProgress;
+                if (inFlightHostPromise) {
+                    if (onProgress) onProgress(inFlightHostStatus || 'Hosting...');
+                    return inFlightHostPromise;
+                }
+                setShareHostIndicator('hosting');
+                inFlightHostPromise = ShareCodec.hostLocalAssetsForSharing(msg => {
+                    inFlightHostStatus = msg;
+                    if (inFlightProgressCb) inFlightProgressCb(msg);
+                }).then(async res => {
+                    inFlightHostStatus = '';
+                    if (res.ok && dialog.isConnected) {
+                        if (res.uploadedCount > 0) {
+                            await refreshCurrentShareBox();
+                            if (onApplied) await onApplied();
+                        }
+                        setShareHostIndicator('ready');
+                    } else {
+                        setShareHostIndicator('error');
+                        const errTip = `⚠️ Auto-host failed (${res.error || 'network error'}) — click to retry or copy without baked URLs`;
+                        copyBtn.title = errTip;
+                        copyLinkBtn.title = errTip;
+                    }
+                    return res;
+                }).catch(err => {
+                    setShareHostIndicator('idle');
+                    throw err;
+                }).finally(() => {
+                    inFlightHostPromise = null;
+                    inFlightHostStatus = '';
+                    inFlightProgressCb = null;
+                });
+                return inFlightHostPromise;
+            };
+            if (typeof GM_xmlhttpRequest === 'function') {
+                setTimeout(() => {
+                    if (dialog.isConnected) {
+                        ensureBackgroundHosted(msg => {
+                            if (dialog.isConnected) {
+                                shareBox.title = `☁ ${msg}`;
+                                copyBtn.title = `☁ ${msg}`;
+                                copyLinkBtn.title = `☁ ${msg}`;
+                            }
+                        }).finally(() => {
+                            if (dialog.isConnected) shareBox.title = '';
+                        });
+                    }
+                }, 60);
+            }
 
             includeNameBtn.addEventListener('click', () => {
                 includeNameInLink = !includeNameInLink;
@@ -8782,7 +9079,7 @@
             copyLinkBtn.addEventListener('click', async () => {
                 if (linkResetTimer) clearTimeout(linkResetTimer);
                 copyLinkBtn.disabled = true;
-                const hostRes = await ShareCodec.hostLocalAssetsForSharing(msg => {
+                const hostRes = await ensureBackgroundHosted(msg => {
                     copyLinkBtn.textContent = '⏳';
                     copyLinkBtn.title = msg;
                     copyLinkBtn.style.color = '#ffd166';
@@ -8849,13 +9146,18 @@
                 gap: '8px'
             }, [shareSection, loadSection]);
 
-            const nameInput = el('input', {
+            nameInput = el('input', {
                 type: 'text',
                 value: prefillName || State.presetBaseline?.name || '',
                 placeholder: 'Preset name (e.g. Dark Ranked Mix)',
                 className: 'tp-input'
             }, { flex: '1', minWidth: '0' });
             nameInput.addEventListener('input', refreshCurrentShareBox);
+            const onShareDialogUrlUpgraded = () => {
+                if (dialog.isConnected) refreshCurrentShareBox();
+                else window.removeEventListener('tp-workshop-url-upgraded', onShareDialogUrlUpgraded);
+            };
+            window.addEventListener('tp-workshop-url-upgraded', onShareDialogUrlUpgraded);
             refreshCurrentShareBox();
             const groupSelect = el('select', { className: 'tp-input', title: 'Target group for new preset' }, {
                 padding: '5px 6px', fontSize: '11px', maxWidth: '125px', cursor: 'pointer'
@@ -9813,7 +10115,7 @@
                 statusMsg.style.display = 'none';
 
                 let hostDone = false;
-                const hostPromise = ShareCodec.hostLocalAssetsForSharing(msg => {
+                const hostPromise = ensureBackgroundHosted(msg => {
                     savePresetBtn.textContent = `⏳ ${msg}`;
                     statusMsg.style.display = 'block';
                     statusMsg.style.color = '#ffd166';
@@ -9916,8 +10218,44 @@
             renderBinBar();
             renderPresetList();
 
-            // Silently mirror any non-Catbox preset links in the background without delaying instant copy
+            // Silently mirror any non-Catbox links (both active mix & saved presets) in the background
             (async () => {
+                let activeUpgraded = false;
+                const activeNonCatbox = [
+                    ...ShareCodec.findImgurUrls(),
+                    ...(State.bakedUrlHints?.tiles && ShareCodec.isImgurUrl(State.bakedUrlHints.tiles) ? [State.bakedUrlHints.tiles] : []),
+                    ...Object.values(State.bakedUrlHints?.extras || {}).filter(ShareCodec.isImgurUrl)
+                ];
+                if (activeNonCatbox.length > 0 && dialog.isConnected) {
+                    const mRes = await ShareCodec.mirrorImgurAssetsToCatbox(null, activeNonCatbox[0]);
+                    if (mRes?.ok && mRes.mirroredCount > 0) {
+                        activeUpgraded = true;
+                        if (State.bakedUrlHints?.tiles && ShareCodec.isImgurUrl(State.bakedUrlHints.tiles)) {
+                            CanvasEngine.rebuildComposite();
+                            const h = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
+                            const cb = h ? Storage.getCachedUrlForHash(h) : null;
+                            if (cb) State.bakedUrlHints.tiles = cb;
+                        }
+                        for (const [f, u] of Object.entries(State.bakedUrlHints?.extras || {})) {
+                            if (!ShareCodec.isImgurUrl(u)) continue;
+                            const res = await ImageLoader.resolveExtraAssignment(f);
+                            if (res.img) {
+                                const c = document.createElement('canvas');
+                                c.width = res.img.naturalWidth || res.img.width;
+                                c.height = res.img.naturalHeight || res.img.height;
+                                c.getContext('2d').drawImage(res.img, 0, 0);
+                                const h = await Storage.computeCanvasHash(c);
+                                const cb = h ? Storage.getCachedUrlForHash(h) : null;
+                                if (cb) State.bakedUrlHints.extras[f] = cb;
+                            }
+                        }
+                        if (dialog.isConnected) {
+                            await refreshCurrentShareBox();
+                            if (onApplied) await onApplied();
+                        }
+                    }
+                }
+
                 const userPresets = Storage.getPresets().filter(p => !p.sampleId);
                 let upgradedCount = 0;
                 for (const p of userPresets) {
@@ -9925,11 +10263,14 @@
                     const res = await ShareCodec.upgradePresetLinksToCatbox(p.name);
                     if (res?.upgraded) upgradedCount++;
                 }
-                if (upgradedCount > 0 && dialog.isConnected) {
-                    renderPresetList();
+                if ((activeUpgraded || upgradedCount > 0) && dialog.isConnected) {
+                    if (upgradedCount > 0) renderPresetList();
                     statusMsg.style.display = 'block';
                     statusMsg.style.color = '#8ce68c';
-                    statusMsg.textContent = `✓ Upgraded ${upgradedCount} preset${upgradedCount === 1 ? '' : 's'} to Catbox links.`;
+                    const parts = [];
+                    if (activeUpgraded) parts.push('active mix');
+                    if (upgradedCount > 0) parts.push(`${upgradedCount} preset${upgradedCount === 1 ? '' : 's'}`);
+                    statusMsg.textContent = `✓ Upgraded ${parts.join(' & ')} to Catbox links.`;
                     setTimeout(() => {
                         if (dialog.isConnected && statusMsg.textContent.startsWith('✓ Upgraded')) {
                             statusMsg.style.display = 'none';
@@ -11402,6 +11743,7 @@
                 syncQueue = syncQueue.then(async () => {
                     State.pruneRecolorMeta();
                     if (pushHistory) {
+                        State.bakedUrlHints = { tiles: null, extras: {} };
                         if (!RecolorBar.isEditing) State.recolorDrafts = {};
                         if (workshopNotice.dataset.isShareBanner === 'true') {
                             delete workshopNotice.dataset.isShareBanner;
@@ -11807,6 +12149,10 @@
                     const hash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
                     if (seq !== hashCheckSeq) return;
                     matchedTilesUrl = Storage.getCachedUrlForHash(hash);
+                    if (!matchedTilesUrl && State.bakedUrlHints?.tiles && !State.isLocalDataUrl(State.bakedUrlHints.tiles)) {
+                        matchedTilesUrl = State.bakedUrlHints.tiles;
+                        if (hash) Storage.saveCachedUrlForHash(hash, matchedTilesUrl);
+                    }
                     if (!matchedTilesUrl && State.presetBaseline?.name) {
                         const rs = Dialogs.getResetCategoryStatus();
                         if (!rs.walls && !rs.elements) {
@@ -11833,13 +12179,21 @@
                         unhostedFiles.push(item.file);
                         continue;
                     }
+                    if (typeof img.decode === 'function') {
+                        try { await img.decode(); } catch (_) {}
+                    }
                     const c = document.createElement('canvas');
                     c.width = img.naturalWidth || img.width;
                     c.height = img.naturalHeight || img.height;
                     c.getContext('2d').drawImage(img, 0, 0);
                     const hash = await Storage.computeCanvasHash(c);
                     if (seq !== hashCheckSeq) return;
-                    if (!Storage.getCachedUrlForHash(hash)) {
+                    let cachedExtra = Storage.getCachedUrlForHash(hash);
+                    if (!cachedExtra && State.bakedUrlHints?.extras?.[item.file] && !State.isLocalDataUrl(State.bakedUrlHints.extras[item.file])) {
+                        cachedExtra = State.bakedUrlHints.extras[item.file];
+                        if (hash) Storage.saveCachedUrlForHash(hash, cachedExtra);
+                    }
+                    if (!cachedExtra) {
                         unhostedFiles.push(item.file);
                     }
                 }
@@ -14089,6 +14443,13 @@
                 backdrop.remove();
                 document.body.style.overflow = prevBodyOverflow;
                 document.getElementById('tp-rpg-preset-quick-select')?.dispatchEvent(new Event('focus'));
+                if (typeof window.__tpRunBgCatboxSweep === 'function') {
+                    setTimeout(() => {
+                        if (!document.getElementById('tp-mixer-backdrop')) {
+                            window.__tpRunBgCatboxSweep();
+                        }
+                    }, 1800);
+                }
             }
 
             let pointerDownInsideModal = false;
@@ -19547,7 +19908,10 @@
             HistoryManager.push();
             if (initialShare && (typeof initialShare === 'string' || typeof initialShare.code === 'string')) {
                 const shareObj = typeof initialShare === 'string' ? { code: initialShare, name: null } : initialShare;
-                const res = await Dialogs.applyMixShareCode(shareObj.code, () => syncAllUI(true), shareObj.name);
+                const res = await Dialogs.applyMixShareCode(shareObj.code, async () => {
+                    await syncAllUI(false);
+                    HistoryManager.push();
+                }, shareObj.name);
                 if (!res.ok) {
                     showWorkshopNotice(res.error);
                 } else {
@@ -19755,6 +20119,12 @@
                     }
                     entry.resolvedUrl = up.url;
                     if (entry.hash) Storage.saveCachedUrlForHash(entry.hash, up.url);
+                    if (entry.filename === 'tiles.png') {
+                        State.bakedUrlHints.tiles = up.url;
+                        await Storage.upgradeMatchingPresetWithUrl(up.url);
+                    } else {
+                        State.bakedUrlHints.extras[entry.filename] = up.url;
+                    }
                     if (entry.filename === 'tiles.png') {
                         await Storage.upgradeMatchingPresetWithUrl(up.url);
                         const allPresets = Storage.getPresets();
@@ -20100,12 +20470,68 @@
             if (!activeName && profileUrls.Tiles) {
                 try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
             }
-            if (!activeName) return;
-            try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
-            presetSelect.dataset.activePresetName = activeName;
-            applyQuickGroupTheme(true);
-            const firstOpt = presetSelect.querySelector('option[value=""]');
-            if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
+            if (activeName) {
+                try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
+                presetSelect.dataset.activePresetName = activeName;
+                applyQuickGroupTheme(true);
+                const firstOpt = presetSelect.querySelector('option[value=""]');
+                if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
+            }
+
+            // Silently mirror any non-Catbox URLs on active profile & saved presets while workshop is closed
+            const runBgCatboxSweep = async () => {
+                if (typeof GM_xmlhttpRequest !== 'function' || document.getElementById('tp-mixer-backdrop')) return;
+                const liveUrls = await ProfileSync.getProfileCustomUrls();
+                const isNonCb = u => typeof u === 'string' && /^https?:\/\/(?:(?:i\.)?imgur\.com|iili\.io)\//i.test(u);
+                const updatedFields = { ...liveUrls };
+                const nonCbEntries = Object.entries(liveUrls).filter(([, u]) => isNonCb(u));
+                if (nonCbEntries.length > 0 && !document.getElementById('tp-mixer-backdrop')) {
+                    let anyProfileUpgraded = false;
+                    for (const [formLabel, oldUrl] of nonCbEntries) {
+                        const cdKey = 'tp_rpg_cb_bg_' + oldUrl.slice(-16);
+                        let lastTry = 0;
+                        try { lastTry = Number(localStorage.getItem(cdKey)) || 0; } catch (_) {}
+                        if (Date.now() - lastTry < 15 * 60 * 1000) continue;
+                        try { localStorage.setItem(cdKey, String(Date.now())); } catch (_) {}
+
+                        const img = await ImageLoader.loadExternalCORS(oldUrl);
+                        if (!img) continue;
+                        const c = document.createElement('canvas');
+                        c.width = img.naturalWidth || img.width;
+                        c.height = img.naturalHeight || img.height;
+                        c.getContext('2d').drawImage(img, 0, 0);
+                        const hash = await Storage.computeCanvasHash(c);
+                        let cbUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                        if (!cbUrl || isNonCb(cbUrl)) {
+                            const blob = await CanvasEngine.canvasToBlob(c);
+                            if (!blob) continue;
+                            const fname = formLabel === 'Tiles' ? 'tiles.png' : 'custom-extra.png';
+                            const up = await ImageLoader.uploadBlobToHost(blob, fname, null, null, { catboxOnly: true });
+                            if (!up.ok) continue;
+                            cbUrl = up.url;
+                            if (hash) Storage.saveCachedUrlForHash(hash, cbUrl);
+                        }
+                        try { localStorage.removeItem(cdKey); } catch (_) {}
+                        updatedFields[formLabel] = cbUrl;
+                        anyProfileUpgraded = true;
+                        const fname = formLabel === 'Tiles' ? 'tiles.png' : (Config.ALL_EXTRA_ITEMS.find(x => x.formLabel === formLabel)?.file || '');
+                        await Storage.applyBackgroundCatboxUpgrade({ filename: fname, resolvedUrl: oldUrl, hash }, cbUrl, { resubmitProfile: false });
+                    }
+                    if (anyProfileUpgraded && !document.getElementById('tp-mixer-backdrop')) {
+                        await ProfileSync.submitFieldValues(updatedFields);
+                    }
+                }
+
+                const freshCbTiles = updatedFields.Tiles && !isNonCb(updatedFields.Tiles) ? updatedFields.Tiles : null;
+                const userPresets = Storage.getPresets().filter(p => !p.sampleId);
+                for (const p of userPresets) {
+                    if (document.getElementById('tp-mixer-backdrop')) break;
+                    if (freshCbTiles && p.customTilesUrl === freshCbTiles && !p.code?.includes('im:') && !p.code?.includes('fi:')) continue;
+                    await ShareCodec.upgradePresetLinksToCatbox(p.name);
+                }
+            };
+            window.__tpRunBgCatboxSweep = runBgCatboxSweep;
+            await runBgCatboxSweep();
         };
 
         if (window.location.pathname.startsWith('/textures')) {
