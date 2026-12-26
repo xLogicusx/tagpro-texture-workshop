@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3
+// @version      2.1.3.1
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3',
+        VERSION: '2.1.3.1',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -8936,7 +8936,7 @@
             } catch (_) {}
 
             let presetGridResizeObs = null;
-            const defaultPresetsW = Math.min(Math.round(window.innerWidth * 0.92), 745);
+            const defaultPresetsW = Math.min(Math.round(window.innerWidth * 0.92), 685);
 
             const { dialog, header, close } = createSubDialog({
                 title: 'Mix Presets',
@@ -9986,7 +9986,7 @@
                         }
                     });
                     if (!isCollapsed && groupItems.length > 0) {
-                        const minColPx = showRowPreviews ? 345 : 295;
+                        const minColPx = showRowPreviews ? 315 : 265;
                         const rowsWrap = el('div', { 'data-preset-grid': 'true' }, {
                             display: 'grid',
                             gridTemplateColumns: groupItems.length === 1 ? '1fr' : `repeat(auto-fill, minmax(${minColPx}px, 1fr))`,
