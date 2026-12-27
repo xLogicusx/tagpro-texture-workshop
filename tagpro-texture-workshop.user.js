@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3.3
+// @version      2.1.3.4
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3.3',
+        VERSION: '2.1.3.4',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -1627,6 +1627,7 @@
             let pos = 0;
             const dec = new TextDecoder();
             return {
+                get remaining() { return bytes.length - pos; },
                 u8() { if (pos >= bytes.length) throw new Error('EOF'); return bytes[pos++]; },
                 i16() { const v = this.u8() | (this.u8() << 8); return v >= 0x8000 ? v - 0x10000 : v; },
                 u16() { return this.u8() | (this.u8() << 8); },
@@ -2382,12 +2383,14 @@
                         }
                     }
 
-                    try {
+                    if (r.remaining > 0) {
                         const uhCount = r.u8();
                         if (uhCount > 0) {
                             data.uh = new Array();
                             for (let i = 0; i < uhCount; i++) data.uh.push(r.str());
                         }
+                    }
+                    if (r.remaining > 0) {
                         const buCount = r.u8();
                         if (buCount > 0) {
                             data.bu = {};
@@ -2397,7 +2400,7 @@
                                 if (item && url) data.bu[item.file] = url;
                             }
                         }
-                    } catch (_) {}
+                    }
 
                     const resultObj = { ok: true, data };
                     if (decodeMemo.size > 200) decodeMemo.clear();
@@ -5917,23 +5920,31 @@
                 }
                 #tp-mixer-backdrop ::-webkit-scrollbar,
                 [data-tp-submodal="true"] ::-webkit-scrollbar {
-                    width: 8px;
-                    height: 8px;
+                    width: 10px;
+                    height: 10px;
                 }
                 #tp-mixer-backdrop ::-webkit-scrollbar-track,
                 [data-tp-submodal="true"] ::-webkit-scrollbar-track {
-                    background: #16171b;
-                    border-radius: 4px;
+                    background: #12141a;
+                    border-radius: 5px;
+                    border: 1px solid #262932;
                 }
                 #tp-mixer-backdrop ::-webkit-scrollbar-thumb,
                 [data-tp-submodal="true"] ::-webkit-scrollbar-thumb {
-                    background: #3c404c;
-                    border-radius: 4px;
-                    border: 1px solid #16171b;
+                    background: linear-gradient(180deg, #52472a 0%, #3b331e 100%);
+                    border-radius: 5px;
+                    border: 1.5px solid #9c8036;
+                    box-shadow: inset 0 1px 0 rgba(255, 224, 130, 0.28);
                 }
                 #tp-mixer-backdrop ::-webkit-scrollbar-thumb:hover,
                 [data-tp-submodal="true"] ::-webkit-scrollbar-thumb:hover {
-                    background: #525766;
+                    background: linear-gradient(180deg, #6e5f36 0%, #4d4226 100%);
+                    border-color: #d4af37;
+                }
+                #tp-mixer-backdrop ::-webkit-scrollbar-thumb:active,
+                [data-tp-submodal="true"] ::-webkit-scrollbar-thumb:active {
+                    background: linear-gradient(180deg, #857340 0%, #5e502d 100%);
+                    border-color: #ffd700;
                 }
                 #tp-mixer-backdrop span,
                 [data-tp-submodal="true"] span {
@@ -6568,7 +6579,15 @@
                 .tp-lcd-poweroff {
                     animation: tpLcdPowerDrop 0.24s steps(4) forwards !important;
                 }
-
+                @keyframes tpApplyLaunchExit {
+                    0%   { transform: translateY(0) scale(1); filter: brightness(1); opacity: 1; }
+                    22%  { transform: translateY(-6px) scale(1.015); filter: brightness(1.25); opacity: 1; }
+                    100% { transform: translateY(-78px) scale(0.89); filter: brightness(1.4); opacity: 0; }
+                }
+                .tp-apply-launch-exit {
+                    animation: tpApplyLaunchExit 0.25s cubic-bezier(0.32, 0, 0.67, 1) forwards !important;
+                    pointer-events: none !important;
+                }
             `;
             document.head.appendChild(style);
             if (!window.__tpBtnInnerDelegated) {
@@ -9401,10 +9420,8 @@
 
             let nameInput = null;
             const syncIncludeNameBtn = () => {
-                const hasName = Boolean(
-                    (nameInput && nameInput.value.trim()) ||
-                    State.presetBaseline?.name
-                );
+                const inputVal = nameInput ? nameInput.value.trim() : '';
+                const hasName = Boolean(inputVal || State.presetBaseline?.name);
                 const active = includeNameInLink && hasName;
                 includeNameBtn.disabled = !hasName;
                 includeNameBtn.style.opacity = hasName ? '1' : '0.42';
@@ -9414,6 +9431,14 @@
                 nameToggleLed.classList.toggle('is-amber', active);
                 includeNameBtn.classList.toggle('tp-btn-latched', active);
                 includeNameBtn.classList.toggle('tp-btn-amber-lit', active);
+                if (nameInput) {
+                    const boxLit = active && Boolean(inputVal);
+                    nameInput.style.borderColor = boxLit ? '#8a6d28' : '#555';
+                    nameInput.style.backgroundColor = boxLit ? '#1c1911' : '#151515';
+                    nameInput.style.boxShadow = boxLit
+                        ? 'inset 0 1px 4px rgba(0, 0, 0, 0.85), 0 0 8px rgba(255, 209, 102, 0.22)'
+                    : '';
+                }
             };
             syncIncludeNameBtn();
 
@@ -10076,11 +10101,25 @@
                 syncGroupSelectOptions();
                 renderPresetList();
             };
+            const computeAdaptiveCols = (availW, itemCount) => {
+                if (itemCount <= 1 || availW <= 0) return 1;
+                const baseW = showRowPreviews ? 330 : 280;
+                let cols = 1;
+                while (cols < Math.min(itemCount, 6)) {
+                    const nextCols = cols + 1;
+                    const reqW = baseW * (1 + Math.pow(nextCols - 1, 0.96));
+                    if (availW >= reqW) cols = nextCols;
+                    else break;
+                }
+                return cols;
+            };
+
             const syncPresetCheckerboard = () => {
                 presetListBox.querySelectorAll('[data-preset-grid="true"]').forEach(gridEl => {
-                    const colsStr = window.getComputedStyle(gridEl).gridTemplateColumns || '';
-                    const cols = Math.max(1, colsStr.trim().split(/\s+/).filter(Boolean).length);
                     const rows = Array.from(gridEl.querySelectorAll('[data-preset-row="true"]'));
+                    const availW = gridEl.clientWidth || presetListBox.clientWidth;
+                    const cols = computeAdaptiveCols(availW, rows.length);
+                    gridEl.style.gridTemplateColumns = cols === 1 ? '1fr' : `repeat(${cols}, minmax(0, 1fr))`;
                     rows.forEach((rowEl, idx) => {
                         const r = Math.floor(idx / cols);
                         const c = idx % cols;
@@ -10110,7 +10149,14 @@
                 } catch (_) {}
             };
 
-            presetGridResizeObs = new ResizeObserver(() => syncPresetCheckerboard());
+            let checkerboardRaf = null;
+            presetGridResizeObs = new ResizeObserver(() => {
+                if (checkerboardRaf !== null) return;
+                checkerboardRaf = requestAnimationFrame(() => {
+                    checkerboardRaf = null;
+                    if (presetListBox.isConnected) syncPresetCheckerboard();
+                });
+            });
             presetGridResizeObs.observe(presetListBox);
 
             const renderPresetList = () => {
@@ -10388,14 +10434,6 @@
                             border: 'none'
                         });
 
-                        const makeGridBracketEl = () => el('div', {}, {
-                            position: 'absolute',
-                            inset: '0',
-                            pointerEvents: 'none',
-                            zIndex: '6'
-                        });
-                        const gridDropBracketLeft = makeGridBracketEl();
-                        const gridDropBracketRight = makeGridBracketEl();
                         const dropSocketEl = el('div', {}, {
                             position: 'absolute',
                             borderRadius: '4px',
@@ -10412,8 +10450,6 @@
                         const clearGridHighlights = () => {
                             lastGridSlotKey = '';
                             lastLockPos = null;
-                            gridDropBracketLeft.remove();
-                            gridDropBracketRight.remove();
                             dropSocketEl.remove();
                             rowsWrap.querySelectorAll('[data-preset-row="true"]').forEach(r => {
                                 if (r.style.position === 'relative') r.style.position = '';
@@ -10473,35 +10509,6 @@
                                 height: `${Math.max(16, targetRow.offsetHeight - 4)}px`
                             });
                             rowsWrap.appendChild(dropSocketEl);
-                        };
-
-                        const attachGridBracket = (targetRow, side = 'left', isPrimary = true) => {
-                            if (!targetRow) return;
-                            targetRow.style.position = 'relative';
-                            targetRow.style.transition = 'transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease, box-shadow 0.12s ease';
-                            const isLeft = side === 'left';
-                            targetRow.style.transform = isLeft ? 'translateX(5px)' : 'translateX(-5px)';
-                            const bracketEl = isLeft ? gridDropBracketLeft : gridDropBracketRight;
-                            const edgeCol = isPrimary ? '#ffd700' : 'rgba(255, 215, 0, 0.36)';
-                            const midStop = isPrimary ? 'rgba(255, 215, 0, 0.35)' : 'rgba(255, 215, 0, 0.12)';
-                            const glowStop = isPrimary ? 'rgba(255, 215, 0, 0.16)' : 'rgba(255, 215, 0, 0.04)';
-                            const hGrad = isLeft
-                            ? `linear-gradient(90deg, ${edgeCol} 0%, ${midStop} 24%, rgba(255, 215, 0, 0) 46%)`
-                                : `linear-gradient(270deg, ${edgeCol} 0%, ${midStop} 24%, rgba(255, 215, 0, 0) 46%)`;
-                            const vGlow = isLeft
-                            ? `linear-gradient(90deg, ${glowStop} 0%, rgba(255, 215, 0, 0) 42%)`
-                                : `linear-gradient(270deg, ${glowStop} 0%, rgba(255, 215, 0, 0) 42%)`;
-                            Object.assign(bracketEl.style, {
-                                borderLeft: isLeft ? `3px solid ${edgeCol}` : 'none',
-                                borderRight: !isLeft ? `3px solid ${edgeCol}` : 'none',
-                                background: vGlow
-                            });
-                            bracketEl.innerHTML = '';
-                            bracketEl.append(
-                                el('div', {}, { position: 'absolute', top: '0', left: '0', right: '0', height: '2px', background: hGrad }),
-                                el('div', {}, { position: 'absolute', bottom: '0', left: '0', right: '0', height: '2px', background: hGrad })
-                            );
-                            targetRow.appendChild(bracketEl);
                         };
 
                         rowsWrap.addEventListener('dragover', e => {
@@ -10570,14 +10577,11 @@
 
                             if (isMultiCol) {
                                 clearDropIndicator();
-                                const prevRow = insertPosInGroup > 0 ? rows[insertPosInGroup - 1] : null;
                                 const isForwardSameGroup = draggedPosInGroup >= 0 && insertPosInGroup > draggedPosInGroup + 1;
                                 const landingIdx = isForwardSameGroup
                                 ? (insertPosInGroup - 1)
                                 : (insertBeforeEl ? insertPosInGroup : rows.length - 1);
                                 const landingRow = rows[landingIdx] || null;
-                                const leftNeighbor = landingIdx > 0 ? rows[landingIdx - 1] : null;
-                                const rightNeighbor = landingIdx + 1 < rows.length ? rows[landingIdx + 1] : null;
 
                                 if (nextSlotKey !== lastGridSlotKey) {
                                     clearGridHighlights();
@@ -11768,7 +11772,38 @@
             searchInput.focus();
         }
 
-        const miniPreviewCache = new Map();
+        const MINI_PREVIEW_STORAGE_KEY = 'tp_rpg_mixer_mini_previews_v1';
+        const miniPreviewCache = (() => {
+            const map = new Map();
+            try {
+                const raw = localStorage.getItem(MINI_PREVIEW_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : null;
+                if (parsed && typeof parsed === 'object') {
+                    for (const [k, v] of Object.entries(parsed)) {
+                        if (typeof v === 'string' && v.startsWith('data:image/')) map.set(k, v);
+                    }
+                }
+            } catch (_) {}
+            return map;
+        })();
+
+        const persistMiniPreviewCache = () => {
+            try {
+                while (miniPreviewCache.size > 120) {
+                    const oldestKey = miniPreviewCache.keys().next().value;
+                    miniPreviewCache.delete(oldestKey);
+                }
+                localStorage.setItem(MINI_PREVIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(miniPreviewCache)));
+            } catch (_) {
+                try {
+                    while (miniPreviewCache.size > 40) {
+                        const oldestKey = miniPreviewCache.keys().next().value;
+                        miniPreviewCache.delete(oldestKey);
+                    }
+                    localStorage.setItem(MINI_PREVIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(miniPreviewCache)));
+                } catch (_) {}
+            }
+        };
 
         async function renderPresetMiniPreview(code, fallbackUrl = null, { widthPx = 170, heightPx = 102 } = {}) {
             const T = Config.TILE_SIZE;
@@ -11958,8 +11993,9 @@
                     }
                 }
                 cachedUrl = c.toDataURL('image/png');
-                if (miniPreviewCache.size > 150) miniPreviewCache.clear();
+                miniPreviewCache.delete(cacheKey);
                 miniPreviewCache.set(cacheKey, cachedUrl);
+                persistMiniPreviewCache();
             }
             const imgEl = el('img', { src: cachedUrl }, {
                 display: 'block',
@@ -13417,6 +13453,7 @@
             const presetsBtn = el('button', { className: 'tp-btn', text: 'Presets...', title: 'Save/Import your favorite packs' }, {
                 height: '24px', boxSizing: 'border-box', padding: '0 9px', lineHeight: '1', display: 'inline-flex', alignItems: 'center'
             });
+            let applyTapLit = false;
             const applyExportBtn = el('button', {
                 className: 'tp-btn tp-btn-green',
                 text: 'Apply →',
@@ -13925,12 +13962,12 @@
                 }
 
                 applyExportBtn.disabled = true;
-                applyExportBtn.textContent = 'Applying...';
                 const fieldValues = {};
                 for (const entry of entries) {
                     fieldValues[entry.formLabel] = entry.resolvedUrl || entry.fallbackUrl || '';
                 }
-                await ProfileSync.submitFieldValues(fieldValues);
+                const submitPromise = ProfileSync.submitFieldValues(fieldValues);
+
                 const isMod = State.presetBaseline?.name
                 ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
                 : State.isAnythingModified();
@@ -13942,7 +13979,61 @@
                     else localStorage.removeItem('tp_rpg_mixer_active_name_v1');
                 } catch (_) {}
                 window.dispatchEvent(new CustomEvent('tp-workshop-profile-applied', { detail: { name: appliedPresetName } }));
-                cleanupModal();
+
+                applyTapLit = true;
+                applyExportBtn.textContent = '✓ Applied!';
+                applyExportBtn.style.filter = 'brightness(1.35)';
+                applyExportBtn.style.boxShadow = '0 0 16px 3px rgba(105, 240, 122, 0.85), inset 0 0 4px #ffffff';
+                uploadStatusPill.className = 'tp-status-pill tp-status-ready tp-ready-swell';
+                uploadStatusPill.textContent = '✓ APPLIED TO\nTAGPRO PROFILE';
+                StampMode.redrawConduit();
+
+                setTimeout(() => {
+                    const wireEl = document.getElementById('tp-stamp-wire-svg');
+                    if (wireEl) {
+                        wireEl.style.transition = 'opacity 0.14s ease';
+                        wireEl.style.opacity = '0';
+                    }
+
+                    const targetBtn = document.getElementById('tp-rpg-quick-group') || document.getElementById('tp-rpg-mixer-btn');
+                    const srcR = workshopAssembly.getBoundingClientRect();
+                    const dstR = targetBtn?.getBoundingClientRect();
+
+                    if (dstR && dstR.width && srcR.width && typeof workshopAssembly.animate === 'function') {
+                        const dx = (dstR.left + dstR.width * 0.5) - (srcR.left + srcR.width * 0.5);
+                        const dy = (dstR.top + dstR.height * 0.5) - (srcR.top + srcR.height * 0.5);
+                        const endScale = Math.max(0.06, Math.min(0.22, dstR.width / Math.max(1, srcR.width)));
+
+                        workshopAssembly.style.transformOrigin = 'center center';
+                        backdrop.style.transition = 'background-color 0.24s ease';
+                        backdrop.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+
+                        const anim = workshopAssembly.animate([
+                            { transform: 'translate(0px, 0px) scale(1)', filter: 'brightness(1)', opacity: 1, offset: 0 },
+                            { transform: 'translate(0px, -18px) scale(1.015)', filter: 'brightness(1.25)', opacity: 1, offset: 0.24 },
+                            { transform: `translate(${Math.round(dx * 0.55)}px, ${Math.round(dy * 0.45 - 16)}px) scale(0.54)`, filter: 'brightness(1.3)', opacity: 0.92, offset: 0.62 },
+                            { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${endScale.toFixed(3)})`, filter: 'brightness(1.45)', opacity: 0.12, offset: 1 }
+                        ], { duration: 290, easing: 'cubic-bezier(0.32, 0, 0.58, 1)', fill: 'forwards' });
+
+                        anim.onfinish = async () => {
+                            cleanupModal();
+                            if (targetBtn && typeof targetBtn.animate === 'function') {
+                                targetBtn.animate([
+                                    { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)' },
+                                    { transform: 'scale(1.07)', filter: 'brightness(1.3)', boxShadow: '0 0 14px 3px rgba(105, 240, 122, 0.8)' },
+                                    { transform: 'scale(1)', filter: 'brightness(1)', boxShadow: '1px 2px 8px rgba(0, 0, 0, 0.5)' }
+                                ], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                            }
+                            await submitPromise;
+                        };
+                    } else {
+                        workshopAssembly.classList.add('tp-apply-launch-exit');
+                        setTimeout(async () => {
+                            cleanupModal();
+                            await submitPromise;
+                        }, 240);
+                    }
+                }, 65);
             };
             applyExportBtn.addEventListener('click', e => {
                 triggerApplyOrExport(Boolean(e.shiftKey || e.altKey));
@@ -19232,10 +19323,11 @@
                         }
                     };
                     const lightBtnEl = typeof bgButtons !== 'undefined' ? bgButtons.at(2)?.btn : null;
-                    collectTap(lightBtnEl, false);
+                    collectTap(lightBtnEl, typeof bgTapPulseUntil !== 'undefined' && performance.now() < bgTapPulseUntil);
                     collectTap(typeof inspectToolBtn !== 'undefined' ? inspectToolBtn : null, typeof isInspectMode !== 'undefined' && isInspectMode);
+                    collectTap(typeof showModToolBtn !== 'undefined' ? showModToolBtn : null, typeof isShowModifiedMode !== 'undefined' && isShowModifiedMode);
                     collectTap(typeof previewToggleBtn !== 'undefined' ? previewToggleBtn : null, typeof isPreviewOpen !== 'undefined' && isPreviewOpen);
-                    collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, false);
+                    collectTap(typeof applyExportBtn !== 'undefined' ? applyExportBtn : null, typeof applyTapLit !== 'undefined' && applyTapLit);
 
                     cCtx.save();
                     cCtx.beginPath();
@@ -20227,6 +20319,7 @@
                 { id: 'light', label: 'Light' }
             ];
 
+            let bgTapPulseUntil = 0;
             const bgButtons = bgModes.map((m, i) => {
                 const radius = i === 0 ? '4px 0 0 4px' : (i === bgModes.length - 1 ? '0 4px 4px 0' : '0');
                 const labelSpan = el('span', { text: m.label }, {
@@ -20237,6 +20330,11 @@
                     borderRadius: radius, marginLeft: i > 0 ? '-1px' : '0', outline: 'none'
                 }, [labelSpan]);
                 b.addEventListener('click', () => {
+                    if (CanvasEngine.bgMode !== m.id) {
+                        bgTapPulseUntil = performance.now() + 260;
+                        StampMode.redrawConduit();
+                        setTimeout(() => StampMode.redrawConduit(), 275);
+                    }
                     CanvasEngine.setBgMode(m.id);
                     syncBgButtons();
                     redrawMainCanvas();
@@ -20410,6 +20508,7 @@
                 isShowModifiedMode = !isShowModifiedMode;
                 showModToolBtn.classList.toggle('tp-btn-latched', isShowModifiedMode);
                 showModToolBtn.classList.toggle('tp-btn-amber-lit', isShowModifiedMode);
+                StampMode.redrawConduit();
                 redrawMainCanvas();
             });
             const onWinResize = () => {
@@ -21971,11 +22070,19 @@
                     color: isFav ? '#ffd700' : '#9aa2b8',
                     fontWeight: '700'
                 });
+                const activeNameLower = (presetSelect.dataset.activePresetName || '').trim().toLowerCase();
                 items.forEach(({ item, idx }) => {
                     renderedIndices.add(idx);
                     visibleCount++;
-                    optGroup.appendChild(UIHelpers.el('option', { value: String(idx), text: item.name }, {
-                        backgroundColor: '#1e212a', color: '#e5e8f0', fontWeight: '400'
+                    const isCurrentActive = Boolean(activeNameLower && item.name.trim().toLowerCase() === activeNameLower);
+                    optGroup.appendChild(UIHelpers.el('option', {
+                        value: String(idx),
+                        text: item.name,
+                        disabled: isCurrentActive
+                    }, {
+                        backgroundColor: isCurrentActive ? '#171920' : '#1e212a',
+                        color: isCurrentActive ? '#6e7587' : '#e5e8f0',
+                        fontWeight: '400'
                     }));
                 });
                 presetSelect.appendChild(optGroup);
@@ -22063,104 +22170,111 @@
 
         syncQuickSelectLabel();
         const warmUpTexturesBridge = async () => {
-            const texDoc = await ImageLoader.getTexturesDoc();
-            if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
-            let activeName = null;
-            const profileUrls = await ProfileSync.getProfileCustomUrls();
-            if (profileUrls.Tiles) {
-                if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
-                    await Storage.loadSavedStateOrDefault();
+            try {
+                const texDoc = await ImageLoader.getTexturesDoc();
+                if (!State.packs.length) State.packs = ImageLoader.discoverPacksFromPage(texDoc);
+                let activeName = null;
+                const profileUrls = await ProfileSync.getProfileCustomUrls();
+                if (profileUrls.Tiles) {
+                    if (!Object.keys(State.cellAssignments || {}).length && State.packs.length) {
+                        await Storage.loadSavedStateOrDefault();
+                    }
+                    CanvasEngine.rebuildComposite();
+                    const wsEntries = await Dialogs.gatherExportableEntries();
+                    const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
+                    const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
+                    if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
+                        const isMod = State.presetBaseline?.name
+                        ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
+                        : State.isAnythingModified();
+                        activeName = State.presetBaseline?.name
+                            ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
+                        : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                    }
                 }
-                CanvasEngine.rebuildComposite();
-                const wsEntries = await Dialogs.gatherExportableEntries();
-                const wsTiles = wsEntries.find(e => e.filename === 'tiles.png');
-                const wsTilesUrl = wsTiles?.resolvedUrl || wsTiles?.fallbackUrl || '';
-                if (wsTilesUrl && wsTilesUrl === profileUrls.Tiles) {
-                    const isMod = State.presetBaseline?.name
-                    ? Object.values(Dialogs.getResetCategoryStatus()).some(Boolean)
-                    : State.isAnythingModified();
-                    activeName = State.presetBaseline?.name
-                        ? (isMod ? `${State.presetBaseline.name} (Modified)` : State.presetBaseline.name)
-                    : (isMod ? `${State.basePack?.name || 'Custom'} Mix` : (State.basePack?.name || 'Custom Mix'));
+                if (!activeName) {
+                    activeName = await ProfileSync.detectActiveProfilePresetName();
                 }
-            }
-            if (!activeName) {
-                activeName = await ProfileSync.detectActiveProfilePresetName();
-            }
-            if (!activeName && profileUrls.Tiles) {
-                try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
-            }
-            if (activeName) {
-                try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
-                presetSelect.dataset.activePresetName = activeName;
-                applyQuickGroupTheme(true);
-                const firstOpt = presetSelect.querySelector('option[value=""]');
-                if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
-            }
+                if (!activeName && profileUrls.Tiles) {
+                    try { activeName = localStorage.getItem('tp_rpg_mixer_active_name_v1') || 'Custom Profile Pack'; } catch (_) { activeName = 'Custom Profile Pack'; }
+                }
+                if (activeName) {
+                    try { localStorage.setItem('tp_rpg_mixer_active_name_v1', activeName); } catch (_) {}
+                    presetSelect.dataset.activePresetName = activeName;
+                    applyQuickGroupTheme(true);
+                    const firstOpt = presetSelect.querySelector('option[value=""]');
+                    if (firstOpt && !presetSelect.disabled) firstOpt.textContent = `✓ ${activeName}`;
+                }
 
-            // Silently mirror any non-Catbox URLs on active profile & saved presets while workshop is closed
-            const runBgCatboxSweep = async () => {
-                if (typeof GM_xmlhttpRequest !== 'function' || document.getElementById('tp-mixer-backdrop')) return;
-                const outageKey = 'tp_rpg_cb_outage_ts';
-                try {
-                    const lastOutage = Number(localStorage.getItem(outageKey)) || 0;
-                    if (Date.now() - lastOutage < 10 * 60 * 1000) return;
-                } catch (_) {}
-                const liveUrls = await ProfileSync.getProfileCustomUrls();
-                const isNonCb = u => typeof u === 'string' && /^https?:\/\/(?:(?:i\.)?imgur\.com|iili\.io)\//i.test(u);
-                const updatedFields = { ...liveUrls };
-                const nonCbEntries = Object.entries(liveUrls).filter(([, u]) => isNonCb(u));
-                if (nonCbEntries.length > 0 && !document.getElementById('tp-mixer-backdrop')) {
-                    let anyProfileUpgraded = false;
-                    for (const [formLabel, oldUrl] of nonCbEntries) {
-                        const cdKey = 'tp_rpg_cb_bg_' + oldUrl.slice(-16);
-                        let lastTry = 0;
-                        try { lastTry = Number(localStorage.getItem(cdKey)) || 0; } catch (_) {}
-                        if (Date.now() - lastTry < 15 * 60 * 1000) continue;
-                        try { localStorage.setItem(cdKey, String(Date.now())); } catch (_) {}
+                // Silently mirror any non-Catbox URLs on active profile & saved presets while workshop is closed
+                const runBgCatboxSweep = async () => {
+                    if (typeof GM_xmlhttpRequest !== 'function' || document.getElementById('tp-mixer-backdrop')) return;
+                    const outageKey = 'tp_rpg_cb_outage_ts';
+                    try {
+                        const lastOutage = Number(localStorage.getItem(outageKey)) || 0;
+                        if (Date.now() - lastOutage < 10 * 60 * 1000) return;
+                    } catch (_) {}
+                    const liveUrls = await ProfileSync.getProfileCustomUrls();
+                    const isNonCb = u => typeof u === 'string' && /^https?:\/\/(?:(?:i\.)?imgur\.com|iili\.io)\//i.test(u);
+                    const updatedFields = { ...liveUrls };
+                    const nonCbEntries = Object.entries(liveUrls).filter(([, u]) => isNonCb(u));
+                    if (nonCbEntries.length > 0 && !document.getElementById('tp-mixer-backdrop')) {
+                        let anyProfileUpgraded = false;
+                        for (const [formLabel, oldUrl] of nonCbEntries) {
+                            const cdKey = 'tp_rpg_cb_bg_' + oldUrl.slice(-16);
+                            let lastTry = 0;
+                            try { lastTry = Number(localStorage.getItem(cdKey)) || 0; } catch (_) {}
+                            if (Date.now() - lastTry < 15 * 60 * 1000) continue;
+                            try { localStorage.setItem(cdKey, String(Date.now())); } catch (_) {}
 
-                        const img = await ImageLoader.loadExternalCORS(oldUrl);
-                        if (!img) continue;
-                        const c = document.createElement('canvas');
-                        c.width = img.naturalWidth || img.width;
-                        c.height = img.naturalHeight || img.height;
-                        c.getContext('2d').drawImage(img, 0, 0);
-                        const hash = await Storage.computeCanvasHash(c);
-                        let cbUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
-                        if (!cbUrl || isNonCb(cbUrl)) {
-                            const blob = await CanvasEngine.canvasToBlob(c);
-                            if (!blob) continue;
-                            const fname = formLabel === 'Tiles' ? 'tiles.png' : 'custom-extra.png';
-                            const up = await ImageLoader.uploadBlobToHost(blob, fname, null, null, { catboxOnly: true });
-                            if (!up.ok) continue;
-                            cbUrl = up.url;
-                            if (hash) Storage.saveCachedUrlForHash(hash, cbUrl);
+                            const img = await ImageLoader.loadExternalCORS(oldUrl);
+                            if (!img) continue;
+                            const c = document.createElement('canvas');
+                            c.width = img.naturalWidth || img.width;
+                            c.height = img.naturalHeight || img.height;
+                            c.getContext('2d').drawImage(img, 0, 0);
+                            const hash = await Storage.computeCanvasHash(c);
+                            let cbUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+                            if (!cbUrl || isNonCb(cbUrl)) {
+                                const blob = await CanvasEngine.canvasToBlob(c);
+                                if (!blob) continue;
+                                const fname = formLabel === 'Tiles' ? 'tiles.png' : 'custom-extra.png';
+                                const up = await ImageLoader.uploadBlobToHost(blob, fname, null, null, { catboxOnly: true });
+                                if (!up.ok) continue;
+                                cbUrl = up.url;
+                                if (hash) Storage.saveCachedUrlForHash(hash, cbUrl);
+                            }
+                            try { localStorage.removeItem(cdKey); } catch (_) {}
+                            updatedFields[formLabel] = cbUrl;
+                            anyProfileUpgraded = true;
+                            const fname = formLabel === 'Tiles' ? 'tiles.png' : (Config.ALL_EXTRA_ITEMS.find(x => x.formLabel === formLabel)?.file || '');
+                            await Storage.applyBackgroundCatboxUpgrade({ filename: fname, resolvedUrl: oldUrl, hash }, cbUrl, { resubmitProfile: false });
                         }
-                        try { localStorage.removeItem(cdKey); } catch (_) {}
-                        updatedFields[formLabel] = cbUrl;
-                        anyProfileUpgraded = true;
-                        const fname = formLabel === 'Tiles' ? 'tiles.png' : (Config.ALL_EXTRA_ITEMS.find(x => x.formLabel === formLabel)?.file || '');
-                        await Storage.applyBackgroundCatboxUpgrade({ filename: fname, resolvedUrl: oldUrl, hash }, cbUrl, { resubmitProfile: false });
+                        if (anyProfileUpgraded && !document.getElementById('tp-mixer-backdrop')) {
+                            await ProfileSync.submitFieldValues(updatedFields);
+                        }
                     }
-                    if (anyProfileUpgraded && !document.getElementById('tp-mixer-backdrop')) {
-                        await ProfileSync.submitFieldValues(updatedFields);
-                    }
-                }
 
-                const freshCbTiles = updatedFields.Tiles && !isNonCb(updatedFields.Tiles) ? updatedFields.Tiles : null;
-                const userPresets = Storage.getPresets().filter(p => !p.sampleId);
-                for (const p of userPresets) {
-                    if (document.getElementById('tp-mixer-backdrop')) break;
-                    if (freshCbTiles && p.customTilesUrl === freshCbTiles && !p.code?.includes('im:') && !p.code?.includes('fi:')) continue;
-                    const upRes = await ShareCodec.upgradePresetLinksToCatbox(p.name);
-                    if (upRes && upRes.ok === false) {
-                        try { localStorage.setItem(outageKey, String(Date.now())); } catch (_) {}
-                        break;
+                    const freshCbTiles = updatedFields.Tiles && !isNonCb(updatedFields.Tiles) ? updatedFields.Tiles : null;
+                    const userPresets = Storage.getPresets().filter(p => !p.sampleId);
+                    for (const p of userPresets) {
+                        if (document.getElementById('tp-mixer-backdrop')) break;
+                        if (freshCbTiles && p.customTilesUrl === freshCbTiles && !p.code?.includes('im:') && !p.code?.includes('fi:')) continue;
+                        const upRes = await ShareCodec.upgradePresetLinksToCatbox(p.name);
+                        if (upRes && upRes.ok === false) {
+                            try { localStorage.setItem(outageKey, String(Date.now())); } catch (_) {}
+                            break;
+                        }
                     }
+                };
+                window.__tpRunBgCatboxSweep = runBgCatboxSweep;
+                await runBgCatboxSweep();
+            } catch (err) {
+                window.__tpLastWorkshopError = err;
+                if (err && err.name !== 'AbortError' && !String(err.message || '').includes('Network')) {
+                    throw err;
                 }
-            };
-            window.__tpRunBgCatboxSweep = runBgCatboxSweep;
-            await runBgCatboxSweep();
+            }
         };
 
         if (window.location.pathname.startsWith('/textures')) {
