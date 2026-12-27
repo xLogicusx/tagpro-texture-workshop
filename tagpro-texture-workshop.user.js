@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3.2
+// @version      2.1.3.3
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3.2',
+        VERSION: '2.1.3.3',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -22028,8 +22028,8 @@
         });
         labelObserver.observe(presetSelect, { childList: true, subtree: true, characterData: true });
 
-        window.addEventListener('tp-workshop-profile-applied', e => {
-            const nextName = (e?.detail?.name || '').trim();
+        const syncActiveBadgeName = rawName => {
+            const nextName = (rawName || '').trim();
             if (nextName) {
                 presetSelect.dataset.activePresetName = nextName;
                 applyQuickGroupTheme(true);
@@ -22038,6 +22038,19 @@
                 applyQuickGroupTheme(false);
             }
             syncQuickSelectLabel();
+        };
+
+        window.addEventListener('tp-workshop-profile-applied', e => {
+            syncActiveBadgeName(e?.detail?.name);
+        });
+
+        window.addEventListener('storage', e => {
+            if (e.key === 'tp_rpg_mixer_active_name_v1') {
+                ProfileSync.setCachedProfileUrls(null);
+                syncActiveBadgeName(e.newValue);
+            } else if (e.key === Config.PRESETS_KEY || e.key === Config.PRESET_GROUPS_KEY || e.key === Config.SAMPLE_HIDDEN_KEY) {
+                syncQuickSelectLabel();
+            }
         });
 
         try {
