@@ -6,7 +6,7 @@ An in-browser custom texture pack builder for [**TagPro**](https://tagpro.koalab
 
 1. Install the [**Tampermonkey**](https://tampermonkey.net) browser extension (available for Chrome, Firefox, Edge, and Brave).
 2. [**Click here to install TagPro Texture Workshop**](https://raw.githubusercontent.com/xLogicusx/tagpro-texture-workshop/main/tagpro-texture-workshop.user.js) (Tampermonkey will automatically open an installation prompt. Click **Install**).
-3. Go to [**https://koalabeast.com**](https://tagpro.koalabeast.com/textures/) and click the green **Texture Workshop** button in the top-right corner.
+3. Go to [**https://tagpro.koalabeast.com**](https://tagpro.koalabeast.com/textures/) and click the green **Texture Workshop** button in the top-right corner.
 
 *(Tampermonkey will automatically check for and install future updates whenever new versions are released.)*
 
