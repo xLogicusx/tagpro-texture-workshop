@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3.5
+// @version      2.1.3.6
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3.5',
+        VERSION: '2.1.3.6',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -50,7 +50,41 @@
         STAMP_DRAWER_WIDTH_KEY: 'tp_rpg_mixer_stamp_drawer_w_v1',
         STAMP_DRAWER_TOP_KEY: 'tp_rpg_mixer_stamp_drawer_top_v1',
         SAMPLE_HIDDEN_KEY: 'tp_rpg_mixer_hide_samples_v1',
+        WALL_SAMPLE_HIDDEN_KEY: 'tp_rpg_mixer_hide_wall_samples_v1',
         SAMPLE_GROUP_NAME: 'Samples',
+        WALL_SAMPLE_GROUP_NAME: 'Wall Samples',
+        WALL_SAMPLE_PRESETS: [
+            {
+                sampleId: 'wall_brick',
+                name: 'Brickwork',
+                group: 'Wall Samples',
+                code: 'TPB3:jZE9DoJAEEZnF1hRbDyElREwdnoQy80KE4JZYbM_qJ2tnQfwFJ5QxailO-18L_PyDbvQdYe3-3RMJsB54Yxt97zeq1ZbzikDXOY7V5LZb-m05HyVWTxap9FkhRTG1EX2QoRMVVOR1DetseyBzBfYSoc9Mf9PGIVYKvG-kPvnP1ILf-Sr5dGTUVJY4ytVadHV9nRA2VdLGTiZN9sq-LwGyCgGSgIaBlHIogGLB0MgSXKGDbkCgec8AA'
+            },
+            {
+                sampleId: 'wall_carbon',
+                name: 'Carbon Fiber',
+                group: 'Wall Samples',
+                code: 'TPB3:jY85DsIwEEXtLE5IR0dPhRAxtFzGMskIEibE8gLhDlyGMyBxJUqWoIgSTzvv6f_PLre7nmWT6eOa0TERonDGto2oGtVqK0TACO7rblfT-e_pNAqx5hY66zQYXqA0piq4USitydVhS5f_6a2Wx8qeT4DYKx4Bn07yS-e-tIayF7ivsEEHvbHwWQxQKln6bh74odTKXxlqEfpMWZCEJKJxwMIkSuMRed8L'
+            },
+            {
+                sampleId: 'wall_checker',
+                name: 'Checkerboard',
+                group: 'Wall Samples',
+                code: 'TPB3:Y-tp_lH69HjRy2NVXIyCDPHxyaXFJfm58Zm5BflFJfHxTGwMBiYVJubpjNoIydKinPh4K_2S1IqS0qLUYv3knMTi4sxk_eKCnMSSYr2CvHRGA8Kq04sSyzJLKstTc3LAWoiwAOSmRIhqPWJVF6WmgDXoE6shKac0FaxDlxgfp6amFCSmEOtnmHqYowyJ1wJzFgPjfw42JnZmBhZGViY2ZnYWDlZOBiAAAA'
+            },
+            {
+                sampleId: 'wall_circuit',
+                name: 'Circuit Board',
+                group: 'Wall Samples',
+                code: 'TPB3:BcE7TgMxFAXQe-f5k4ySiooGsoUkFCB-gp1YHiuy5mfZmQSxhyhroaWlYSl0LAHOMaev78PvT_X6-XE15wX6qfguFD-lXXZNDMO-VAbTe7g9ZjHYrnd3zZpLpBx8LHEcGpdbzuFdX1Iau4aCzU1LDT9m17FGGWIKOTnfssY-5D4Orktv-COUCBQXXGqBRs3eCB_5xOcZMVOVugcBpc4gxCwu8QLyYbW6JqyFpa2saKW1NoJ_'
+            },
+            {
+                sampleId: 'wall_honeycomb',
+                name: 'Honeycomb',
+                group: 'Wall Samples',
+                code: 'TPB3:Pcm_CoJQFAfg3znXexSvDkFDQ_QOQUNCf9agscbgEholaJpa4NJeL9DWi_RwNgR96yeP1fNev95Dl3qwNr7WTZHbNC-LqrGWBdktnlwi8hEX1T7L0uOpAQvaw3kcTdX_9e9BjgcmZlbssGZhV5GEUHCg4cKDD4OAAgppTgtast5t0ALdICm36D6yJkD6IxhjEqIZ8AU'
+            }
+        ],
         SAMPLE_PRESETS: [
             {
                 sampleId: 'violetta',
@@ -63,6 +97,12 @@
                 name: 'Archaeo',
                 group: 'Samples',
                 code: 'TPB3:PY6_T9RgAIbft9_1u-PuuMJIgsjoADSRCySX41dIMFFRB4wTNk37cZT22tJ-dxzwBxAW6KS7cXQkcTYuxIHVgUQHVmbXGhzcnjzL88gz3p7ffjRaHEOu3SwKevvakIiWR2E7YwNu7AUq1j3Vz1lDP9JpFAwVJ5DrgR8kTqyS2Bkmgc868jhIVZa6XsgaVKQ8nQWekAiH_ePYFRJL2V4QPRUScTsMkz0hMTo6TE-OhcRiO9OjZSFx4Oqlozbn4TjeINdJ3xlkkeN0bK1GepCp3P7_aedp5Op8IY17KAnDJKqS3J00rHXcYQN_QMC2v5YFP-MK02RTtH7jDT6AEBBXKEhOV-oF52jwER9XanMkZyozQBdTKMvSF5znAm1z_Fe5g28guw_4HJ9ArpjNd__cqtn6jh2cglyTu_flW1xif-XCdwHMGuS2tDpYYwdfQL6S1jMUfImH1mtpTeEaW7gB-V5aWyj4Aj9BOt3uJk7x43LRf0I0qqiyZoyJeqVhNuU4_gI'
+            },
+            {
+                sampleId: 'circuitboard',
+                name: 'Circuit Board',
+                group: 'Samples',
+                code: 'TPB3:ldHNSsNAFAXgezOTVGOrgitBtFuhNjR24z-6duVaCOPMGEImmWFmUir4CBWfxa1bNz6KOx9BaUXBhdLuz8c9hxs9vLyO3t-Ci-en7XXcgKpxXEnHG5NbJgpZexdEkOrRrbgjEewP8gMxwA4YK3nhCl0LZktcBs4qZ4xWAgmkwxJD4NoyhTF4aauiZsqMMQZndJ1Lw3iJfcgy3jivq6yxKssOEy_HvrHSJa4ujLTTVGK09Uz1TZ3jYAFgpZiZdAFzoxo5Q7t_o3RYJs5IKQz7OtCbL_vdZ2---E-Vfzb_-kDijGLeTQ18IFBCgGIbOyGBEGKsIoIneIpnLYSlMKBHgACUPgICidqbcA6Ix93uDsVLvEaF973eBK5gC3HSgmWMgxXSpp1wNVqDTw'
             },
             {
                 sampleId: 'cybergrid',
@@ -3120,7 +3160,9 @@
                 const raw = localStorage.getItem(Config.PRESETS_KEY);
                 const parsed = raw ? JSON.parse(raw) : [];
                 const list = Array.isArray(parsed) ? parsed : [];
-                const sampleDefs = Config.SAMPLE_PRESETS || [];
+                const mainSampleDefs = (Config.SAMPLE_PRESETS || []).map(s => ({ ...s, group: Config.SAMPLE_GROUP_NAME || 'Samples' }));
+                const wallSampleDefs = (Config.WALL_SAMPLE_PRESETS || []).map(s => ({ ...s, group: Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples' }));
+                const sampleDefs = [...mainSampleDefs, ...wallSampleDefs];
                 const sampleById = new Map(sampleDefs.map(s => [s.sampleId, s]));
                 let changed = false;
 
@@ -3129,21 +3171,21 @@
                     const sid = list[i].sampleId;
                     if (sid && sampleById.has(sid)) {
                         const def = sampleById.get(sid);
-                        if (list[i].code !== def.code || list[i].name !== def.name) {
-                            list[i] = { ...list[i], name: def.name, code: def.code };
+                        if (list[i].code !== def.code || list[i].name !== def.name || list[i].group !== def.group) {
+                            list[i] = { ...list[i], name: def.name, code: def.code, group: def.group };
                             changed = true;
                         }
                     }
                 }
 
-                // Sync & order sample presets to match Config.SAMPLE_PRESETS while preserving user presets
+                // Sync & order sample presets to match Config while preserving user presets
                 const existingById = new Map(list.filter(p => p.sampleId).map(p => [p.sampleId, p]));
                 const userPresets = list.filter(p => !p.sampleId);
                 const orderedSamples = sampleDefs.map(def => {
                     const existing = existingById.get(def.sampleId);
                     if (!existing) {
                         changed = true;
-                        return { ...def, group: Config.SAMPLE_GROUP_NAME || 'Samples' };
+                        return { ...def };
                     }
                     return existing;
                 });
@@ -3172,6 +3214,14 @@
             try { localStorage.setItem(Config.SAMPLE_HIDDEN_KEY, String(Boolean(hidden))); } catch (_) {}
         }
 
+        function isWallSamplesHidden() {
+            try { return localStorage.getItem(Config.WALL_SAMPLE_HIDDEN_KEY) === 'true'; } catch (_) { return false; }
+        }
+
+        function setWallSamplesHidden(hidden) {
+            try { localStorage.setItem(Config.WALL_SAMPLE_HIDDEN_KEY, String(Boolean(hidden))); } catch (_) {}
+        }
+
         function isSamplePresetShadowed(sampleItem, allPresets = getPresets()) {
             if (!sampleItem?.sampleId) return false;
             const sampleCode = (sampleItem.code || '').trim();
@@ -3190,9 +3240,14 @@
 
         function getPresetGroups() {
             const sampleGrp = Config.SAMPLE_GROUP_NAME || 'Samples';
+            const wallSampleGrp = Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples';
             const hasSamples = (Config.SAMPLE_PRESETS || []).length > 0;
+            const hasWallSamples = (Config.WALL_SAMPLE_PRESETS || []).length > 0;
+            const defaultOrder = ['Favorites', 'General'];
+            if (hasSamples) defaultOrder.push(sampleGrp);
+            if (hasWallSamples) defaultOrder.push(wallSampleGrp);
             const fallback = {
-                order: hasSamples ? ['Favorites', 'General', sampleGrp] : ['Favorites', 'General'],
+                order: defaultOrder,
                 collapsed: {}
             };
             try {
@@ -3404,36 +3459,43 @@
                     existingUrls.add(url);
                 }
 
-                if (typeof GM_xmlhttpRequest === 'function' && !seedUrlCacheFromPresets._triedBgUpgrade) {
+                if (typeof GM_xmlhttpRequest === 'function') {
                     const cooldownKey = 'tp_rpg_catbox_retry_ts_' + url.slice(-16);
                     let lastTry = 0;
                     try { lastTry = Number(localStorage.getItem(cooldownKey)) || 0; } catch (_) {}
                     if (Date.now() - lastTry > 12 * 60 * 60 * 1000) {
-                        seedUrlCacheFromPresets._triedBgUpgrade = true;
                         try { localStorage.setItem(cooldownKey, String(Date.now())); } catch (_) {}
                         const blob = await CanvasEngine.canvasToBlob(tempCanvas);
                         if (blob) {
-                            const form = new FormData();
-                            form.append('reqtype', 'fileupload');
-                            form.append('fileToUpload', new File([blob], 'tiles.png', { type: 'image/png' }), 'tiles.png');
-                            GM_xmlhttpRequest({
-                                method: 'POST',
-                                url: ['https:/', 'catbox.moe', 'user', 'api.php'].join('/'),
-                                data: form,
-                                timeout: 25000,
-                                onload: async res => {
-                                    const cbUrl = String(res.responseText || '').trim();
-                                    if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.png$/i.test(cbUrl)) {
-                                        await applyBackgroundCatboxUpgrade({ filename: 'tiles.png', resolvedUrl: url, hash }, cbUrl, { resubmitProfile: false });
-                                        try { localStorage.removeItem(cooldownKey); } catch (_) {}
-                                    }
-                                }
+                            const upOk = await new Promise(resolve => {
+                                const form = new FormData();
+                                form.append('reqtype', 'fileupload');
+                                form.append('fileToUpload', new File([blob], 'tiles.png', { type: 'image/png' }), 'tiles.png');
+                                GM_xmlhttpRequest({
+                                    method: 'POST',
+                                    url: ['https:/', 'catbox.moe', 'user', 'api.php'].join('/'),
+                                    data: form,
+                                    timeout: 25000,
+                                    onload: async res => {
+                                        const cbUrl = String(res.responseText || '').trim();
+                                        if (res.status >= 200 && res.status < 300 && /^https:\/\/files\.catbox\.moe\/.+\.png$/i.test(cbUrl)) {
+                                            await applyBackgroundCatboxUpgrade({ filename: 'tiles.png', resolvedUrl: url, hash }, cbUrl, { resubmitProfile: false });
+                                            try { localStorage.removeItem(cooldownKey); } catch (_) {}
+                                            resolve(true);
+                                        } else {
+                                            resolve(false);
+                                        }
+                                    },
+                                    onerror: () => resolve(false),
+                                    ontimeout: () => resolve(false)
+                                });
                             });
+                            if (!upOk) break;
+                            await new Promise(r => setTimeout(r, 400));
                         }
                     }
                 }
             }
-
             if (presetsUpdated) setPresets(presets);
         }
 
@@ -3516,7 +3578,7 @@
             }
         }
 
-        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, isSamplesHidden, setSamplesHidden, isSamplePresetShadowed, getPresetGroups, setPresetGroups, getPresetBins, setPresetBins, computeCanvasHash, getCachedUrlForHash, removeCachedUrl, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, applyBackgroundCatboxUpgrade, seedUrlCacheFromPresets };
+        return { assignBaseExtras, saveState, setOnQuotaExceeded, loadSavedStateOrDefault, getPresets, setPresets, isSamplesHidden, setSamplesHidden, isWallSamplesHidden, setWallSamplesHidden, isSamplePresetShadowed, getPresetGroups, setPresetGroups, getPresetBins, setPresetBins, computeCanvasHash, getCachedUrlForHash, removeCachedUrl, saveCachedUrlForHash, upgradeMatchingPresetWithUrl, applyBackgroundCatboxUpgrade, seedUrlCacheFromPresets };
     })();
 
     // =========================================================================
@@ -8834,13 +8896,14 @@
                 for (const group of data.rc) {
                     if (!group || !Array.isArray(group.cells) || !group.cells.length) continue;
                     let srcVal = null;
-                    if (group.src === Config.CUSTOM_SLUG && data.u) {
-                        srcVal = data.u;
+                    if (group.src === Config.CUSTOM_SLUG) {
+                        srcVal = data.u || data.bt || null;
                     } else if (typeof group.src === 'string' && group.src.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
                         srcVal = group.src.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                     } else if (slugToIdx.has(group.src)) {
                         srcVal = slugToIdx.get(group.src);
-                    } else {
+                    }
+                    if (srcVal === null || srcVal === undefined) {
                         warnings.push('Skipped recolored tiles from missing pack "' + group.src + '".');
                         continue;
                     }
@@ -9727,7 +9790,22 @@
             presetListBox.addEventListener('dragleave', e => {
                 if (!presetListBox.contains(e.relatedTarget)) stopAutoScroll();
             });
-            presetListBox.addEventListener('drop', stopAutoScroll);
+            presetListBox.addEventListener('dragover', e => {
+                if (dragPayload?.kind === 'group' && dropIndicator.isConnected) {
+                    e.preventDefault();
+                }
+            });
+            presetListBox.addEventListener('drop', e => {
+                stopAutoScroll();
+                if (dragPayload?.kind === 'group' && dropIndicator.isConnected) {
+                    e.preventDefault();
+                    const activeDrag = dragPayload;
+                    const targetGrp = dropIndicator.dataset.targetGroup;
+                    clearDropIndicator();
+                    dragPayload = null;
+                    moveGroupTo(activeDrag.groupName, targetGrp === 'END' ? null : targetGrp);
+                }
+            });
 
             const BIN_ICONS = ['★', '🚧', '🏆', '🎨', '🧪', '🔥', '❄️', '🌙', '⚡', '💎', '📁', '🎯'];
 
@@ -9966,7 +10044,7 @@
                     if (!clean) return;
                     const meta = Storage.getPresetGroups();
                     if (!meta.order.some(g => g.toLowerCase() === clean.toLowerCase())) {
-                        const sampleIdx = meta.order.indexOf(Config.SAMPLE_GROUP_NAME || 'Samples');
+                        const sampleIdx = meta.order.findIndex(g => g === (Config.SAMPLE_GROUP_NAME || 'Samples') || g === (Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples'));
                         if (sampleIdx >= 0) meta.order.splice(sampleIdx, 0, clean);
                         else meta.order.push(clean);
                         Storage.setPresetGroups(meta);
@@ -10179,6 +10257,18 @@
                         metaChanged = true;
                     }
                 });
+                const bottomBuiltInGroups = [
+                    Config.SAMPLE_GROUP_NAME || 'Samples',
+                    Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples'
+                ];
+                bottomBuiltInGroups.forEach(gName => {
+                    const idx = meta.order.indexOf(gName);
+                    if (idx >= 0) {
+                        meta.order.splice(idx, 1);
+                        meta.order.push(gName);
+                        metaChanged = true;
+                    }
+                });
                 if (metaChanged) Storage.setPresetGroups(meta);
                 syncGroupSelectOptions();
                 renderBinBar();
@@ -10186,12 +10276,14 @@
                 presetListBox.innerHTML = '';
 
                 const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+                const wallSampleGroupName = Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples';
                 const samplesHidden = Storage.isSamplesHidden();
+                const wallSamplesHidden = Storage.isWallSamplesHidden();
                 const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
 
                 let rescuedFromSamples = false;
                 list.forEach(p => {
-                    if (!p.sampleId && p.group === sampleGroupName) {
+                    if (!p.sampleId && (p.group === sampleGroupName || p.group === wallSampleGroupName)) {
                         p.group = 'General';
                         rescuedFromSamples = true;
                     }
@@ -10201,8 +10293,11 @@
                 meta.order.forEach(groupName => {
                     const isFavGroup = groupName === 'Favorites';
                     const isGeneralGroup = groupName === 'General';
-                    const isSampleGroup = groupName === sampleGroupName;
-                    if (isSampleGroup && samplesHidden) return;
+                    const isMainSampleGroup = groupName === sampleGroupName;
+                    const isWallSampleGroup = groupName === wallSampleGroupName;
+                    const isSampleGroup = isMainSampleGroup || isWallSampleGroup;
+                    if (isMainSampleGroup && samplesHidden) return;
+                    if (isWallSampleGroup && wallSamplesHidden) return;
 
                     const isCollapsed = Boolean(meta.collapsed[groupName]);
                     const groupItems = list.map((item, globalIdx) => ({ item, globalIdx }))
@@ -10242,7 +10337,7 @@
                         padding: '5px 8px', cursor: 'pointer', userSelect: 'none'
                     }, [groupDragHandle, chevronSpan, groupTitleSpan, hiddenQuickBadge, countBadge]);
                     if (isSampleGroup) {
-                        const hideSamplesBtn = el('button', { text: '✕', title: 'Hide Samples group (can be restored anytime below)' }, {
+                        const hideSamplesBtn = el('button', { text: '✕', title: `Hide ${groupName} group (can be restored anytime below)` }, {
                             background: 'transparent', border: '1px solid transparent', borderRadius: '4px',
                             color: '#777', fontSize: '11px', fontWeight: '700', cursor: 'pointer', padding: '1px 5px',
                             transition: 'all 0.12s ease'
@@ -10251,7 +10346,8 @@
                         hideSamplesBtn.addEventListener('mouseleave', () => { hideSamplesBtn.style.color = '#777'; });
                         hideSamplesBtn.addEventListener('click', e => {
                             e.stopPropagation();
-                            Storage.setSamplesHidden(true);
+                            if (isWallSampleGroup) Storage.setWallSamplesHidden(true);
+                            else Storage.setSamplesHidden(true);
                             renderPresetList();
                         });
                         groupHeader.appendChild(hideSamplesBtn);
@@ -10391,18 +10487,18 @@
                         groupContainer.style.opacity = '1';
                     });
 
-                    groupHeader.addEventListener('dragover', e => {
+                    groupContainer.addEventListener('dragover', e => {
                         if (!dragPayload) return;
                         if (dragPayload.kind === 'group') {
-                            if (dragPayload.groupName === groupName) { clearDropIndicator(); return; }
+                            if (dragPayload.groupName === groupName || dragPayload.groupName === sampleGroupName) { clearDropIndicator(); return; }
                             e.preventDefault();
-                            const rect = groupHeader.getBoundingClientRect();
-                            const after = e.clientY >= rect.top + rect.height / 2;
+                            const rect = groupContainer.getBoundingClientRect();
+                            const after = !isSampleGroup && e.clientY >= rect.top + rect.height / 2;
                             if (after) groupContainer.after(dropIndicator);
                             else presetListBox.insertBefore(dropIndicator, groupContainer);
                             dropIndicator.dataset.dropMode = 'group';
                             dropIndicator.dataset.targetGroup = after ? (meta.order[meta.order.indexOf(groupName) + 1] || 'END') : groupName;
-                        } else if (dragPayload.kind === 'preset' && !isSampleGroup) {
+                        } else if (dragPayload.kind === 'preset' && !isSampleGroup && groupHeader.contains(e.target)) {
                             e.preventDefault();
                             groupHeader.style.borderColor = '#7ee87e';
                             groupHeader.style.backgroundColor = '#1b2b20';
@@ -10424,8 +10520,11 @@
                         groupHeader.style.backgroundColor = isFavGroup ? '#262215' : '#22252e';
                         groupHeader.querySelector('.tp-grp-drop-hint')?.remove();
                     });
-                    groupHeader.addEventListener('drop', e => {
+                    groupContainer.addEventListener('drop', e => {
+                        if (!dragPayload) return;
+                        if (dragPayload.kind !== 'group' && !groupHeader.contains(e.target)) return;
                         e.preventDefault();
+                        e.stopPropagation();
                         groupHeader.style.borderColor = isFavGroup ? '#6e5a24' : '#3a3e4a';
                         groupHeader.style.backgroundColor = isFavGroup ? '#262215' : '#22252e';
                         groupHeader.querySelector('.tp-grp-drop-hint')?.remove();
@@ -10433,7 +10532,6 @@
                         const targetGrp = dropIndicator.dataset.targetGroup;
                         clearDropIndicator();
                         dragPayload = null;
-                        if (!activeDrag) return;
                         if (activeDrag.kind === 'group') {
                             moveGroupTo(activeDrag.groupName, targetGrp === 'END' ? null : targetGrp);
                         } else if (activeDrag.kind === 'preset' && !isSampleGroup) {
@@ -11157,7 +11255,11 @@
                     presetListBox.appendChild(groupContainer);
                 });
 
-                const visiblePresetsCount = list.filter(p => !(samplesHidden && (p.group || 'General') === sampleGroupName) && !isSampleShadowed(p)).length;
+                const isHiddenSampleEntry = p => {
+                    const g = p.group || 'General';
+                    return (samplesHidden && g === sampleGroupName) || (wallSamplesHidden && g === wallSampleGroupName);
+                };
+                const visiblePresetsCount = list.filter(p => !isHiddenSampleEntry(p) && !isSampleShadowed(p)).length;
                 if (visiblePresetsCount === 0) {
                     presetListBox.appendChild(el('div', { text: 'No saved presets yet — save one above and it will appear at the bottom of your chosen group.' }, {
                         fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center', padding: '6px'
@@ -11170,32 +11272,41 @@
                     }));
                 }
 
+                const restoreLinks = [];
                 if (samplesHidden && (Config.SAMPLE_PRESETS || []).length > 0) {
-                    const showSamplesBtn = el('button', {
-                        type: 'button',
-                        text: '↺ Show Samples',
-                        title: `Restore the ${sampleGroupName} group`
-                    }, {
-                        alignSelf: 'flex-end',
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#7f889e',
-                        fontSize: '10.5px',
-                        padding: '2px 4px',
-                        cursor: 'pointer',
-                        textDecoration: 'underline'
-                    });
-                    showSamplesBtn.addEventListener('mouseenter', () => { showSamplesBtn.style.color = '#8ecae6'; });
-                    showSamplesBtn.addEventListener('mouseleave', () => { showSamplesBtn.style.color = '#7f889e'; });
-                    showSamplesBtn.addEventListener('click', () => {
-                        Storage.setSamplesHidden(false);
-                        const nextMeta = Storage.getPresetGroups();
-                        if (!nextMeta.order.includes(sampleGroupName)) nextMeta.order.push(sampleGroupName);
-                        nextMeta.collapsed[sampleGroupName] = false;
-                        Storage.setPresetGroups(nextMeta);
-                        renderPresetList();
-                    });
-                    presetListBox.appendChild(showSamplesBtn);
+                    restoreLinks.push({ label: '↺ Show Samples', group: sampleGroupName, unhide: () => Storage.setSamplesHidden(false) });
+                }
+                if (wallSamplesHidden && (Config.WALL_SAMPLE_PRESETS || []).length > 0) {
+                    restoreLinks.push({ label: '↺ Show Wall Samples', group: wallSampleGroupName, unhide: () => Storage.setWallSamplesHidden(false) });
+                }
+                if (restoreLinks.length > 0) {
+                    const restoreRow = el('div', {}, { display: 'flex', justifyContent: 'flex-end', gap: '10px' }, restoreLinks.map(rl => {
+                        const b = el('button', {
+                            type: 'button',
+                            text: rl.label,
+                            title: `Restore the ${rl.group} group`
+                        }, {
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#7f889e',
+                            fontSize: '10.5px',
+                            padding: '2px 4px',
+                            cursor: 'pointer',
+                            textDecoration: 'underline'
+                        });
+                        b.addEventListener('mouseenter', () => { b.style.color = '#8ecae6'; });
+                        b.addEventListener('mouseleave', () => { b.style.color = '#7f889e'; });
+                        b.addEventListener('click', () => {
+                            rl.unhide();
+                            const nextMeta = Storage.getPresetGroups();
+                            if (!nextMeta.order.includes(rl.group)) nextMeta.order.push(rl.group);
+                            nextMeta.collapsed[rl.group] = false;
+                            Storage.setPresetGroups(nextMeta);
+                            renderPresetList();
+                        });
+                        return b;
+                    }));
+                    presetListBox.appendChild(restoreRow);
                 }
                 requestAnimationFrame(syncPresetCheckerboard);
             };
@@ -11425,8 +11536,560 @@
             });
         }
 
+        const presetFullSheetCache = new Map();
+        const presetExtraDomCache = new Map();
+
+        async function getPresetFullTilesSheet(code, fallbackUrl = null) {
+            const sheetKey = `${(code || '').trim()}|${fallbackUrl || ''}`;
+            if (presetFullSheetCache.has(sheetKey)) return presetFullSheetCache.get(sheetKey);
+
+            const T = Config.TILE_SIZE;
+            const sheet = document.createElement('canvas');
+            sheet.width = Config.COLS * T;
+            sheet.height = Config.ROWS * T;
+            const sCtx = sheet.getContext('2d');
+            sCtx.imageSmoothingEnabled = false;
+
+            const decoded = await ShareCodec.decode(code);
+            const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+
+            if (!decoded.ok) {
+                if (fallbackUrl) {
+                    const img = await ImageLoader.loadExternalCORS(fallbackUrl);
+                    if (img) sCtx.drawImage(img, 0, 0, sheet.width, sheet.height);
+                }
+            } else {
+                const { data } = decoded;
+                const baseIdx = slugToIdx.get(data.b) ?? 0;
+                const bakedUrl = data.bt || fallbackUrl;
+                const fastImg = bakedUrl ? await ImageLoader.loadExternalCORS(bakedUrl) : null;
+                if (fastImg) {
+                    sCtx.drawImage(fastImg, 0, 0, sheet.width, sheet.height);
+                } else {
+                    let baseImg = (data.b === Config.CUSTOM_SLUG && data.u) ? await ImageLoader.loadExternalCORS(data.u) : null;
+                    if (!baseImg && State.packs[baseIdx]) baseImg = await ImageLoader.loadPackImage(State.packs[baseIdx]);
+                    if (baseImg) sCtx.drawImage(baseImg, 0, 0, sheet.width, sheet.height);
+
+                    if (data.c && typeof data.c === 'object') {
+                        for (const [slug, indices] of Object.entries(data.c)) {
+                            const pIdx = slugToIdx.get(slug);
+                            if (pIdx === undefined || !Array.isArray(indices)) continue;
+                            const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
+                            if (!pImg) continue;
+                            indices.forEach(flat => {
+                                const x = flat % Config.COLS;
+                                const y = Math.floor(flat / Config.COLS);
+                                sCtx.clearRect(x * T, y * T, T, T);
+                                sCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                            });
+                        }
+                    }
+
+                    const expandP = (p = {}) => ({
+                        hue: Number(p.h) || 0,
+                        sat: p.s !== undefined ? Number(p.s) : 100,
+                        bright: p.b !== undefined ? Number(p.b) : 100,
+                        contrast: p.c !== undefined ? Number(p.c) : 100,
+                        tintEnabled: Boolean(p.te),
+                        tintColor: p.tc || '#00e5ff',
+                        tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                        circleMask: Boolean(p.cm),
+                        circleRadius: p.cr !== undefined ? Number(p.cr) : 19,
+                        overlayMode: p.om || 'none',
+                        overlayOutline: Boolean(p.oo),
+                        overlayColor: p.oc || '#ffffff',
+                        overlayColors: p.ocs ? { ...p.ocs } : null,
+                        overlayAlpha: p.oa !== undefined ? Number(p.oa) : 28,
+                        overlayAlphas: p.oas ? { ...p.oas } : null,
+                        overlayWidths: p.ows ? { ...p.ows } : null,
+                        overlayDashes: p.ods ? { ...p.ods } : null,
+                        overlayThickness: p.ot !== undefined ? Number(p.ot) : 1
+                    });
+                    const resolveSrc = tok => {
+                        if (tok === null) return null;
+                        if (tok === Config.CUSTOM_SLUG) return data.u || data.bt || fallbackUrl || undefined;
+                        if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                        return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
+                    };
+
+                    const miniCells = new Array();
+                    if (Array.isArray(data.rc)) {
+                        for (const grp of data.rc) {
+                            const srcVal = resolveSrc(grp?.src);
+                            if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
+                            const params = expandP(grp.p);
+                            grp.cells.forEach(flat => {
+                                const x = flat % Config.COLS;
+                                const y = Math.floor(flat / Config.COLS);
+                                miniCells.push({ x, y, source: srcVal, params });
+                            });
+                        }
+                    }
+                    if (miniCells.length > 0) {
+                        const { bakedCells } = await CanvasEngine.bakeRecoloredAssets({ cellItems: miniCells, extraItems: new Array() });
+                        const byUrl = new Map();
+                        bakedCells.forEach(bc => {
+                            let arr = byUrl.get(bc.dataUrl);
+                            if (!arr) { arr = new Array(); byUrl.set(bc.dataUrl, arr); }
+                            arr.push(Array.of(bc.x, bc.y));
+                        });
+                        for (const [dUrl, coords] of byUrl.entries()) {
+                            const bImg = await ImageLoader.loadExternalCORS(dUrl);
+                            if (!bImg) continue;
+                            const bBox = CanvasEngine.getBoundingBox(coords);
+                            coords.forEach(([x, y]) => {
+                                sCtx.clearRect(x * T, y * T, T, T);
+                                sCtx.drawImage(bImg, (x - bBox.minX) * T, (y - bBox.minY) * T, T, T, x * T, y * T, T, T);
+                            });
+                        }
+                    }
+                }
+            }
+
+            if (presetFullSheetCache.size > 80) presetFullSheetCache.clear();
+            presetFullSheetCache.set(sheetKey, sheet);
+            return sheet;
+        }
+
+        async function renderPresetTargetPreview(code, fallbackUrl = null, { targetCells = null, targetItems = null, previewScale = 1, isStaticExtra = false, scope = null } = {}) {
+            if (targetCells) {
+                const fullSheet = await getPresetFullTilesSheet(code, fallbackUrl);
+                return CanvasEngine.renderCellsPreview(targetCells, fullSheet, previewScale);
+            }
+
+            const extraKey = `${(code || '').trim()}|${fallbackUrl || ''}|${(targetItems || new Array()).map(it => it.file).join(';')}|${scope || ''}`;
+
+            const buildExtraDom = extras => {
+                if (isStaticExtra) {
+                    const entry = extras[0];
+                    if (!entry?.url) return el('div', { text: 'Default' }, { fontSize: '11px', color: '#888' });
+                    return el('img', { src: entry.url }, {
+                        width: entry.file === 'splats.png' ? '154px' : '48px',
+                        height: scope ? '24px' : '48px',
+                        imageRendering: 'pixelated',
+                        border: '1px solid #444',
+                        background: '#1e1e1e'
+                    });
+                }
+                const row = el('div', {}, { display: 'flex', gap: '6px', justifyContent: 'center' });
+                extras.forEach(entry => {
+                    const col = el('div', {}, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' });
+                    if (!entry?.url) {
+                        col.appendChild(el('div', { text: 'Default' }, {
+                            width: '62px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            background: '#1e1e1e', border: '1px dashed #444', fontSize: '10px', color: '#777'
+                        }));
+                    } else {
+                        const kids = new Array();
+                        if (!scope || scope === 'active') {
+                            const a = el('div', { className: 'tp-mixer-anim-active' }, { width: '30px', height: '30px' });
+                            setSafeBgUrl(a, entry.url);
+                            kids.push(a);
+                        }
+                        if (!scope || scope === 'cooldown') {
+                            const b = el('div', { className: 'tp-mixer-anim-inactive' }, { width: '30px', height: '30px' });
+                            setSafeBgUrl(b, entry.url);
+                            kids.push(b);
+                        }
+                        col.appendChild(el('div', {}, { display: 'flex', gap: '2px', background: '#1e1e1e', border: '1px solid #444', padding: '2px' }, kids));
+                    }
+                    if (extras.length > 1) col.appendChild(el('span', { text: entry.short }, { fontSize: '10px', color: '#aaa' }));
+                    row.appendChild(col);
+                });
+                return row;
+            };
+
+            if (presetExtraDomCache.has(extraKey)) return buildExtraDom(presetExtraDomCache.get(extraKey));
+
+            const decoded = await ShareCodec.decode(code);
+            const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
+            const expandP = (p = {}) => ({
+                hue: Number(p.h) || 0,
+                sat: p.s !== undefined ? Number(p.s) : 100,
+                bright: p.b !== undefined ? Number(p.b) : 100,
+                contrast: p.c !== undefined ? Number(p.c) : 100,
+                tintEnabled: Boolean(p.te),
+                tintColor: p.tc || '#00e5ff',
+                tintStrength: p.ts !== undefined ? Number(p.ts) : 60,
+                circleMask: Boolean(p.cm),
+                circleRadius: p.cr !== undefined ? Number(p.cr) : 19
+            });
+            const resolveSrc = (tok, data) => {
+                if (tok === null) return null;
+                if (tok === Config.CUSTOM_SLUG) return data.u || data.bt || fallbackUrl || undefined;
+                if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
+            };
+
+            const extrasOut = new Array();
+            const data = decoded.ok ? decoded.data : {};
+            const miniExtras = new Array();
+            for (const it of (targetItems || new Array())) {
+                const spec = data.re?.[it.file];
+                if (!spec) continue;
+                const srcVal = resolveSrc(spec.src, data);
+                if (srcVal === undefined) continue;
+                miniExtras.push({
+                    file: it.file,
+                    source: srcVal,
+                    activeParams: expandP(spec.ap || spec.p || {}),
+                    cooldownParams: expandP(spec.cp || spec.p || {})
+                });
+            }
+            const bakedMap = new Map();
+            if (miniExtras.length > 0) {
+                const { bakedExtras } = await CanvasEngine.bakeRecoloredAssets({ cellItems: new Array(), extraItems: miniExtras });
+                bakedExtras.forEach(be => bakedMap.set(be.file, be.dataUrl));
+            }
+
+            for (const it of (targetItems || new Array())) {
+                let url = bakedMap.get(it.file) || data.bu?.[it.file] || null;
+                if (!url) {
+                    const tok = (data.e && it.file in data.e) ? data.e[it.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[it.file] : data.b);
+                    if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
+                        url = tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
+                    } else if (tok && slugToIdx.has(tok)) {
+                        const img = await ImageLoader.loadExtraImage(State.packs[slugToIdx.get(tok)], it.file);
+                        url = img ? img.src : null;
+                    }
+                }
+                if (url && isStaticExtra && it.file === 'splats.png' && scope) {
+                    const sImg = await ImageLoader.loadExternalCORS(url);
+                    if (sImg) {
+                        const halfH = Math.floor(sImg.naturalHeight / 2);
+                        const sy = scope === 'cooldown' ? halfH : 0;
+                        const crop = document.createElement('canvas');
+                        crop.width = sImg.naturalWidth;
+                        crop.height = halfH;
+                        crop.getContext('2d').drawImage(sImg, 0, sy, sImg.naturalWidth, halfH, 0, 0, sImg.naturalWidth, halfH);
+                        url = crop.toDataURL('image/png');
+                    }
+                }
+                extrasOut.push({ file: it.file, short: it.short, url });
+            }
+
+            if (presetExtraDomCache.size > 120) presetExtraDomCache.clear();
+            presetExtraDomCache.set(extraKey, extrasOut);
+            return buildExtraDom(extrasOut);
+        }
+
+        function buildPresetElementView({ selectionTitle, targetCells = null, targetItems = null, previewScale = 1, isStaticExtra = false, scope = null, closeParentDialog, onPicked }) {
+            const scrollBody = el('div', {}, {
+                display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', padding: '4px',
+                flex: '1', minHeight: '0'
+            });
+            const emptyMsg = el('div', { text: 'No matching presets' }, {
+                display: 'none', textAlign: 'center', color: '#cfd5e6', fontSize: '12px', fontStyle: 'italic', padding: '20px'
+            });
+
+            const list = Storage.getPresets();
+            const meta = Storage.getPresetGroups();
+            const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+            const wallSampleGroupName = Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples';
+            const samplesHidden = Storage.isSamplesHidden();
+            const wallSamplesHidden = Storage.isWallSamplesHidden();
+            const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
+            const groupSections = [];
+
+            const observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const card = entry.target;
+                    observer.unobserve(card);
+                    const preset = list[Number(card.dataset.presetIdx)];
+                    const holder = card.querySelector('.tp-preview-holder');
+                    renderPresetTargetPreview(preset.code, preset.customTilesUrl, {
+                        targetCells,
+                        targetItems,
+                        previewScale,
+                        isStaticExtra,
+                        scope
+                    }).then(thumbEl => {
+                        if (holder.isConnected) holder.appendChild(thumbEl);
+                    });
+                });
+            }, { root: scrollBody, rootMargin: '120px' });
+
+            const orderedGroups = [...meta.order];
+            list.forEach(p => {
+                const g = p.group || 'General';
+                if (!orderedGroups.includes(g)) orderedGroups.push(g);
+            });
+
+            orderedGroups.forEach(groupName => {
+                if ((groupName === sampleGroupName && samplesHidden) || (groupName === wallSampleGroupName && wallSamplesHidden)) return;
+                if (groupName === wallSampleGroupName && !targetCells) return;
+
+                const items = list
+                .map((item, idx) => ({ item, idx }))
+                .filter(({ item }) => (item.group || 'General') === groupName && !isSampleShadowed(item));
+                if (!items.length) return;
+
+                const minColWidth = targetCells ? '160px' : (targetItems && targetItems.length > 1 ? '220px' : '170px');
+                const grid = el('div', {}, {
+                    display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${minColWidth}, 1fr))`, gap: '10px'
+                });
+                const cards = new Array();
+
+                items.forEach(({ item, idx }) => {
+                    const holder = el('div', { className: 'tp-preview-holder' }, {
+                        minHeight: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    });
+                    const card = el('div', {
+                        className: 'tp-picker-card',
+                        'data-preset-idx': String(idx),
+                        title: `Apply "${selectionTitle}" from "${item.name}"`
+                    }, {}, [
+                        holder,
+                        el('div', { text: item.name }, { fontSize: '12px', fontWeight: '600', textAlign: 'center', color: '#ddd' })
+                    ]);
+
+                    let picking = false;
+                    card.addEventListener('click', async () => {
+                        if (picking) return;
+                        picking = true;
+                        card.style.borderColor = '#7ee87e';
+
+                        const startR = (card.querySelector('img, canvas') || card).getBoundingClientRect();
+
+                        await importPresetCategories(item.code, {
+                            cells: targetCells,
+                            extraFiles: targetItems ? targetItems.map(it => it.file) : null
+                        }, null);
+                        CanvasEngine.rebuildComposite();
+
+                        closeParentDialog('select');
+                        if (onPicked) onPicked();
+                        launchTileStampFlight(startR, targetCells);
+                    });
+
+                    grid.appendChild(card);
+                    observer.observe(card);
+                    cards.push({ el: card, nameLower: item.name.toLowerCase() });
+                });
+
+                const sectionWrap = el('div', {}, { display: 'flex', flexDirection: 'column' }, [
+                    el('div', { text: groupName === 'Favorites' ? '★ Favorites' : groupName }, {
+                        fontSize: '11.5px', fontWeight: '700',
+                        color: groupName === 'Favorites' ? '#ffd700' : '#dce2f0',
+                        borderBottom: '1px solid rgba(255, 255, 255, 0.16)', paddingBottom: '4px', marginBottom: '6px',
+                        textShadow: '0 1px 1px rgba(0, 0, 0, 0.85)'
+                    }),
+                    grid
+                ]);
+                scrollBody.appendChild(sectionWrap);
+                groupSections.push({ sectionWrap, cards });
+            });
+
+            const filter = rawQ => {
+                const q = (rawQ || '').trim().toLowerCase();
+                let totalVisible = 0;
+                groupSections.forEach(({ sectionWrap, cards }) => {
+                    let groupVisible = 0;
+                    cards.forEach(({ el: card, nameLower }) => {
+                        const match = nameLower.includes(q);
+                        card.style.display = match ? 'flex' : 'none';
+                        if (match) groupVisible++;
+                    });
+                    sectionWrap.style.display = groupVisible > 0 ? 'flex' : 'none';
+                    totalVisible += groupVisible;
+                });
+                emptyMsg.style.display = totalVisible === 0 ? 'block' : 'none';
+            };
+
+            const viewWrap = el('div', {}, {
+                display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0'
+            }, [scrollBody, emptyMsg]);
+
+            return {
+                viewWrap,
+                filter,
+                disconnect: () => observer.disconnect()
+            };
+        }
+
+        function attachSlidingSourceSwitcher({ dialog, header, searchInput, fromPresetBtn, packTitle, presetTitle, packViewEl, buildPresetViewFn }) {
+            let showingPresets = false;
+            let presetView = null;
+            let packQuery = '';
+            let presetQuery = '';
+
+            dialog.style.overflow = 'hidden';
+            const stage = el('div', { className: 'tp-metal-grain' }, {
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                flex: '1',
+                minHeight: '0',
+                margin: '-11px -16px -15px -16px',
+                padding: '11px 16px 15px 16px',
+                backgroundColor: '#16181f',
+                backgroundImage: 'none',
+                transition: 'background-color 0.2s ease'
+            }, [packViewEl]);
+            dialog.appendChild(stage);
+
+            const applyDeckTheme = isPresets => {
+                if (isPresets) {
+                    stage.style.backgroundColor = '#373c49';
+                    stage.style.backgroundImage = 'linear-gradient(170deg, #434958 0%, #353a47 52%, #2b2f3b 100%)';
+                } else {
+                    stage.style.backgroundColor = '#16181f';
+                    stage.style.backgroundImage = 'none';
+                }
+            };
+
+            const slideSwap = (outgoingEl, incomingEl, goingToPresets) => {
+                const outShift = goingToPresets ? '-36px' : '36px';
+                const inShift = goingToPresets ? '36px' : '-36px';
+                if (typeof outgoingEl.animate === 'function') {
+                    const outAnim = outgoingEl.animate([
+                        { transform: 'translateX(0px)', opacity: 1 },
+                        { transform: `translateX(${outShift})`, opacity: 0 }
+                    ], { duration: 150, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+                    outAnim.onfinish = () => {
+                        outgoingEl.replaceWith(incomingEl);
+                        try { outAnim.cancel(); } catch (_) {}
+                        incomingEl.animate([
+                            { transform: `translateX(${inShift})`, opacity: 0 },
+                            { transform: 'translateX(0px)', opacity: 1 }
+                        ], { duration: 185, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                    };
+                } else {
+                    outgoingEl.replaceWith(incomingEl);
+                }
+            };
+
+            const switchTo = toPresets => {
+                if (toPresets === showingPresets) return;
+                showingPresets = toPresets;
+                const titleNode = header.querySelector('strong');
+                if (toPresets) {
+                    packQuery = searchInput.value;
+                    if (!presetView) presetView = buildPresetViewFn();
+                    if (titleNode) titleNode.textContent = presetTitle;
+                    fromPresetBtn.textContent = '← From Pack';
+                    fromPresetBtn.style.color = '#8ecae6';
+                    searchInput.placeholder = 'Filter presets...';
+                    searchInput.value = presetQuery;
+                    presetView.filter(presetQuery);
+                    applyDeckTheme(true);
+                    slideSwap(packViewEl, presetView.viewWrap, true);
+                } else {
+                    presetQuery = searchInput.value;
+                    if (titleNode) titleNode.textContent = packTitle;
+                    fromPresetBtn.textContent = 'From Preset →';
+                    fromPresetBtn.style.color = '#ffd700';
+                    searchInput.placeholder = 'Filter packs...';
+                    searchInput.value = packQuery;
+                    applyDeckTheme(false);
+                    slideSwap(presetView.viewWrap, packViewEl, false);
+                }
+                searchInput.focus();
+                searchInput.select();
+            };
+
+            fromPresetBtn.addEventListener('click', () => switchTo(!showingPresets));
+
+            return {
+                get isShowingPresets() { return showingPresets; },
+                switchTo,
+                filterPresets: q => presetView?.filter(q),
+                disconnectPresets: () => presetView?.disconnect()
+            };
+        }
+
+        function launchTileStampFlight(startR, targetCells) {
+            const mainC = document.querySelector('#tp-mixer-backdrop canvas');
+            const mainR = mainC?.getBoundingClientRect();
+            if (!startR?.width || !mainR?.width || !targetCells?.length || typeof Element.prototype.animate !== 'function') return;
+
+            const box = CanvasEngine.getBoundingBox(targetCells);
+            const dstX = mainR.left + (box.minX / Config.COLS) * mainR.width;
+            const dstY = mainR.top + (box.minY / Config.ROWS) * mainR.height;
+            const dstW = (box.w / Config.COLS) * mainR.width;
+            const dstH = (box.h / Config.ROWS) * mainR.height;
+
+            const flyer = CanvasEngine.renderCellsPreview(targetCells, CanvasEngine.compositeCanvas, 1);
+            Object.assign(flyer.style, {
+                position: 'fixed',
+                left: `${Math.round(startR.left)}px`,
+                top: `${Math.round(startR.top)}px`,
+                width: `${Math.round(startR.width)}px`,
+                height: `${Math.round(startR.height)}px`,
+                margin: '0',
+                borderRadius: '3px',
+                border: '1.5px solid #7ee87e',
+                backgroundColor: '#121212',
+                imageRendering: 'pixelated',
+                pointerEvents: 'none',
+                zIndex: '10011',
+                transformOrigin: 'top left'
+            });
+
+            const shadowEl = el('div', {}, {
+                position: 'fixed',
+                left: `${Math.round(dstX)}px`,
+                top: `${Math.round(dstY)}px`,
+                width: `${Math.round(dstW)}px`,
+                height: `${Math.round(dstH)}px`,
+                borderRadius: '4px',
+                backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                boxShadow: '0 0 12px 4px rgba(0, 0, 0, 0.75)',
+                pointerEvents: 'none',
+                zIndex: '10010',
+                transformOrigin: 'center center',
+                opacity: '0'
+            });
+
+            document.body.append(shadowEl, flyer);
+
+            const dx = dstX - startR.left;
+            const dy = dstY - startR.top;
+            const sx = dstW / Math.max(1, startR.width);
+            const sy = dstH / Math.max(1, startR.height);
+
+            shadowEl.animate([
+                { opacity: 0, transform: 'translate(8px, 10px) scale(1.12)', filter: 'blur(5px)', offset: 0 },
+                { opacity: 0.32, transform: 'translate(6px, 8px) scale(1.08)', filter: 'blur(4px)', offset: 0.45 },
+                { opacity: 0.78, transform: 'translate(3px, 4px) scale(1.02)', filter: 'blur(2px)', offset: 0.78 },
+                { opacity: 0.92, transform: 'translate(0px, 0px) scale(0.99)', filter: 'blur(0.5px)', offset: 0.96 },
+                { opacity: 0, transform: 'translate(0px, 0px) scale(0.98)', filter: 'blur(0px)', offset: 1 }
+            ], { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+
+            const anim = flyer.animate([
+                { transform: 'translate(0px, 0px) scale(1, 1)', boxShadow: '0 2px 5px rgba(0,0,0,0.6)', offset: 0 },
+                { transform: 'translate(-2px, -4px) scale(1.03, 1.03)', boxShadow: '0 6px 12px rgba(0,0,0,0.75), 0 0 6px rgba(126,232,126,0.35)', offset: 0.16 },
+                { transform: `translate(${Math.round(dx - 4)}px, ${Math.round(dy - 12)}px) scale(${(sx * 1.035).toFixed(3)}, ${(sy * 1.035).toFixed(3)})`, boxShadow: '0 14px 20px rgba(0,0,0,0.85), 0 0 8px rgba(126,232,126,0.45)', offset: 0.76 },
+                { transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`, boxShadow: '0 1px 3px rgba(0,0,0,0.7)', offset: 1 }
+            ], { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+
+            anim.onfinish = () => {
+                flyer.remove();
+                shadowEl.remove();
+                const landX = Math.round(dstX + dstW * 0.5);
+                const landY = Math.round(dstY + dstH * 0.5);
+                for (let i = 0; i < 6; i++) {
+                    const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.45 - 0.22);
+                    const dist = 12 + Math.random() * 8;
+                    const size = Math.round(14 + Math.random() * 8);
+                    const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
+                        left: `${landX}px`,
+                        top: `${landY}px`,
+                        width: `${size}px`,
+                        height: `${size}px`
+                    });
+                    puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                    puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                    puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                    document.body.appendChild(puff);
+                    setTimeout(() => puff.remove(), 400);
+                }
+            };
+        }
+
         function openCellsPickerSubwindow(selectionId, selectionTitle, targetCells, onSelectCallback, onRecolor = null) {
-            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
+            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '140px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
             const recolorBtn = onRecolor ? (() => {
                 const btn = el('button', {
@@ -11438,14 +12101,25 @@
                 return btn;
             })() : null;
 
+            const fromPresetBtn = el('button', {
+                type: 'button',
+                className: 'tp-btn',
+                text: 'From Preset →',
+                title: `Pull "${selectionTitle}" (including recolors) from one of your saved presets`
+            }, { fontWeight: '600', color: '#ffd700', minWidth: '104px', padding: '5px 8px', textAlign: 'center', boxSizing: 'border-box' });
+
             let observer;
+            let switcher = null;
             const { dialog, close } = createSubDialog({
                 title: `Select "${selectionTitle}" from pack`,
                 titleColor: '#ffd700',
                 borderColor: '#d4af37',
                 width: '780px',
-                onClose: () => observer?.disconnect(),
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [recolorBtn, searchInput, closeSub])
+                onClose: () => {
+                    observer?.disconnect();
+                    switcher?.disconnectPresets();
+                },
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px' }, [fromPresetBtn, recolorBtn, searchInput, closeSub])
             });
             closeSub.addEventListener('click', () => close('cancel'));
             if (recolorBtn) {
@@ -11487,6 +12161,49 @@
                 });
             }, { root: grid, rootMargin: '120px' });
 
+            const wallSamples = selectionId === 'walls' ? (Config.WALL_SAMPLE_PRESETS || []) : [];
+            wallSamples.forEach(ws => {
+                const holder = el('div', { className: 'tp-preview-holder' }, {
+                    minHeight: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                });
+                const tagEl = el('div', { text: 'Wall Sample' }, {
+                    fontSize: '9.5px', fontWeight: '700', color: '#80f6ff',
+                    backgroundColor: '#132830', border: '1px solid #2b6777',
+                    borderRadius: '3px', padding: '0 5px', marginTop: '-2px'
+                });
+                const nameEl = el('div', { text: ws.name }, {
+                    fontSize: '12px', fontWeight: '600', textAlign: 'center', color: '#e2f4f8'
+                });
+                const card = el('div', {
+                    className: 'tp-picker-card',
+                    title: `Apply "${ws.name}" wall tiles & recolor settings`
+                }, {
+                    borderColor: '#2b5866',
+                    backgroundColor: '#131d22'
+                }, [holder, nameEl, tagEl]);
+
+                getPresetFullTilesSheet(ws.code, ws.customTilesUrl).then(sheet => {
+                    if (holder.isConnected) holder.appendChild(CanvasEngine.renderCellsPreview(targetCells, sheet, previewScale));
+                });
+
+                let pickingWs = false;
+                card.addEventListener('click', async () => {
+                    if (pickingWs) return;
+                    pickingWs = true;
+                    card.style.borderColor = '#7ee87e';
+                    card.style.opacity = '0.75';
+                    const startR = (card.querySelector('canvas, img') || card).getBoundingClientRect();
+                    await importPresetCategories(ws.code, { categories: new Set(['walls']) }, null);
+                    CanvasEngine.rebuildComposite();
+                    close('select');
+                    onSelectCallback();
+                    launchTileStampFlight(startR, targetCells);
+                });
+
+                grid.appendChild(card);
+                cardEntries.push({ el: card, nameLower: `${ws.name.toLowerCase()} wall sample` });
+            });
+
             const orderedCellPacks = [
                 ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => x.pack.slug?.startsWith('studio_')),
                 ...State.packs.map((pack, idx) => ({ pack, idx })).filter(x => !x.pack.slug?.startsWith('studio_'))
@@ -11511,13 +12228,16 @@
                     picking = true;
                     item.style.borderColor = '#7ee87e';
                     item.style.opacity = '0.75';
+                    const startR = (item.querySelector('canvas, img') || item).getBoundingClientRect();
                     await ImageLoader.loadPackImage(pack);
                     targetCells.forEach(([x, y]) => {
                         State.cellAssignments[`${x},${y}`] = idx;
                         State.clearCellRecolor(x, y);
                     });
+                    CanvasEngine.rebuildComposite();
                     close('select');
                     onSelectCallback();
+                    launchTileStampFlight(startR, targetCells);
                 });
 
                 grid.appendChild(item);
@@ -11525,7 +12245,32 @@
                 cardEntries.push({ el: item, nameLower: pack.name.toLowerCase() });
             });
 
+            const packViewEl = el('div', {}, {
+                display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0'
+            }, [grid, emptyMsg]);
+
+            switcher = attachSlidingSourceSwitcher({
+                dialog,
+                header: dialog.firstElementChild,
+                searchInput,
+                fromPresetBtn,
+                packTitle: `Select "${selectionTitle}" from pack`,
+                presetTitle: `Select "${selectionTitle}" from preset`,
+                packViewEl,
+                buildPresetViewFn: () => buildPresetElementView({
+                    selectionTitle,
+                    targetCells,
+                    previewScale,
+                    closeParentDialog: close,
+                    onPicked: onSelectCallback
+                })
+            });
+
             searchInput.addEventListener('input', () => {
+                if (switcher?.isShowingPresets) {
+                    switcher.filterPresets(searchInput.value);
+                    return;
+                }
                 const q = searchInput.value.trim().toLowerCase();
                 let visible = 0;
                 cardEntries.forEach(({ el: card, nameLower }) => {
@@ -11536,12 +12281,11 @@
                 emptyMsg.style.display = visible === 0 ? 'block' : 'none';
             });
 
-            dialog.append(grid, emptyMsg);
             searchInput.focus();
         }
 
         function openExtraPickerSubwindow(pickerTitle, targetItems, isStaticExtra, onSelectCallback, onRecolor = null, scope = null) {
-            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '160px' });
+            const searchInput = el('input', { type: 'text', className: 'tp-input', placeholder: 'Filter packs...' }, { width: '140px' });
             const closeSub = el('button', { className: 'tp-btn', text: 'Cancel' });
             const recolorBtn = onRecolor ? (() => {
                 const btn = el('button', {
@@ -11556,14 +12300,25 @@
             const isSplatsScope = (scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && targetItems[0].file === 'splats.png';
             const isSingleScope = ((scope === 'active' || scope === 'cooldown') && targetItems.length === 1 && !isStaticExtra) || isSplatsScope;
 
+            const fromPresetBtn = !isSingleScope ? el('button', {
+                type: 'button',
+                className: 'tp-btn',
+                text: 'From Preset →',
+                title: `Pull "${pickerTitle}" (including recolors) from one of your saved presets`
+            }, { fontWeight: '600', color: '#ffd700', minWidth: '104px', padding: '5px 8px', textAlign: 'center', boxSizing: 'border-box' }) : null;
+
             let observer;
+            let switcher = null;
             const { dialog, close } = createSubDialog({
                 title: `Select "${pickerTitle}" From Pack`,
                 titleColor: '#ffd700',
                 borderColor: '#d4af37',
                 width: '780px',
-                onClose: () => observer?.disconnect(),
-                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [recolorBtn, searchInput, closeSub])
+                onClose: () => {
+                    observer?.disconnect();
+                    switcher?.disconnectPresets();
+                },
+                headerRight: el('div', {}, { display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }, [fromPresetBtn, recolorBtn, searchInput, closeSub])
             });
             closeSub.addEventListener('click', () => close('cancel'));
             if (recolorBtn) {
@@ -11789,8 +12544,36 @@
                 cardEntries.push({ el: item, nameLower: pack.name.toLowerCase(), available: true });
             });
 
-            searchInput.addEventListener('input', updateFilter);
-            dialog.append(grid, emptyMsg);
+            if (fromPresetBtn) {
+                const packViewEl = el('div', {}, {
+                    display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0'
+                }, [grid, emptyMsg]);
+
+                switcher = attachSlidingSourceSwitcher({
+                    dialog,
+                    header: dialog.firstElementChild,
+                    searchInput,
+                    fromPresetBtn,
+                    packTitle: `Select "${pickerTitle}" from pack`,
+                    presetTitle: `Select "${pickerTitle}" from preset`,
+                    packViewEl,
+                    buildPresetViewFn: () => buildPresetElementView({
+                        selectionTitle: pickerTitle,
+                        targetItems,
+                        isStaticExtra,
+                        scope,
+                        closeParentDialog: close,
+                        onPicked: onSelectCallback
+                    })
+                });
+                searchInput.addEventListener('input', () => {
+                    if (switcher?.isShowingPresets) switcher.filterPresets(searchInput.value);
+                    else updateFilter();
+                });
+            } else {
+                searchInput.addEventListener('input', updateFilter);
+                dialog.append(grid, emptyMsg);
+            }
             searchInput.focus();
         }
 
@@ -12064,7 +12847,9 @@
             const list = Storage.getPresets();
             const meta = Storage.getPresetGroups();
             const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+            const wallSampleGroupName = Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples';
             const samplesHidden = Storage.isSamplesHidden();
+            const wallSamplesHidden = Storage.isWallSamplesHidden();
             const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
             const groupSections = new Array();
 
@@ -12239,6 +13024,7 @@
             });
 
             orderedGroups.forEach(groupName => {
+                if (groupName === wallSampleGroupName) return;
                 if (groupName === sampleGroupName && samplesHidden) return;
                 if (meta.collapsed?.[groupName]) return;
 
@@ -12323,7 +13109,8 @@
             openCustomAssetImportDialog,
             openBasePackPickerSubwindow,
             importPresetCategories,
-            applyMixShareCode
+            applyMixShareCode,
+            getPresetFullTilesSheet
         };
 
 
@@ -12768,9 +13555,25 @@
             } else if (tilesUrl) {
                 const customImg = await ImageLoader.loadExternalCORS(tilesUrl);
                 if (!customImg) {
-                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as i.imgur.com/example.png');
+                    alert('Could not load the tiles URL from your profile "Import Custom" tab. Make sure it is a direct image link, such as https://imgur.com');
                     return;
                 }
+
+                const tempC = document.createElement('canvas');
+                tempC.width = Config.COLS * Config.TILE_SIZE;
+                tempC.height = Config.ROWS * Config.TILE_SIZE;
+                tempC.getContext('2d').drawImage(customImg, 0, 0, tempC.width, tempC.height);
+                const hash = await Storage.computeCanvasHash(tempC);
+                if (hash && !State.isLocalDataUrl(tilesUrl)) Storage.saveCachedUrlForHash(hash, tilesUrl);
+                const cachedUrl = hash ? Storage.getCachedUrlForHash(hash) : null;
+
+                const presets = Storage.getPresets();
+                const matchedPreset = presets.find(p => p.customTilesUrl && (p.customTilesUrl === tilesUrl || (cachedUrl && p.customTilesUrl === cachedUrl)));
+                if (matchedPreset?.code) {
+                    const applied = await Dialogs.applyMixShareCode(matchedPreset.code, onSynced, matchedPreset.name);
+                    if (applied.ok) return;
+                }
+
                 targetBaseIdx = upsertCustomTilesPack({ name: 'Custom Tiles', url: tilesUrl, img: customImg });
             }
 
@@ -17993,6 +18796,7 @@
                     }
                     if (StampMode.isActive) StampMode.exit();
                     if (activeTarget) await commitCurrent(false);
+                    await syncQueue;
                     initialParams = null;
                     savedMetaSnapshot = JSON.parse(JSON.stringify(State.recolorMeta));
                     isToolMode = true;
@@ -18033,18 +18837,31 @@
                             const meta = State.recolorMeta[`cell:${key}`];
                             let origVal = meta ? meta.source : curVal;
                             if (typeof origVal === 'number' && !State.packs[origVal]) {
-                                origVal = State.basePackIndex;
+                                origVal = curVal;
                             }
                             origSources.set(key, origVal);
 
                             if (meta) {
-                                uCtx.clearRect(x * T, y * T, T, T);
-                                if (State.isCellCustom(origVal)) {
+                                let drawnOrig = false;
+                                if (typeof origVal === 'string') {
                                     const cImg = await ImageLoader.loadExternalCORS(origVal);
-                                    if (cImg) uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                                } else {
-                                    const pImg = await ImageLoader.loadPackImage(State.packs[origVal] || State.basePack);
-                                    if (pImg) uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                    if (cImg) {
+                                        uCtx.clearRect(x * T, y * T, T, T);
+                                        uCtx.drawImage(cImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                        drawnOrig = true;
+                                    }
+                                } else if (typeof origVal === 'number' && State.packs[origVal]) {
+                                    const pImg = await ImageLoader.loadPackImage(State.packs[origVal]);
+                                    if (pImg) {
+                                        uCtx.clearRect(x * T, y * T, T, T);
+                                        uCtx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
+                                        drawnOrig = true;
+                                    }
+                                }
+                                if (!drawnOrig) {
+                                    origSources.set(key, curVal);
+                                    loadParams(DEFAULT_PARAMS);
+                                    initialParams = extractColorParams(state);
                                 }
                             }
                         }
@@ -19860,38 +20677,16 @@
                             }));
                         }
                     } else if (nextSource.kind === 'preset') {
-                        const decoded = await ShareCodec.decode(nextSource.code);
+                        const [cachedSheet, decoded] = await Promise.all([
+                            Dialogs.getPresetFullTilesSheet(nextSource.code),
+                            ShareCodec.decode(nextSource.code)
+                        ]);
                         if (seq !== renderSeq) return;
+                        if (cachedSheet) ctx.drawImage(cachedSheet, 0, 0);
+
                         if (decoded.ok) {
                             const { data } = decoded;
                             const slugToIdx = new Map(State.packs.map((p, i) => [p.slug, i]));
-                            const baseIdx = slugToIdx.get(data.b) ?? 0;
-                            let customBaseImg = null;
-                            if (data.b === Config.CUSTOM_SLUG && data.u) {
-                                customBaseImg = await ImageLoader.loadExternalCORS(data.u);
-                            }
-                            if (!customBaseImg && State.packs[baseIdx]) {
-                                await ImageLoader.loadPackImage(State.packs[baseIdx]);
-                            }
-                            const baseImg = customBaseImg || (State.packs[baseIdx] ? State.packs[baseIdx].img : null);
-                            if (baseImg) ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
-
-                            if (data.c && typeof data.c === 'object') {
-                                for (const [slug, indices] of Object.entries(data.c)) {
-                                    const pIdx = slugToIdx.get(slug);
-                                    if (pIdx === undefined || !Array.isArray(indices)) continue;
-                                    const pImg = await ImageLoader.loadPackImage(State.packs[pIdx]);
-                                    if (!pImg) continue;
-                                    indices.forEach(flat => {
-                                        const x = flat % Config.COLS;
-                                        const y = Math.floor(flat / Config.COLS);
-                                        const T = Config.TILE_SIZE;
-                                        ctx.clearRect(x * T, y * T, T, T);
-                                        ctx.drawImage(pImg, x * T, y * T, T, T, x * T, y * T, T, T);
-                                    });
-                                }
-                            }
-
                             for (const item of Config.ALL_EXTRA_ITEMS) {
                                 const token = (data.e && item.file in data.e) ? data.e[item.file] : (data.b === Config.CUSTOM_SLUG && data.be ? data.be[item.file] : data.b);
                                 if (typeof token === 'string' && token.startsWith(Config.CUSTOM_EXTRA_PREFIX)) {
@@ -19915,26 +20710,11 @@
                             });
                             const resolveSrc = tok => {
                                 if (tok === null) return null;
-                                if (tok === Config.CUSTOM_SLUG && data.u) return data.u;
+                                if (tok === Config.CUSTOM_SLUG) return data.u || data.bt || undefined;
                                 if (typeof tok === 'string' && tok.startsWith(Config.CUSTOM_EXTRA_PREFIX)) return tok.slice(Config.CUSTOM_EXTRA_PREFIX.length);
                                 return slugToIdx.has(tok) ? slugToIdx.get(tok) : undefined;
                             };
 
-                            const previewCellItems = [];
-                            if (Array.isArray(data.rc)) {
-                                for (const grp of data.rc) {
-                                    const srcVal = resolveSrc(grp?.src);
-                                    if (srcVal === undefined || !Array.isArray(grp.cells)) continue;
-                                    const params = expandP(grp.p);
-                                    grp.cells.forEach(flat => {
-                                        const x = flat % Config.COLS;
-                                        const y = Math.floor(flat / Config.COLS);
-                                        if (x >= 0 && x < Config.COLS && y >= 0 && y < Config.ROWS) {
-                                            previewCellItems.push({ x, y, source: srcVal, params });
-                                        }
-                                    });
-                                }
-                            }
                             const previewExtraItems = [];
                             if (data.re && typeof data.re === 'object') {
                                 for (const [file, spec] of Object.entries(data.re)) {
@@ -19948,30 +20728,12 @@
                                     });
                                 }
                             }
-                            if (previewCellItems.length > 0 || previewExtraItems.length > 0) {
-                                const { bakedCells, bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
-                                    cellItems: previewCellItems,
+                            if (previewExtraItems.length > 0) {
+                                const { bakedExtras } = await CanvasEngine.bakeRecoloredAssets({
+                                    cellItems: [],
                                     extraItems: previewExtraItems
                                 });
                                 if (seq !== renderSeq) return;
-                                const T = Config.TILE_SIZE;
-                                const cellsByUrl = new Map();
-                                bakedCells.forEach(bc => {
-                                    let arr = cellsByUrl.get(bc.dataUrl);
-                                    if (!arr) { arr = []; cellsByUrl.set(bc.dataUrl, arr); }
-                                    arr.push([bc.x, bc.y]);
-                                });
-                                for (const [dataUrl, coords] of cellsByUrl.entries()) {
-                                    const bImg = await ImageLoader.loadExternalCORS(dataUrl);
-                                    if (!bImg) continue;
-                                    const box = CanvasEngine.getBoundingBox(coords);
-                                    coords.forEach(([x, y]) => {
-                                        const sx = (x - box.minX) * T;
-                                        const sy = (y - box.minY) * T;
-                                        ctx.clearRect(x * T, y * T, T, T);
-                                        ctx.drawImage(bImg, sx, sy, T, T, x * T, y * T, T, T);
-                                    });
-                                }
                                 for (const be of bakedExtras) {
                                     sourceExtrasMap.set(be.file, be.dataUrl);
                                 }
@@ -22089,7 +22851,9 @@
             const list = Storage.getPresets();
             const meta = Storage.getPresetGroups();
             const sampleGroupName = Config.SAMPLE_GROUP_NAME || 'Samples';
+            const wallSampleGroupName = Config.WALL_SAMPLE_GROUP_NAME || 'Wall Samples';
             const samplesHidden = Storage.isSamplesHidden();
+            const wallSamplesHidden = Storage.isWallSamplesHidden();
             const isSampleShadowed = item => Storage.isSamplePresetShadowed(item, list);
 
             presetSelect.innerHTML = '';
@@ -22103,6 +22867,7 @@
             let totalEligibleCount = 0;
 
             meta.order.forEach(groupName => {
+                if (groupName === wallSampleGroupName) return;
                 if (groupName === sampleGroupName && samplesHidden) return;
                 const items = list
                 .map((item, idx) => ({ item, idx }))
@@ -22148,7 +22913,9 @@
 
             list.forEach((item, idx) => {
                 if (renderedIndices.has(idx)) return;
-                if ((item.group || 'General') === sampleGroupName && samplesHidden) return;
+                const itemGrp = item.group || 'General';
+                if (itemGrp === wallSampleGroupName) return;
+                if (itemGrp === sampleGroupName && samplesHidden) return;
                 if (isSampleShadowed(item)) return;
                 totalEligibleCount++;
                 visibleCount++;
@@ -22231,7 +22998,7 @@
             if (e.key === 'tp_rpg_mixer_active_name_v1') {
                 ProfileSync.setCachedProfileUrls(null);
                 syncActiveBadgeName(e.newValue);
-            } else if (e.key === Config.PRESETS_KEY || e.key === Config.PRESET_GROUPS_KEY || e.key === Config.SAMPLE_HIDDEN_KEY) {
+            } else if (e.key === Config.PRESETS_KEY || e.key === Config.PRESET_GROUPS_KEY || e.key === Config.SAMPLE_HIDDEN_KEY || e.key === Config.WALL_SAMPLE_HIDDEN_KEY) {
                 syncQuickSelectLabel();
             }
         });
