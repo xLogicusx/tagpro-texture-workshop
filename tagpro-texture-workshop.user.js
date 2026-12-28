@@ -59,6 +59,12 @@
                 code: 'TPB3:jZFNTsMwEEZn7NQJ_QEqsaVICCEkaFOEuqFX6B0sNzFtVCcxtkPhBhwBISROxJYTwIpDBDVAEQuq7N-b75sZdv_68Pj8kXWxC5xHhXV5ypNU58ZxThiMrBll1-jBlRIOfbBamIWS2AFtZJTYJM9iYRbYBJslWhotogVhkKZDZ5d07bdhapI8mkuVzOYOT36zCqM4vwydvHWFkTZc5YSreKEGOpvhaS3UyLiiz2rRU1XICu__j38vGlotZazF1_hhff6n0Xl9ZV1rg_Pn6qHVSjhbORcbctafCWdG3CTubilVdV1AFgBBQgilHm1Q5vkNDCjuYw8PqL_3DhMoYwQI2BFMgGIfBxiOx2_lCzzBYQm9Y4RWAFvYJC3a9jqNbbbj78In'
             },
             {
+                sampleId: 'archaeo',
+                name: 'Archaeo',
+                group: 'Samples',
+                code: 'TPB3:PY6_T9RgAIbft9_1u-PuuMJIgsjoADSRCySX41dIMFFRB4wTNk37cZT22tJ-dxzwBxAW6KS7cXQkcTYuxIHVgUQHVmbXGhzcnjzL88gz3p7ffjRaHEOu3SwKevvakIiWR2E7YwNu7AUq1j3Vz1lDP9JpFAwVJ5DrgR8kTqyS2Bkmgc868jhIVZa6XsgaVKQ8nQWekAiH_ePYFRJL2V4QPRUScTsMkz0hMTo6TE-OhcRiO9OjZSFx4Oqlozbn4TjeINdJ3xlkkeN0bK1GepCp3P7_aedp5Op8IY17KAnDJKqS3J00rHXcYQN_QMC2v5YFP-MK02RTtH7jDT6AEBBXKEhOV-oF52jwER9XanMkZyozQBdTKMvSF5znAm1z_Fe5g28guw_4HJ9ArpjNd__cqtn6jh2cglyTu_flW1xif-XCdwHMGuS2tDpYYwdfQL6S1jMUfImH1mtpTeEaW7gB-V5aWyj4Aj9BOt3uJk7x43LRf0I0qqiyZoyJeqVhNuU4_gI'
+            },
+            {
                 sampleId: 'cybergrid',
                 name: 'Cyber Grid',
                 group: 'Samples',
@@ -9960,7 +9966,9 @@
                     if (!clean) return;
                     const meta = Storage.getPresetGroups();
                     if (!meta.order.some(g => g.toLowerCase() === clean.toLowerCase())) {
-                        meta.order.push(clean);
+                        const sampleIdx = meta.order.indexOf(Config.SAMPLE_GROUP_NAME || 'Samples');
+                        if (sampleIdx >= 0) meta.order.splice(sampleIdx, 0, clean);
+                        else meta.order.push(clean);
                         Storage.setPresetGroups(meta);
                     }
                     syncGroupSelectOptions();
@@ -10207,12 +10215,20 @@
                     const chevronSpan = el('span', { text: isCollapsed ? '▸' : '▾' }, {
                         fontSize: '11px', color: isFavGroup ? '#ffd700' : '#aaa', width: '10px', textAlign: 'center'
                     });
+                    const collapseHint = 'Click to collapse/expand (minimized groups are hidden from the quick-swap bar)';
                     const groupTitleSpan = el('strong', {
                         text: isFavGroup ? '★ Favorites' : groupName,
-                        title: isFavGroup || isGeneralGroup || isSampleGroup ? 'Click to collapse/expand' : 'Click to collapse/expand • Double-click to rename'
+                        title: isFavGroup || isGeneralGroup || isSampleGroup ? collapseHint : `${collapseHint} • Double-click to rename`
                     }, {
                         fontSize: '11.5px', color: isFavGroup ? '#ffd700' : '#d5dae6', flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                     });
+                    const hiddenQuickBadge = isCollapsed ? el('span', {
+                        text: 'Hidden in quick-swap',
+                        title: 'Minimized groups are hidden from the top-bar quick-swap menu until expanded (or toggled at the bottom of that menu)'
+                    }, {
+                        fontSize: '9.5px', fontWeight: '600', color: '#8ecae6', backgroundColor: '#141c24',
+                        border: '1px solid #2b4559', borderRadius: '4px', padding: '0 5px', lineHeight: '1.4', flexShrink: '0'
+                    }) : null;
                     const countBadge = el('span', { text: String(groupItems.length) }, {
                         fontSize: '10px', fontWeight: '700', color: '#9aa2b8', backgroundColor: '#14161c',
                         border: '1px solid #303440', borderRadius: '9px', padding: '0 6px', lineHeight: '1.4'
@@ -10224,7 +10240,7 @@
                         border: '1px solid ' + (isFavGroup ? '#6e5a24' : '#3a3e4a'),
                         borderRadius: isCollapsed || groupItems.length === 0 ? '5px' : '5px 5px 0 0',
                         padding: '5px 8px', cursor: 'pointer', userSelect: 'none'
-                    }, [groupDragHandle, chevronSpan, groupTitleSpan, countBadge]);
+                    }, [groupDragHandle, chevronSpan, groupTitleSpan, hiddenQuickBadge, countBadge]);
                     if (isSampleGroup) {
                         const hideSamplesBtn = el('button', { text: '✕', title: 'Hide Samples group (can be restored anytime below)' }, {
                             background: 'transparent', border: '1px solid transparent', borderRadius: '4px',
@@ -11145,6 +11161,12 @@
                 if (visiblePresetsCount === 0) {
                     presetListBox.appendChild(el('div', { text: 'No saved presets yet — save one above and it will appear at the bottom of your chosen group.' }, {
                         fontSize: '11px', color: '#777', fontStyle: 'italic', textAlign: 'center', padding: '6px'
+                    }));
+                } else {
+                    presetListBox.appendChild(el('div', {
+                        text: '💡 Tip: Click any group header to minimize it and hide it from the top-bar quick-swap menu.'
+                    }, {
+                        fontSize: '10.5px', color: '#848d9e', textAlign: 'center', padding: '2px 6px 0 6px'
                     }));
                 }
 
@@ -15981,6 +16003,7 @@
             let conduitResizeObs = null;
             function cleanupModal() {
                 if (guardAutoCloseTimer) clearTimeout(guardAutoCloseTimer);
+                previewAbort.abort();
                 MapPreview.stopLoop();
                 MapPreview.clearCache();
                 MapPreview.setHoveredTile(null);
@@ -17226,6 +17249,14 @@
                     return '#' + toByte(r) + toByte(g) + toByte(b);
                 };
 
+                const preventPopoverCtx = popEl => {
+                    popEl.addEventListener('contextmenu', e => {
+                        if (e.target.closest('input, textarea')) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                    });
+                };
+
                 const tintPopover = el('div', { 'data-tp-popover': 'true' }, {
                     display: 'none',
                     position: 'fixed',
@@ -17239,6 +17270,7 @@
                     gap: '7px',
                     width: '228px'
                 });
+                preventPopoverCtx(tintPopover);
                 document.body.appendChild(tintPopover);
 
                 let tintHsv = { h: 186, s: 1, v: 1 };
@@ -18363,6 +18395,7 @@
                     gap: '8px',
                     width: '316px'
                 });
+                preventPopoverCtx(sightlinePopover);
                 document.body.appendChild(sightlinePopover);
 
                 const patternSubPopover = el('div', { 'data-tp-popover': 'true' }, {
@@ -18378,6 +18411,7 @@
                     gap: '7px',
                     width: '240px'
                 });
+                preventPopoverCtx(patternSubPopover);
                 document.body.appendChild(patternSubPopover);
 
                 const closePatternSubPopover = () => {
@@ -18485,9 +18519,14 @@
                     border: '1px solid #3c4354', boxSizing: 'border-box', cursor: 'ew-resize', touchAction: 'none'
                 }, [hueThumb]);
 
-                const subColorPreview = el('div', {}, {
+                const subColorPreview = el('div', { title: 'Right-click to reset pattern color' }, {
                     width: '22px', height: '20px', borderRadius: '3px', backgroundColor: '#8c96a8',
                     border: '1px solid rgba(255,255,255,0.45)', flexShrink: '0'
+                });
+                subColorPreview.addEventListener('contextmenu', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    applyPatternProp(focusedOverlayId, 'color', DEFAULT_OVERLAY_COLORS[focusedOverlayId] || '#8c96a8');
                 });
                 const subHexInput = el('input', { type: 'text', className: 'tp-input', value: '#8C96A8', maxLength: 7 }, {
                     width: '74px', padding: '2px 6px', fontSize: '11px',
@@ -18710,22 +18749,38 @@
                     scheduleLivePreview();
                 });
 
+                const resetOvWidth = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    applyPatternProp(focusedOverlayId, 'width', 1);
+                };
+                const resetOvAlpha = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    applyPatternProp(focusedOverlayId, 'alpha', 38);
+                };
+                const resetOvDash = e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    applyPatternProp(focusedOverlayId, 'dash', 0);
+                };
+
                 const ovThickFader = makeFader(0.5, 3, 0.5, 'px', () => state.overlayWidths[focusedOverlayId] ?? state.overlayThickness, v => {
                     applyPatternProp(focusedOverlayId, 'width', v);
-                });
+                }, resetOvWidth);
                 ovThickFader.track.style.minWidth = '60px';
                 ovThickFader.valSpan.style.width = '40px';
 
                 const ovAlphaFader = makeFader(5, 100, 1, '%', () => state.overlayAlphas[focusedOverlayId] ?? state.overlayAlpha, v => {
                     applyPatternProp(focusedOverlayId, 'alpha', v);
-                });
+                }, resetOvAlpha);
                 ovAlphaFader.track.style.minWidth = '60px';
                 ovAlphaFader.valSpan.style.width = '40px';
 
                 const ovDashLed = el('span', { className: 'tp-led-dot' });
                 const ovDashBtn = el('button', {
                     type: 'button', className: 'tp-btn',
-                    title: 'Toggle dotted line style for this mask'
+                    title: 'Toggle dotted line style for this mask • Right-click to reset'
                 }, {
                     height: '20px', padding: '0 6px', fontSize: '10px', fontWeight: '700',
                     display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: '0'
@@ -18733,7 +18788,7 @@
 
                 const ovDashFader = makeFader(5, 100, 5, '%', () => (state.overlayDashes[focusedOverlayId] || 50), v => {
                     applyPatternProp(focusedOverlayId, 'dash', v);
-                });
+                }, resetOvDash);
                 ovDashFader.track.style.minWidth = '48px';
                 ovDashFader.valSpan.style.width = '38px';
 
@@ -18741,6 +18796,7 @@
                     const isCurDotted = (state.overlayDashes[focusedOverlayId] || 0) > 0;
                     applyPatternProp(focusedOverlayId, 'dash', isCurDotted ? 0 : 50);
                 });
+                ovDashBtn.addEventListener('contextmenu', resetOvDash);
 
                 const ovDashRow = el('div', {}, { display: 'flex', alignItems: 'center', gap: '6px' }, [
                     ovDashBtn,
@@ -20989,10 +21045,12 @@
             let pendingDragBall = null;
             let pendingDragOffset = null;
 
+            const previewAbort = new AbortController();
+            const previewSig = { signal: previewAbort.signal };
             MapPreview.canvas.style.cursor = 'pointer';
             let cachedPreviewRect = null;
             const getPreviewRect = () => cachedPreviewRect || (cachedPreviewRect = MapPreview.canvas.getBoundingClientRect());
-            MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); });
+            MapPreview.canvas.addEventListener('pointerenter', () => { cachedPreviewRect = MapPreview.canvas.getBoundingClientRect(); }, previewSig);
 
             const updatePreviewHover = e => {
                 if (isDraggingPreview || MapPreview.isDraggingBall) return;
@@ -21141,7 +21199,7 @@
                     const overBall = Boolean(MapPreview.findBallAt(px, py));
                     renderPreviewInspectTooltip(State.previewHoveredTarget, overBall, coords);
                 });
-            }, { passive: false });
+            }, { ...previewSig, passive: false });
 
             MapPreview.canvas.addEventListener('mouseleave', () => {
                 lastPreviewPointer = null;
@@ -21151,7 +21209,7 @@
                 refreshAnimHighlights();
                 tooltip.style.display = 'none';
                 tooltip.style.left = '-9999px';
-            });
+            }, previewSig);
 
             MapPreview.canvas.addEventListener('pointerdown', e => {
                 if (e.button !== 0) return;
@@ -21165,7 +21223,7 @@
                 pendingDragBall = (StampMode.isActive || e.altKey) ? null : MapPreview.findBallAt(px, py);
                 pendingDragOffset = pendingDragBall ? { x: px - pendingDragBall.x, y: py - pendingDragBall.y } : null;
                 if (pendingDragBall) MapPreview.canvas.setPointerCapture(e.pointerId);
-            });
+            }, previewSig);
 
             MapPreview.canvas.addEventListener('pointermove', e => {
                 const rect = getPreviewRect();
@@ -21197,7 +21255,7 @@
 
                 lastPreviewPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
                 updatePreviewHover(e);
-            });
+            }, previewSig);
 
             const endPreviewPointer = e => {
                 if (e?.pointerId !== undefined && MapPreview.canvas.hasPointerCapture?.(e.pointerId)) {
@@ -21214,9 +21272,9 @@
                 isDraggingPreview = false;
             };
 
-            MapPreview.canvas.addEventListener('pointerup', endPreviewPointer);
-            MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer);
-            MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer);
+            MapPreview.canvas.addEventListener('pointerup', endPreviewPointer, previewSig);
+            MapPreview.canvas.addEventListener('pointercancel', endPreviewPointer, previewSig);
+            MapPreview.canvas.addEventListener('lostpointercapture', endPreviewPointer, previewSig);
 
             MapPreview.canvas.addEventListener('click', async e => {
                 e.stopPropagation();
@@ -21284,7 +21342,7 @@
                         () => RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope })
                     );
                 }
-            });
+            }, previewSig);
 
             MapPreview.canvas.addEventListener('contextmenu', e => {
                 e.preventDefault();
@@ -21316,7 +21374,7 @@
                 } else if (hit.kind === 'extra') {
                     RecolorBar.openForTarget({ kind: 'extra', title: hit.title, items: hit.items, initialScope: hit.initialScope }, { x: e.clientX, y: e.clientY });
                 }
-            });
+            }, previewSig);
 
             const TABLET_FULL_W = MapPreview.canvas.width + 26;
 
@@ -21903,7 +21961,7 @@
         const presetSelect = UIHelpers.el('select', {
             id: 'tp-rpg-preset-quick-select',
             className: 'tp-no-shift',
-            title: 'Instantly apply a saved preset to your TagPro profile (shows expanded groups from Mix Presets)'
+            title: 'Instantly apply a saved preset • Tip: Minimize any group in Mix Presets to hide it from this list'
         }, {
             colorScheme: 'dark',
             position: 'absolute',
@@ -22099,7 +22157,15 @@
                 }));
             });
 
+            const QUICK_TIP_KEY = 'tp_rpg_quick_collapse_tip_views_v1';
+            const hasUserPreset = list.some(p => !p.sampleId);
+            let tipViews = 0;
+            try { tipViews = Number(localStorage.getItem(QUICK_TIP_KEY)) || 0; } catch (_) {}
+
             if (minimizedGroupCount > 0) {
+                if (tipViews < 2) {
+                    try { localStorage.setItem(QUICK_TIP_KEY, '2'); } catch (_) {}
+                }
                 const toggleText = showMinimizedInQuickSelect
                 ? '▾ Hide minimized groups'
                 : `▸ Show minimized groups (${minimizedGroupCount})`;
@@ -22111,6 +22177,16 @@
                     color: '#8ecae6',
                     fontStyle: 'italic',
                     fontWeight: '600'
+                }));
+            } else if (hasUserPreset && visibleCount > 0 && tipViews < 2) {
+                presetSelect.appendChild(UIHelpers.el('option', {
+                    value: '',
+                    disabled: true,
+                    text: '💡 Minimize groups in Presets to hide here'
+                }, {
+                    backgroundColor: '#16181f',
+                    color: '#6e7587',
+                    fontStyle: 'italic'
                 }));
             }
 
@@ -22285,7 +22361,15 @@
             setTimeout(() => warmUpTexturesBridge(), 600);
         }
 
-        presetSelect.addEventListener('pointerdown', syncQuickSelectLabel);
+        presetSelect.addEventListener('pointerdown', () => {
+            syncQuickSelectLabel();
+            if (Storage.getPresets().some(p => !p.sampleId)) {
+                try {
+                    const v = Number(localStorage.getItem('tp_rpg_quick_collapse_tip_views_v1')) || 0;
+                    if (v < 2) localStorage.setItem('tp_rpg_quick_collapse_tip_views_v1', String(v + 1));
+                } catch (_) {}
+            }
+        });
         presetSelect.addEventListener('focus', syncQuickSelectLabel);
         presetSelect.addEventListener('change', async () => {
             if (presetSelect.value === '__toggle_minimized__') {
