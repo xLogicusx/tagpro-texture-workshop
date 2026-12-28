@@ -3,7 +3,7 @@
 // @namespace    https://github.com/xLogicusx/tagpro-texture-workshop
 // @description  Interactive RPG-inventory-style custom texture pack builder
 // @author       Logicus
-// @version      2.1.3.6
+// @version      2.1.3.7
 // @license      MIT
 // @match        https://tagpro.koalabeast.com
 // @match        https://tagpro.koalabeast.com/*
@@ -30,7 +30,7 @@
     // 1. CONFIG & CONSTANTS
     // =========================================================================
     const Config = {
-        VERSION: '2.1.3.6',
+        VERSION: '2.1.3.7',
         TILE_SIZE: 40,
         COLS: 16,
         ROWS: 11,
@@ -56,7 +56,7 @@
         WALL_SAMPLE_PRESETS: [
             {
                 sampleId: 'wall_brick',
-                name: 'Brickwork',
+                name: 'Brickwork (recolored)',
                 group: 'Wall Samples',
                 code: 'TPB3:jZE9DoJAEEZnF1hRbDyElREwdnoQy80KE4JZYbM_qJ2tnQfwFJ5QxailO-18L_PyDbvQdYe3-3RMJsB54Yxt97zeq1ZbzikDXOY7V5LZb-m05HyVWTxap9FkhRTG1EX2QoRMVVOR1DetseyBzBfYSoc9Mf9PGIVYKvG-kPvnP1ILf-Sr5dGTUVJY4ytVadHV9nRA2VdLGTiZN9sq-LwGyCgGSgIaBlHIogGLB0MgSXKGDbkCgec8AA'
             },
@@ -74,15 +74,21 @@
             },
             {
                 sampleId: 'wall_circuit',
-                name: 'Circuit Board',
+                name: 'Circuit Board (darkened)',
                 group: 'Wall Samples',
                 code: 'TPB3:BcE7TgMxFAXQe-f5k4ySiooGsoUkFCB-gp1YHiuy5mfZmQSxhyhroaWlYSl0LAHOMaev78PvT_X6-XE15wX6qfguFD-lXXZNDMO-VAbTe7g9ZjHYrnd3zZpLpBx8LHEcGpdbzuFdX1Iau4aCzU1LDT9m17FGGWIKOTnfssY-5D4Orktv-COUCBQXXGqBRs3eCB_5xOcZMVOVugcBpc4gxCwu8QLyYbW6JqyFpa2saKW1NoJ_'
             },
             {
                 sampleId: 'wall_honeycomb',
-                name: 'Honeycomb',
+                name: 'Honeycomb (recolored)',
                 group: 'Wall Samples',
                 code: 'TPB3:Pcm_CoJQFAfg3znXexSvDkFDQ_QOQUNCf9agscbgEholaJpa4NJeL9DWi_RwNgR96yeP1fNev95Dl3qwNr7WTZHbNC-LqrGWBdktnlwi8hEX1T7L0uOpAQvaw3kcTdX_9e9BjgcmZlbssGZhV5GEUHCg4cKDD4OAAgppTgtast5t0ALdICm36D6yJkD6IxhjEqIZ8AU'
+            },
+            {
+                sampleId: 'wall_terracotta',
+                name: 'Terracotta (recolored)',
+                group: 'Wall Samples',
+                code: 'TPB3:jZBRasJAEEBnE11j_eothFZXkSL0KP4s22QqSzbJMLupdc_QM7e2CUEoKJnfeW94jISFeASt89aHptK2ooaD1omEKsYqlmJ7XbbstH5VAT9Dy-gVMebW26YuDJfKkzPBr6k-it1tx9eWkMnkpTqy-bDhfELnOmt523p3Jqi_MtOjT6NQxqKjn0fRb67FDl_dqSfDpUPlCbEg05_fjOeHojtP_a8MWYmEF3eK-wjiIZPJLIWJmCYynU2y6RwELA4_3_AFAn7nAg'
             }
         ],
         SAMPLE_PRESETS: [
@@ -347,7 +353,7 @@
         },
 
         isCustomUrlAssignment(val) {
-            return typeof val === 'string' && val.length > 0;
+            return this.isCellCustom(val);
         },
 
         isExtraModified(file) {
@@ -363,7 +369,7 @@
         },
 
         isCellCustom(val) {
-            return typeof val === 'string' && val.startsWith('data:');
+            return typeof val === 'string' && /^(?:data:|https?:\/\/|\/|blob:)/i.test(val);
         },
 
         isTilesModified() {
@@ -617,9 +623,15 @@
         async function loadPackImage(pack) {
             if (!pack) return null;
             if (pack.slug?.startsWith('studio_')) {
+                const variant = pack.slug.slice(7);
+                buildProceduralStudioPack(variant);
                 await hydrateStudioPacksFromTemplates();
-                const sp = studioPackCache.get(pack.slug.slice(7));
-                if (sp?.img) return sp.img;
+                const sp = studioPackCache.get(variant);
+                if (sp) {
+                    pack.url = sp.url;
+                    pack.img = sp.img;
+                    return sp.img;
+                }
             }
             if (pack.img && pack.img.complete && pack.img.naturalWidth > 0) {
                 return Promise.resolve(pack.img);
@@ -779,19 +791,16 @@
             return texturesFramePromise;
         }
 
-        const STUDIO_CACHE_KEY = `tp_rpg_studio_packs_v${Config.VERSION}`;
+        try {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('tp_rpg_studio_packs_v')) {
+                    localStorage.removeItem(k);
+                }
+            }
+        } catch (_) {}
         const studioPackCache = new Map();
         let studioHydratePromise = null;
-
-        function getCachedStudioUrls() {
-            try {
-                const raw = localStorage.getItem(STUDIO_CACHE_KEY);
-                const parsed = raw ? JSON.parse(raw) : null;
-                return (parsed && typeof parsed === 'object') ? parsed : null;
-            } catch (_) {
-                return null;
-            }
-        }
 
         function renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant) {
             const T = Config.TILE_SIZE;
@@ -1022,23 +1031,19 @@
             shadeCircle(13 * T, 10 * T, 38, '#e03c3e', '#ff9496', '#6e1114');
         }
 
+        let studioHydrated = false;
         function hydrateStudioPacksFromTemplates() {
+            if (studioHydrated) return Promise.resolve();
             if (studioHydratePromise) return studioHydratePromise;
             studioHydratePromise = (async () => {
                 const variants = ['flat', 'bevel', 'neon', 'neon_void'];
-                const cached = getCachedStudioUrls() || {};
-                const needsFetch = variants.some(v => studioPackCache.has(v) && !cached[v]);
-
-                let classicImg = null, electricImg = null;
-                if (needsFetch) {
-                    [classicImg, electricImg] = await Promise.all([
-                        loadExternalCORS('/textures/classic/tiles.png'),
-                        loadExternalCORS('/textures/electric/tiles.png')
-                    ]);
-                    if (!classicImg || !electricImg) {
-                        studioHydratePromise = null;
-                        return;
-                    }
+                const [classicImg, electricImg] = await Promise.all([
+                    loadExternalCORS('/textures/classic/tiles.png'),
+                    loadExternalCORS('/textures/electric/tiles.png')
+                ]);
+                if (!classicImg || !electricImg) {
+                    studioHydratePromise = null;
+                    return;
                 }
 
                 const T = Config.TILE_SIZE;
@@ -1046,34 +1051,27 @@
                     const packObj = studioPackCache.get(variant);
                     if (!packObj) continue;
 
-                    let finalUrl = cached[variant];
-                    if (!finalUrl) {
-                        const c = document.createElement('canvas');
-                        c.width = Config.COLS * T;
-                        c.height = Config.ROWS * T;
-                        const ctx = c.getContext('2d');
-                        ctx.imageSmoothingEnabled = true;
-                        renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant);
-                        drawStudioObjectsAndExtras(ctx, variant);
-                        const blob = typeof CanvasEngine !== 'undefined' ? await CanvasEngine.canvasToBlob(c) : null;
-                        finalUrl = blob
-                            ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); })
-                        : c.toDataURL('image/png');
-                        cached[variant] = finalUrl;
-                    }
+                    const c = document.createElement('canvas');
+                    c.width = Config.COLS * T;
+                    c.height = Config.ROWS * T;
+                    const ctx = c.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    renderStudioWallsFromTemplates(ctx, classicImg, electricImg, variant);
+                    drawStudioObjectsAndExtras(ctx, variant);
+                    const blob = typeof CanvasEngine !== 'undefined' ? await CanvasEngine.canvasToBlob(c) : null;
+                    const finalUrl = blob
+                    ? await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsDataURL(blob); })
+                    : c.toDataURL('image/png');
 
-                    packObj.url = finalUrl;
-                    packObj.img.src = finalUrl;
-                    if (typeof packObj.img.decode === 'function') {
-                        try { await packObj.img.decode(); } catch (_) {}
-                    } else {
-                        await new Promise(r => { packObj.img.onload = r; packObj.img.onerror = r; });
+                    const readyImg = await loadExternalCORS(finalUrl);
+                    if (readyImg) {
+                        packObj.url = finalUrl;
+                        packObj.img = readyImg;
                     }
                 }
 
-                if (needsFetch) {
-                    try { localStorage.setItem(STUDIO_CACHE_KEY, JSON.stringify(cached)); } catch (_) {}
-                }
+                studioHydrated = true;
+                studioHydratePromise = null;
                 if (typeof CanvasEngine !== 'undefined') CanvasEngine.rebuildComposite();
             })();
             return studioHydratePromise;
@@ -1838,7 +1836,7 @@
             }
 
             // 2. Host baked composite tiles.png so recipients can Apply without uploading
-            const tilesIsLocal = base?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+            const tilesIsLocal = State.isLocalDataUrl(base?.url);
             const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             const tilesNeedHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             if (tilesNeedHost) {
@@ -2002,7 +2000,7 @@
 
             // Ensure baked composite tiles.png & any recolored local extras are also hosted on Catbox
             const baseNow = State.basePack;
-            const tilesIsLocal = baseNow?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(baseNow.url);
+            const tilesIsLocal = State.isLocalDataUrl(base?.url);
             const hasMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             if (State.isTilesModified() || tilesIsLocal || hasMixedCells) {
                 CanvasEngine.rebuildComposite();
@@ -2143,7 +2141,7 @@
                 }
             }
 
-            const tilesIsLocal = base.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(base.url);
+            const tilesIsLocal = State.isLocalDataUrl(base?.url);
             const hasMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             if ((State.isTilesModified() || tilesIsLocal || hasMixedCells) && typeof CanvasEngine !== 'undefined' && CanvasEngine.compositeCanvas) {
                 const tilesHash = await Storage.computeCanvasHash(CanvasEngine.compositeCanvas);
@@ -2912,6 +2910,56 @@
             return { metaOut, cellItemsToBake, extraItemsToBake };
         }
 
+        const localAssetsDB = (() => {
+            const DB_NAME = 'tp_rpg_workshop_assets_v1';
+            const STORE = 'kv';
+            const openDB = () => new Promise(resolve => {
+                if (typeof indexedDB === 'undefined') { resolve(null); return; }
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            });
+            return {
+                async syncAll(entriesMap) {
+                    const db = await openDB();
+                    if (!db) return;
+                    try {
+                        const tx = db.transaction(STORE, 'readwrite');
+                        const store = tx.objectStore(STORE);
+                        store.clear();
+                        for (const [k, v] of entriesMap.entries()) {
+                            if (v) store.put(v, k);
+                        }
+                    } catch (_) {}
+                },
+                async loadAll() {
+                    const db = await openDB();
+                    if (!db) return new Map();
+                    return new Promise(resolve => {
+                        try {
+                            const tx = db.transaction(STORE, 'readonly');
+                            const store = tx.objectStore(STORE);
+                            const out = new Map();
+                            const cursorReq = store.openCursor();
+                            cursorReq.onsuccess = e => {
+                                const cursor = e.target.result;
+                                if (cursor) {
+                                    if (typeof cursor.value === 'string') out.set(String(cursor.key), cursor.value);
+                                    cursor.continue();
+                                } else {
+                                    resolve(out);
+                                }
+                            };
+                            cursorReq.onerror = () => resolve(out);
+                        } catch (_) { resolve(new Map()); }
+                    });
+                }
+            };
+        })();
+
         let onQuotaExceeded = null;
         let quotaWarnedThisSession = false;
         function setOnQuotaExceeded(cb) {
@@ -2940,6 +2988,7 @@
                         recolorMeta: JSON.parse(JSON.stringify(State.presetBaseline.recolorMeta || {}))
                     } : null
                 };
+                const idbEntries = new Map();
                 const sheetToId = new Map();
                 for (const [key, val] of Object.entries(State.cellAssignments)) {
                     if (State.isCellCustom(val)) {
@@ -2949,7 +2998,7 @@
                             if (!id) {
                                 id = `c${sheetToId.size}`;
                                 sheetToId.set(val, id);
-                                payload.customSheets[id] = val;
+                                idbEntries.set(`sheet:${id}`, val);
                             }
                             payload.cells[key] = `@custom:${id}`;
                         }
@@ -2962,16 +3011,32 @@
                     if (State.isLocalDataUrl(val) && meta && !State.isLocalDataUrl(meta.source)) {
                         continue;
                     }
-                    payload.extras[file] = serializeAssignment(val);
-                }
-                const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
-                if (customPack && (includeDrafts || !State.isLocalDataUrl(customPack.url))) {
-                    payload.customPackUrl = customPack.url;
-                    payload.customBaselineExtras = {};
-                    for (const [file, val] of Object.entries(State.customBaselineExtras)) {
-                        payload.customBaselineExtras[file] = serializeAssignment(val);
+                    if (State.isLocalDataUrl(val)) {
+                        idbEntries.set(`extra:${file}`, val);
+                        payload.extras[file] = `@idb:extra:${file}`;
+                    } else {
+                        payload.extras[file] = serializeAssignment(val);
                     }
                 }
+                const customPack = State.packs.find(p => p.slug === Config.CUSTOM_SLUG);
+                if (customPack) {
+                    if (State.isLocalDataUrl(customPack.url)) {
+                        idbEntries.set('base_tiles', customPack.url);
+                        payload.customPackInIdb = true;
+                    } else {
+                        payload.customPackUrl = customPack.url;
+                    }
+                    payload.customBaselineExtras = {};
+                    for (const [file, val] of Object.entries(State.customBaselineExtras)) {
+                        if (State.isLocalDataUrl(val)) {
+                            idbEntries.set(`base_extra:${file}`, val);
+                            payload.customBaselineExtras[file] = `@idb:base_extra:${file}`;
+                        } else {
+                            payload.customBaselineExtras[file] = serializeAssignment(val);
+                        }
+                    }
+                }
+                localAssetsDB.syncAll(idbEntries);
                 return JSON.stringify(payload);
             };
 
@@ -3039,6 +3104,25 @@
                     }
                 }
 
+                const idbMap = await localAssetsDB.loadAll();
+                if (!saved.customPackUrl && idbMap.has('base_tiles')) {
+                    saved.customPackUrl = idbMap.get('base_tiles');
+                }
+                if (saved.customSheets && typeof saved.customSheets === 'object') {
+                    for (const [k, v] of idbMap.entries()) {
+                        if (k.startsWith('sheet:')) saved.customSheets[k.slice(6)] = v;
+                    }
+                }
+                const resolveIdbToken = tok => (typeof tok === 'string' && tok.startsWith('@idb:')) ? (idbMap.get(tok.slice(5)) || null) : tok;
+                if (saved.extras) {
+                    for (const file of Object.keys(saved.extras)) saved.extras[file] = resolveIdbToken(saved.extras[file]);
+                }
+                if (saved.customBaselineExtras) {
+                    for (const file of Object.keys(saved.customBaselineExtras)) saved.customBaselineExtras[file] = resolveIdbToken(saved.customBaselineExtras[file]);
+                }
+                if (saved.baseSlug === Config.CUSTOM_SLUG && !saved.customPackUrl) {
+                    saved.baseSlug = 'classic';
+                }
                 if (saved.customPackUrl) {
                     const customImg = await ImageLoader.loadExternalCORS(saved.customPackUrl);
                     if (customImg) {
@@ -3635,7 +3719,18 @@
                         }
                         continue;
                     }
-                    const pack = State.packs[val];
+                    let pack = State.packs[val];
+                    if (pack && !pack.img && pack.url) {
+                        ImageLoader.loadPackImage(pack).then(loaded => {
+                            if (loaded) {
+                                rebuildComposite();
+                                if (onCustomImgLoaded) onCustomImgLoaded();
+                            }
+                        });
+                    }
+                    if (!pack || !pack.img) {
+                        pack = State.packs.find(p => p.slug === 'classic' && p.img) || State.packs.find(p => p.img);
+                    }
                     if (!pack || !pack.img) continue;
                     compositeCtx.drawImage(
                         pack.img,
@@ -7398,7 +7493,7 @@
 
         async function gatherExportableEntries() {
             const basePack = State.basePack;
-            const tilesIsLocal = basePack.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(basePack.url);
+            const tilesIsLocal = State.isLocalDataUrl(basePack?.url);
             const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
             const tilesNeedsHost = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
             const tilesHash = tilesNeedsHost ? await Storage.computeCanvasHash(CanvasEngine.compositeCanvas) : null;
@@ -12067,23 +12162,40 @@
             anim.onfinish = () => {
                 flyer.remove();
                 shadowEl.remove();
-                const landX = Math.round(dstX + dstW * 0.5);
-                const landY = Math.round(dstY + dstH * 0.5);
-                for (let i = 0; i < 6; i++) {
-                    const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.45 - 0.22);
-                    const dist = 12 + Math.random() * 8;
-                    const size = Math.round(14 + Math.random() * 8);
+                const cellCount = targetCells.length;
+                const puffCount = cellCount <= 1 ? 6 : Math.min(28, 6 + Math.round(Math.sqrt(cellCount) * 2));
+                const cx = dstX + dstW * 0.5;
+                const cy = dstY + dstH * 0.5;
+                for (let i = 0; i < puffCount; i++) {
+                    let originX = cx + (Math.random() * 16 - 8);
+                    let originY = cy + (Math.random() * 16 - 8);
+                    if (cellCount > 1) {
+                        const t = ((i + Math.random() * 1.45 - 0.35) / puffCount + 1) % 1;
+                        const perim = 2 * (dstW + dstH);
+                        let p = t * perim;
+                        if (p < dstW) { originX = dstX + p; originY = dstY; }
+                        else if (p < dstW + dstH) { originX = dstX + dstW; originY = dstY + (p - dstW); }
+                        else if (p < 2 * dstW + dstH) { originX = dstX + dstW - (p - dstW - dstH); originY = dstY + dstH; }
+                        else { originX = dstX; originY = dstY + dstH - (p - 2 * dstW - dstH); }
+                        originX += Math.random() * 12 - 6;
+                        originY += Math.random() * 12 - 6;
+                    }
+                    const outAng = cellCount <= 1
+                    ? ((Math.PI * 2 * i) / puffCount + (Math.random() * 1.35 - 0.68))
+                    : (Math.atan2(originY - cy, originX - cx) + (Math.random() * 0.85 - 0.42));
+                    const dist = (cellCount >= 50 ? 12 : 6) + Math.random() * 20;
+                    const size = Math.round((cellCount >= 50 ? 11 : 8) + Math.random() * (cellCount >= 50 ? 22 : 18));
                     const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
-                        left: `${landX}px`,
-                        top: `${landY}px`,
+                        left: `${Math.round(originX)}px`,
+                        top: `${Math.round(originY)}px`,
                         width: `${size}px`,
                         height: `${size}px`
                     });
-                    puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-                    puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-                    puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                    puff.style.setProperty('--dx', `${Math.round(Math.cos(outAng) * dist)}px`);
+                    puff.style.setProperty('--dy', `${Math.round(Math.sin(outAng) * dist)}px`);
+                    puff.style.animationDelay = `${Math.round(Math.random() * 55)}ms`;
                     document.body.appendChild(puff);
-                    setTimeout(() => puff.remove(), 400);
+                    setTimeout(() => puff.remove(), 440);
                 }
             };
         }
@@ -12577,37 +12689,54 @@
             searchInput.focus();
         }
 
-        const MINI_PREVIEW_STORAGE_KEY = 'tp_rpg_mixer_mini_previews_v1';
-        const miniPreviewCache = (() => {
-            const map = new Map();
-            try {
-                const raw = localStorage.getItem(MINI_PREVIEW_STORAGE_KEY);
-                const parsed = raw ? JSON.parse(raw) : null;
-                if (parsed && typeof parsed === 'object') {
-                    for (const [k, v] of Object.entries(parsed)) {
-                        if (typeof v === 'string' && v.startsWith('data:image/')) map.set(k, v);
-                    }
+        try { localStorage.removeItem('tp_rpg_mixer_mini_previews_v1'); } catch (_) {}
+        const miniPreviewCache = new Map();
+        const miniPreviewDB = (() => {
+            const DB_NAME = 'tp_rpg_workshop_previews_v1';
+            const STORE = 'thumbs';
+            const openDB = () => new Promise(resolve => {
+                if (typeof indexedDB === 'undefined') { resolve(null); return; }
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            });
+            openDB().then(db => {
+                if (!db) return;
+                try {
+                    const tx = db.transaction(STORE, 'readonly');
+                    const cur = tx.objectStore(STORE).openCursor();
+                    cur.onsuccess = e => {
+                        const c = e.target.result;
+                        if (c) {
+                            if (typeof c.value === 'string' && c.value.startsWith('data:image/')) {
+                                miniPreviewCache.set(String(c.key), c.value);
+                            }
+                            c.continue();
+                        }
+                    };
+                } catch (_) {}
+            });
+            return {
+                async put(key, dataUrl) {
+                    const db = await openDB();
+                    if (!db) return;
+                    try {
+                        const tx = db.transaction(STORE, 'readwrite');
+                        tx.objectStore(STORE).put(dataUrl, key);
+                    } catch (_) {}
                 }
-            } catch (_) {}
-            return map;
+            };
         })();
 
-        const persistMiniPreviewCache = () => {
-            try {
-                while (miniPreviewCache.size > 120) {
-                    const oldestKey = miniPreviewCache.keys().next().value;
-                    miniPreviewCache.delete(oldestKey);
-                }
-                localStorage.setItem(MINI_PREVIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(miniPreviewCache)));
-            } catch (_) {
-                try {
-                    while (miniPreviewCache.size > 40) {
-                        const oldestKey = miniPreviewCache.keys().next().value;
-                        miniPreviewCache.delete(oldestKey);
-                    }
-                    localStorage.setItem(MINI_PREVIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(miniPreviewCache)));
-                } catch (_) {}
+        const persistMiniPreviewCache = (latestKey = null, latestUrl = null) => {
+            while (miniPreviewCache.size > 400) {
+                const oldestKey = miniPreviewCache.keys().next().value;
+                miniPreviewCache.delete(oldestKey);
             }
+            if (latestKey && latestUrl) miniPreviewDB.put(latestKey, latestUrl);
         };
 
         async function renderPresetMiniPreview(code, fallbackUrl = null, { widthPx = 170, heightPx = 102 } = {}) {
@@ -12800,7 +12929,7 @@
                 cachedUrl = c.toDataURL('image/png');
                 miniPreviewCache.delete(cacheKey);
                 miniPreviewCache.set(cacheKey, cachedUrl);
-                persistMiniPreviewCache();
+                persistMiniPreviewCache(cacheKey, cachedUrl);
             }
             const imgEl = el('img', { src: cachedUrl }, {
                 display: 'block',
@@ -14331,7 +14460,7 @@
 
             async function syncUploadStatusPill() {
                 const seq = ++hashCheckSeq;
-                const tilesIsLocal = State.basePack?.slug === Config.CUSTOM_SLUG && State.isLocalDataUrl(State.basePack.url);
+                const tilesIsLocal = State.isLocalDataUrl(State.basePack?.url);
                 const hasCustomOrMixedCells = Object.values(State.cellAssignments).some(v => v !== State.basePackIndex || State.isCellCustom(v));
                 const tilesNeedCheck = State.isTilesModified() || tilesIsLocal || hasCustomOrMixedCells;
                 const localExtras = Config.ALL_EXTRA_ITEMS.filter(it => {
@@ -18167,6 +18296,15 @@
                     tintHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
                     applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
                 });
+                tintHueStrip.title = 'Drag or scroll to adjust hue (Shift = fine ±1°)';
+                tintHueStrip.addEventListener('wheel', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const dir = e.deltaY < 0 ? 1 : -1;
+                    const step = e.shiftKey ? 1 : 5;
+                    tintHsv.h = (((Math.round(tintHsv.h) + dir * step) % 360) + 360) % 360;
+                    applyTintHex(hsvToHex(tintHsv.h, tintHsv.s, tintHsv.v));
+                }, { passive: false });
 
                 tintHexInput.addEventListener('change', () => {
                     let raw = tintHexInput.value.trim();
@@ -18644,10 +18782,17 @@
 
                     if (activeTarget.kind === 'cells') {
                         if (resetToOriginal) {
+                            const urlSources = new Set();
                             scopedCells.forEach(([x, y]) => {
-                                State.cellAssignments[`${x},${y}`] = activeTarget.origSources.get(`${x},${y}`);
+                                const orig = activeTarget.origSources.get(`${x},${y}`);
+                                State.cellAssignments[`${x},${y}`] = orig;
                                 State.clearCellRecolor(x, y);
+                                if (typeof orig === 'string') urlSources.add(orig);
                             });
+                            for (const u of urlSources) {
+                                const uImg = await ImageLoader.loadExternalCORS(u);
+                                if (uImg) CanvasEngine.registerCustomCellImage(u, uImg, null);
+                            }
                         } else {
                             const T = Config.TILE_SIZE;
                             const box = CanvasEngine.getBoundingBox(scopedCells);
@@ -19423,6 +19568,15 @@
                     pickerHsv.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / Math.max(1, r.width)) * 360));
                     commitInlineHsv();
                 });
+                hueStrip.title = 'Drag or scroll to adjust hue (Shift = fine ±1°)';
+                hueStrip.addEventListener('wheel', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const dir = e.deltaY < 0 ? 1 : -1;
+                    const step = e.shiftKey ? 1 : 5;
+                    pickerHsv.h = (((Math.round(pickerHsv.h) + dir * step) % 360) + 360) % 360;
+                    commitInlineHsv();
+                }, { passive: false });
 
                 subHexInput.addEventListener('change', () => {
                     let raw = subHexInput.value.trim();
@@ -21002,22 +21156,48 @@
                     }
 
                     if (coords && typeof coords.x === 'number' && typeof coords.y === 'number') {
-                        const puffCount = fastSwipe ? 3 : 6;
+                        const cellCount = target.kind === 'cells' ? target.cells.length : 1;
+                        const mainRect = mainCanvas.getBoundingClientRect();
+                        const box = cellCount > 1 && mainRect.width ? CanvasEngine.getBoundingBox(target.cells) : null;
+                        const dstX = box ? (mainRect.left + (box.minX / Config.COLS) * mainRect.width) : coords.x;
+                        const dstY = box ? (mainRect.top + (box.minY / Config.ROWS) * mainRect.height) : coords.y;
+                        const dstW = box ? ((box.w / Config.COLS) * mainRect.width) : 0;
+                        const dstH = box ? ((box.h / Config.ROWS) * mainRect.height) : 0;
+                        const cx = box ? (dstX + dstW * 0.5) : coords.x;
+                        const cy = box ? (dstY + dstH * 0.5) : coords.y;
+                        const baseCount = cellCount <= 1 ? 6 : Math.min(28, 6 + Math.round(Math.sqrt(cellCount) * 2));
+                        const puffCount = fastSwipe ? Math.max(3, Math.round(baseCount * 0.5)) : baseCount;
+
                         for (let i = 0; i < puffCount; i++) {
-                            const angle = (Math.PI * 2 * i) / puffCount + (Math.random() * 0.45 - 0.22);
-                            const dist = 12 + Math.random() * 8;
-                            const size = Math.round(14 + Math.random() * 8);
+                            let originX = cx + (Math.random() * 16 - 8);
+                            let originY = cy + (Math.random() * 16 - 8);
+                            if (box && dstW > 0 && dstH > 0) {
+                                const t = ((i + Math.random() * 1.45 - 0.35) / puffCount + 1) % 1;
+                                const perim = 2 * (dstW + dstH);
+                                let p = t * perim;
+                                if (p < dstW) { originX = dstX + p; originY = dstY; }
+                                else if (p < dstW + dstH) { originX = dstX + dstW; originY = dstY + (p - dstW); }
+                                else if (p < 2 * dstW + dstH) { originX = dstX + dstW - (p - dstW - dstH); originY = dstY + dstH; }
+                                else { originX = dstX; originY = dstY + dstH - (p - 2 * dstW - dstH); }
+                                originX += Math.random() * 12 - 6;
+                                originY += Math.random() * 12 - 6;
+                            }
+                            const outAng = !box
+                            ? ((Math.PI * 2 * i) / puffCount + (Math.random() * 1.35 - 0.68))
+                            : (Math.atan2(originY - cy, originX - cx) + (Math.random() * 0.85 - 0.42));
+                            const dist = (cellCount >= 50 ? 12 : 6) + Math.random() * 20;
+                            const size = Math.round((cellCount >= 50 ? 11 : 8) + Math.random() * (cellCount >= 50 ? 22 : 18));
                             const puff = el('div', { className: 'tp-stamp-smoke-puff' }, {
-                                left: `${coords.x}px`,
-                                top: `${coords.y}px`,
+                                left: `${Math.round(originX)}px`,
+                                top: `${Math.round(originY)}px`,
                                 width: `${size}px`,
                                 height: `${size}px`
-                        });
-                            puff.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
-                            puff.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
-                            puff.style.animationDelay = `${Math.round(Math.random() * 25)}ms`;
+                            });
+                            puff.style.setProperty('--dx', `${Math.round(Math.cos(outAng) * dist)}px`);
+                            puff.style.setProperty('--dy', `${Math.round(Math.sin(outAng) * dist)}px`);
+                            puff.style.animationDelay = `${Math.round(Math.random() * 55)}ms`;
                             document.body.appendChild(puff);
-                            setTimeout(() => puff.remove(), 400);
+                            setTimeout(() => puff.remove(), 440);
                         }
                     }
                     if (activeSrc.kind === 'preset') {
